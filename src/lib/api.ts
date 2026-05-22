@@ -46,16 +46,19 @@ export interface Response {
 }
 
 // ==================== API CONFIG ====================
-const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-const isLocalNetwork =
-  window.location.hostname.startsWith('172.') ||
-  window.location.hostname.startsWith('192.168.');
+export const BASE_SERVER_URL = (() => {
+  const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  const isLocalNetwork = window.location.hostname.startsWith('172.') || window.location.hostname.startsWith('192.168.');
+  const isDevServer = window.location.port === '5173' || window.location.port === '5174';
 
-export const BASE_SERVER_URL = isLocalhost
-  ? 'http://localhost:5000'
-  : isLocalNetwork
-  ? `http://${window.location.hostname}:5000`
-  : ((import.meta as any).env?.VITE_RENDER_API || (import.meta as any).env?.VITE_SPRING_API || "http://172.30.4.5:5000");
+  if (isLocalhost) {
+    return isDevServer ? 'http://localhost:5000' : window.location.origin;
+  }
+  if (isLocalNetwork) {
+    return isDevServer ? `http://${window.location.hostname}:5000` : window.location.origin;
+  }
+  return (import.meta as any).env?.VITE_RENDER_API || (import.meta as any).env?.VITE_SPRING_API || "http://172.30.4.5:5000";
+})();
 
 const API_BASE_URL = `${BASE_SERVER_URL}/api`;
 
@@ -161,8 +164,7 @@ export const studentAPI = {
   },
 
   runCode: async (payload: { code: string, language: string, stdin?: string }, signal?: AbortSignal) => {
-    const BASE_URL = (import.meta as any).env?.VITE_SPRING_API || "http://172.30.4.5:5000";
-    const url = `${BASE_URL}/api/execute`;
+    const url = `${BASE_SERVER_URL}/api/execute`;
 
     try {
       const response = await fetch(url, {
@@ -246,13 +248,7 @@ export const studentAPI = {
 
 // ==================== CODING PLATFORM APIs ====================
 // All routes live at /api/coding/*
-const CODING_BASE = (() => {
-  const isLocalhost    = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-  const isLocalNetwork = window.location.hostname.startsWith('172.') || window.location.hostname.startsWith('192.168.');
-  if (isLocalhost)    return 'http://localhost:5000/api/coding';
-  if (isLocalNetwork) return `http://${window.location.hostname}:5000/api/coding`;
-  return `${(import.meta as any).env?.VITE_RENDER_API ?? ''}/api/coding`;
-})();
+const CODING_BASE = `${BASE_SERVER_URL}/api/coding`;
 
 async function codingFetch(path: string, opts: RequestInit = {}) {
   const token = localStorage.getItem('studentToken') || localStorage.getItem('adminToken') || '';
@@ -396,14 +392,7 @@ export const codingAPI = {
 
 // ==================== ML EXECUTION APIs ====================
 // All routes live at /api/ml-exec/*
-const ML_EXEC_BASE = (() => {
-  const isLocalhost    = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-  const isLocalNetwork = window.location.hostname.startsWith('172.') || window.location.hostname.startsWith('192.168.');
-  if (isLocalhost)    return 'http://localhost:5000/api/ml-exec';
-  if (isLocalNetwork) return `http://${window.location.hostname}:5000/api/ml-exec`;
-  const renderApi = (import.meta as any).env?.VITE_RENDER_API;
-  return `${renderApi || 'http://172.30.4.5:5000'}/api/ml-exec`;
-})();
+const ML_EXEC_BASE = `${BASE_SERVER_URL}/api/ml-exec`;
 
 async function mlExecFetch(path: string, opts: RequestInit = {}) {
   const token = localStorage.getItem('studentToken') || localStorage.getItem('adminToken') || '';

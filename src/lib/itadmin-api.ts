@@ -1,15 +1,19 @@
 // ==================== IT ADMIN API ====================
 
-const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
-const isLocalNetwork =
-  window.location.hostname.startsWith("172.") ||
-  window.location.hostname.startsWith("192.168.");
+const API_BASE_URL = (() => {
+  const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+  const isLocalNetwork = window.location.hostname.startsWith('172.') || window.location.hostname.startsWith('192.168.');
+  const isDevServer = window.location.port === '5173' || window.location.port === '5174';
 
-const API_BASE_URL = isLocalhost
-  ? "http://localhost:5000/api"
-  : isLocalNetwork
-  ? `http://${window.location.hostname}:5000/api`
-  : ((import.meta as any).env?.VITE_RENDER_API ? `${(import.meta as any).env.VITE_RENDER_API}/api` : "http://172.30.4.5:5000/api");
+  if (isLocalhost) {
+    return isDevServer ? 'http://localhost:5000/api' : `${window.location.origin}/api`;
+  }
+  if (isLocalNetwork) {
+    return isDevServer ? `http://${window.location.hostname}:5000/api` : `${window.location.origin}/api`;
+  }
+  const renderApi = (import.meta as any).env?.VITE_RENDER_API;
+  return renderApi ? `${renderApi}/api` : "http://172.30.4.5:5000/api";
+})();
 
 async function fetchITAdmin(endpoint: string, options: RequestInit = {}) {
   const token = localStorage.getItem('itAdminToken');
