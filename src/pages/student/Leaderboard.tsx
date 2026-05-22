@@ -56,7 +56,7 @@ export default function Leaderboard() {
 
   // Auto-refresh every 15s
   useEffect(() => {
-    const timer = setInterval(() => fetchLeaderboard(true), 15000);
+    const timer = setInterval(() => fetchLeaderboard(true), 18081);
     return () => clearInterval(timer);
   }, [selectedExamId]);
 
