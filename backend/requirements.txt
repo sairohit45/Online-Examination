@@ -1,0 +1,54 @@
+# ML packages for Online Examination System
+# NOTE: tensorflow-cpu requires Python 3.8–3.12
+# If only Python 3.14+ is available, tensorflow will be skipped gracefully.
+
+# Core data science
+pandas
+numpy
+scikit-learn
+matplotlib
+seaborn
+scipy
+
+# Computer Vision
+opencv-python-headless
+Pillow
+scikit-image
+albumentations
+
+# Reinforcement Learning
+gymnasium
+stable-baselines3
+
+# Deep Learning (requires Python <=3.12)
+tensorflow-cpu==2.15.0
+keras
+
+# Speech / Audio
+SpeechRecognition
+pydub
+ffmpeg-python
+librosa
+
+# PyTorch
+torch
+torchvision
+torchaudio
+
+# NLP
+nltk
+transformers
+
+# Data Structures & Graph
+networkx
+
+# Web Scraping
+beautifulsoup4
+
+# Web Services & Utilities
+flask
+fastapi
+uvicorn
+pydantic
+jupyter
+requests
