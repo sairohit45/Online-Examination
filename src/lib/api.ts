@@ -48,9 +48,20 @@ export interface Response {
 
 // ==================== API CONFIG ====================
 
+const ENV_API = import.meta.env.VITE_RENDER_API?.trim();
+
 export const BASE_SERVER_URL =
-  import.meta.env.VITE_RENDER_API ||
-  'https://online-examination-2az9.onrender.com';
+  ENV_API && ENV_API.length > 0
+    ? ENV_API
+    : (
+        window.location.hostname === 'localhost' ||
+        window.location.hostname === '127.0.0.1'
+      )
+        ? 'http://localhost:5000'
+        : 'https://online-examination-2az9.onrender.com';
+
+console.log('ENV API:', import.meta.env.VITE_RENDER_API);
+console.log('BASE SERVER URL:', BASE_SERVER_URL);
 
 const API_BASE_URL = `${BASE_SERVER_URL}/api`;
 
@@ -71,19 +82,11 @@ async function fetchAPI(endpoint: string, options: RequestInit = {}) {
       headers,
     });
 
-    const contentType = response.headers.get('content-type');
-
-    let payload: any = {};
-
-    if (contentType && contentType.includes('application/json')) {
-      payload = await response.json();
-    } else {
-      payload = {
-        message: await response.text(),
-      };
-    }
-
     if (!response.ok) {
+      const payload = await response.json().catch(() => ({
+        message: 'Request failed',
+      }));
+
       if (response.status === 401) {
         localStorage.removeItem('adminToken');
 
@@ -101,9 +104,9 @@ async function fetchAPI(endpoint: string, options: RequestInit = {}) {
       };
     }
 
-    return payload;
+    return response.json();
   } catch (error: any) {
-    console.error('API Error:', error);
+    console.error('API Fetch Error:', error);
 
     return {
       success: false,
@@ -257,7 +260,12 @@ export const studentAPI = {
 
       try {
         return JSON.parse(rawText);
-      } catch {
+      } catch (parseError) {
+        console.error(
+          'Invalid JSON response from /api/execute',
+          rawText
+        );
+
         throw new Error('Invalid JSON response from backend');
       }
     } catch (e: any) {
@@ -266,7 +274,8 @@ export const studentAPI = {
       return {
         error: true,
         message:
-          e?.message || 'Execution Failed - Cannot reach Backend',
+          e?.message ||
+          'Execution Failed - Cannot reach Backend',
       };
     }
   },
@@ -337,9 +346,7 @@ async function codingFetch(
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...(token
-      ? {
-          Authorization: `Bearer ${token}`,
-        }
+      ? { Authorization: `Bearer ${token}` }
       : {}),
     ...opts.headers,
   };
@@ -350,8 +357,10 @@ async function codingFetch(
       headers,
     });
 
-    return await r.json();
+    return r.json();
   } catch (error: any) {
+    console.error('Coding API Error:', error);
+
     return {
       success: false,
       message: error?.message || 'Network Error',
@@ -406,8 +415,13 @@ export const codingAPI = {
       studentId: String(studentId),
     });
 
-    if (questionId) q.set('questionId', String(questionId));
-    if (examId) q.set('examId', String(examId));
+    if (questionId) {
+      q.set('questionId', String(questionId));
+    }
+
+    if (examId) {
+      q.set('examId', String(examId));
+    }
 
     return codingFetch(`/submissions?${q}`);
   },
