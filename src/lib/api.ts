@@ -52,8 +52,8 @@ export const BASE_SERVER_URL = (() => {
     const isLocalhost = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
     return isLocalhost ? 'http://localhost:5000' : `http://${window.location.hostname}:5000`;
   }
-  // In production, use the Render server URL
-  return "https://online-examination-2az9.onrender.com";
+  // In production, use the VITE_RENDER_API env variable
+  return import.meta.env.VITE_RENDER_API || "https://online-examination-2az9.onrender.com";
 })();
 
 const API_BASE_URL = `${BASE_SERVER_URL}/api`;
