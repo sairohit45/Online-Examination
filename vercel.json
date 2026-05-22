@@ -1,4 +1,10 @@
 {
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
+  "env": {
+    "VITE_RENDER_API": "@vite_render_api",
+    "VITE_LOCAL_API": "@vite_local_api"
+  },
   "rewrites": [
     { "source": "/(.*)", "destination": "/" }
   ]

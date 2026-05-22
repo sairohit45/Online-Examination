@@ -1,5 +1,4 @@
 import { createTheme } from '@mui/material/styles';
-import { CssBaseline } from '@mui/material';
 
 // Create a modern theme for the Online Examination Portal
 export const getTheme = (mode: 'light' | 'dark') => createTheme({

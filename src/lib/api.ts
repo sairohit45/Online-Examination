@@ -58,7 +58,6 @@ export const BASE_SERVER_URL =
         ? 'http://localhost:5000'
         : 'https://online-examination-2az9.onrender.com';
 
-console.log('ENV API:', import.meta.env.VITE_RENDER_API);
 console.log('BASE SERVER URL:', BASE_SERVER_URL);
 const API_BASE_URL = `${BASE_SERVER_URL}/api`;
 
