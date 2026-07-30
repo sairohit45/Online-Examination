@@ -13,6 +13,8 @@ import { ITAdminProtectedRoute } from "@/components/ITAdminProtectedRoute";
 import { StudentProtectedRoute } from "@/components/StudentProtectedRoute";
 import StudentDetails from "./pages/StudentDetails";
 import Exam from "./pages/Exam";
+// Updated: 2026-07-30 - Frontend & Previous Scores Sync
+import React from 'react';
 import Result from "./pages/Result";
 import AdminLogin from "./pages/admin/Login";
 import AdminDashboard from "./pages/admin/Dashboard";
