@@ -107,9 +107,9 @@ export default function StudentRegister() {
             </Typography>
           </Box>
 
-          <Grid container spacing={1.8}>
+          <Grid container spacing={1.5}>
             {/* Roll Number */}
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <Box className="pill-input-bordered">
                 <input
                   placeholder="Roll Number (e.g. 23251A6601)"
@@ -124,7 +124,7 @@ export default function StudentRegister() {
             </Grid>
 
             {/* Full Name */}
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <Box className="pill-input-bordered">
                 <input
                   placeholder="Full Name"
@@ -135,7 +135,7 @@ export default function StudentRegister() {
             </Grid>
             
             {/* Email Address */}
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <Box className="pill-input-bordered">
                 <input
                   type="email"
@@ -147,7 +147,7 @@ export default function StudentRegister() {
             </Grid>
 
             {/* Department */}
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <FormControl fullWidth sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}>
                 <Select
                   displayEmpty
@@ -158,7 +158,7 @@ export default function StudentRegister() {
                     color: 'text.primary', 
                     bgcolor: (theme) => theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
                     border: (theme) => `1.5px solid ${theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
-                    height: '46px',
+                    height: '44px',
                     fontSize: '0.85rem',
                     '&.Mui-focused': { borderColor: 'primary.main' },
                     '& .MuiSelect-select': { paddingLeft: '20px' },
@@ -172,7 +172,7 @@ export default function StudentRegister() {
               {errors.department && <Typography variant="caption" color="error" sx={{ ml: 2, fontSize: '0.7rem' }}>{errors.department.message}</Typography>}
             </Grid>
 
-            {/* Year */}
+            {/* Year, Semester, Section Row */}
             <Grid item xs={4}>
               <Select
                 fullWidth
@@ -184,7 +184,7 @@ export default function StudentRegister() {
                   color: 'text.primary', 
                   bgcolor: (theme) => theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
                   border: (theme) => `1.5px solid ${theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
-                  height: '46px',
+                  height: '44px',
                   fontSize: '0.85rem',
                   '&.Mui-focused': { borderColor: 'primary.main' },
                   '& .MuiSelect-select': { paddingLeft: '16px' },
@@ -197,7 +197,6 @@ export default function StudentRegister() {
               {errors.year && <Typography variant="caption" color="error" sx={{ ml: 1, fontSize: '0.7rem' }}>{errors.year.message}</Typography>}
             </Grid>
 
-            {/* Semester */}
             <Grid item xs={4}>
               <Select
                 fullWidth
@@ -209,7 +208,7 @@ export default function StudentRegister() {
                   color: 'text.primary', 
                   bgcolor: (theme) => theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
                   border: (theme) => `1.5px solid ${theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
-                  height: '46px',
+                  height: '44px',
                   fontSize: '0.85rem',
                   '&.Mui-focused': { borderColor: 'primary.main' },
                   '& .MuiSelect-select': { paddingLeft: '16px' },
@@ -222,7 +221,6 @@ export default function StudentRegister() {
               {errors.semester && <Typography variant="caption" color="error" sx={{ ml: 1, fontSize: '0.7rem' }}>{errors.semester.message}</Typography>}
             </Grid>
 
-            {/* Section */}
             <Grid item xs={4}>
               <Select
                 fullWidth
@@ -234,7 +232,7 @@ export default function StudentRegister() {
                   color: 'text.primary', 
                   bgcolor: (theme) => theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
                   border: (theme) => `1.5px solid ${theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
-                  height: '46px',
+                  height: '44px',
                   fontSize: '0.85rem',
                   '&.Mui-focused': { borderColor: 'primary.main' },
                   '& .MuiSelect-select': { paddingLeft: '16px' },
@@ -248,7 +246,7 @@ export default function StudentRegister() {
             </Grid>
 
             {/* Password */}
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <Box className="pill-input-bordered">
                 <input
                   type="password"
@@ -260,7 +258,7 @@ export default function StudentRegister() {
             </Grid>
 
             {/* Confirm Password */}
-            <Grid item xs={12} sm={6}>
+            <Grid item xs={12}>
               <Box className="pill-input-bordered">
                 <input
                   type="password"
