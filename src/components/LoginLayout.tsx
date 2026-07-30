@@ -72,12 +72,14 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
   return (
     <Box
       sx={{
-        position: 'relative',
-        minHeight: '100vh',
+        position: 'fixed',
+        inset: 0,
+        height: '100vh',
         width: '100vw',
         overflow: 'hidden',
         display: 'flex',
         flexDirection: 'column',
+        justifyContent: 'space-between',
       }}
     >
       {/* ── Background Video / Gradient (HD Ken Burns) ── */}
@@ -157,8 +159,9 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
           alignItems: 'center',
           justifyContent: 'space-between',
           px: { xs: 3, md: 6 },
-          pt: 3,
-          pb: 1,
+          pt: { xs: 2, md: 2.5 },
+          pb: 0.5,
+          flexShrink: 0,
         }}
       >
         {/* Logo */}
@@ -261,13 +264,16 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
           alignItems: 'center',
           justifyContent: 'center',
           px: 2,
-          py: 4,
+          py: { xs: 1, md: 2 },
+          overflow: 'hidden',
         }}
       >
         <Box
           sx={{
             width: '100%',
             maxWidth: 480,
+            maxHeight: 'calc(100vh - 130px)',
+            overflowY: 'auto',
             position: 'relative',
             animation: 'loginFadeUp 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards',
             '@keyframes loginFadeUp': {
@@ -332,11 +338,13 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
           position: 'relative',
           zIndex: 10,
           textAlign: 'center',
-          pb: 4,
+          pb: { xs: 2, md: 2.5 },
+          pt: 0.5,
+          flexShrink: 0,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: 2,
+          gap: 1.5,
           px: 2,
         }}
       >
