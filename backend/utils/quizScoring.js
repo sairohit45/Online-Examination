@@ -132,8 +132,7 @@ function studentAnswerIndexes(studentAnswer, options) {
 
   if (/^\d+$/.test(raw)) {
     const n = Number(raw);
-    if (n >= 0 && n < optionCount) indexes.add(n);          // 0-based
-    if (n >= 1 && n <= optionCount) indexes.add(n - 1);      // 1-based
+    if (n >= 0 && n < optionCount) indexes.add(n); // 0-based: 0=A, 1=B, 2=C, 3=D
   }
 
   const byLetter = letterIndex(studentAnswer, optionCount);

@@ -503,12 +503,51 @@ router.get('/score-details/:responseId', studentAuth, async (req, res) => {
     }
 
     // 3) Last resort: legacy questions with no exam_date
+    if (finalQuestions.length === 0 && answeredIds.length > 0) {
+      const placeholders = answeredIds.map(() => '?').join(',');
+      const [byIds] = await db.query(
+        `SELECT id, question, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, question_type, image_url
+         FROM questions WHERE id IN (${placeholders}) ORDER BY FIELD(id, ${placeholders})`,
+        [...answeredIds, ...answeredIds]
+      );
+      finalQuestions = byIds;
+    }
+
     if (finalQuestions.length === 0) {
       const [legacy] = await db.query(qSelect + ` AND exam_date IS NULL ORDER BY id ASC`, qParams);
       finalQuestions = legacy;
     }
 
-    res.json({ response, questions: finalQuestions, studentAnswers });
+    const { scoreQuestion, resolveCorrectIndex, getOptions } = require('../utils/quizScoring');
+
+    const enrichedQuestions = finalQuestions.map((q) => {
+      const studentAns = studentAnswers[q.id] ?? studentAnswers[String(q.id)];
+      const isCorrect = scoreQuestion(q, studentAns);
+
+      const options = getOptions(q);
+      const correctIdx = resolveCorrectIndex(q, options);
+      const correctLetter = correctIdx != null ? ['A', 'B', 'C', 'D'][correctIdx] : (q.correct_option || '');
+
+      let studentLetter = '';
+      if (studentAns != null && String(studentAns).trim() !== '') {
+        const raw = String(studentAns).trim();
+        if (/^\d+$/.test(raw)) {
+          const num = Number(raw);
+          studentLetter = ['A', 'B', 'C', 'D'][num] || raw;
+        } else {
+          studentLetter = raw.toUpperCase();
+        }
+      }
+
+      return {
+        ...q,
+        is_correct: isCorrect,
+        student_answer_letter: studentLetter,
+        correct_option_letter: correctLetter
+      };
+    });
+
+    res.json({ response, questions: enrichedQuestions, studentAnswers });
   } catch (error) {
     console.error('Score details error:', error);
     res.status(500).json({ message: 'Failed to fetch score details' });

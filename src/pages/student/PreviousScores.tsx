@@ -247,14 +247,14 @@ export default function PreviousScores() {
                       return s.toUpperCase();
                     };
 
-                    const studentAnsLetter = normalizeOption(rawStudentAns);
-                    const correctOptionLetter = normalizeOption(
+                    const studentAnsLetter = (q as any).student_answer_letter || normalizeOption(rawStudentAns);
+                    const correctOptionLetter = (q as any).correct_option_letter || normalizeOption(
                       q.correct_option !== undefined && q.correct_option !== null && q.correct_option !== ''
                         ? q.correct_option
                         : (q as any).correct_answer_index
                     );
 
-                    const isCorrect = studentAnsLetter === correctOptionLetter;
+                    const isCorrect = (q as any).is_correct !== undefined ? (q as any).is_correct : (studentAnsLetter === correctOptionLetter);
                     const hasAttempted = rawStudentAns !== undefined && rawStudentAns !== null && rawStudentAns !== '';
 
                     return (
