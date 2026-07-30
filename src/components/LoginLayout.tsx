@@ -269,11 +269,16 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
         }}
       >
         <Box
+          className="no-scrollbar"
           sx={{
             width: '100%',
             maxWidth: 480,
             maxHeight: 'calc(100vh - 130px)',
+            overflowX: 'hidden',
             overflowY: 'auto',
+            msOverflowStyle: 'none',
+            scrollbarWidth: 'none',
+            '&::-webkit-scrollbar': { display: 'none !important' },
             position: 'relative',
             animation: 'loginFadeUp 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards',
             '@keyframes loginFadeUp': {
