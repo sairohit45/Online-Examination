@@ -682,9 +682,6 @@ router.get('/responses', authMiddleware, async (req, res) => {
       is_duplicate: dupMap.get(r.id) ? 1 : 0
     }));
 
-    // Auto-rescore responses to fix legacy 0 scores
-    await autoRescoreResponses(finalResponses);
-
     res.json(finalResponses);
   } catch (error) {
     console.error('Get responses error:', error);
