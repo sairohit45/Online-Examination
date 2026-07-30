@@ -3,12 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import {
   Box, Button, Card, Typography, CircularProgress, TextField, MenuItem,
   FormControl, InputLabel, Select, IconButton, LinearProgress,
-  InputBase, Divider, Switch, FormControlLabel, Tooltip, Radio
+  InputBase, Divider, Switch, FormControlLabel, Tooltip, Radio,
+  Dialog, DialogTitle, DialogContent, DialogActions
 } from '@mui/material';
 import {
   Add as AddIcon, Delete as DeleteIcon, UploadFile as UploadIcon,
   Search as SearchIcon, Save as SaveIcon, PowerSettingsNew as PowerIcon,
-  Shuffle as ShuffleIcon, Visibility as VisibilityIcon
+  Shuffle as ShuffleIcon, Visibility as VisibilityIcon,
+  ContentCopy as CopyIcon, Download as DownloadIcon
 } from '@mui/icons-material';
 import { useAdmin } from '@/context/AdminContext';
 import { adminAPI } from '@/lib/api';
@@ -624,6 +626,131 @@ export default function QuizExams() {
     }
   };
 
+  // Copy & Import Dialog States
+  const [copyDialogOpen, setCopyDialogOpen] = useState(false);
+  const [targetSection, setTargetSection] = useState('ALL');
+  const [isCopying, setIsCopying] = useState(false);
+
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [sourceSection, setSourceSection] = useState('ALL');
+  const [isImporting, setIsImporting] = useState(false);
+
+  const handleExecuteCopy = async () => {
+    if (questions.length === 0) {
+      return toast({ title: 'No Questions', description: 'There are no questions to copy.', variant: 'destructive' });
+    }
+    setIsCopying(true);
+    toast({ title: 'Copying Questions...', description: `Assigning ${questions.length} questions to Section ${targetSection}...` });
+
+    try {
+      let count = 0;
+      for (const qObj of questions) {
+        const qType = qObj.questionType || 'mcq';
+        let optA = '', optB = '', optC = '', optD = '';
+        let correctOpt = 'A';
+        if (qType === 'mcq') {
+          optA = qObj.options[0] || '';
+          optB = qObj.options[1] || '';
+          optC = qObj.options[2] || '';
+          optD = qObj.options[3] || '';
+          if (qObj.correctIndex != null && qObj.correctIndex >= 0 && qObj.correctIndex <= 3) {
+            correctOpt = 'ABCD'[qObj.correctIndex];
+          }
+        }
+
+        await adminAPI.addQuestion({
+          department: examConf.dept,
+          section: targetSection,
+          year: examConf.year,
+          semester: examConf.sem,
+          subject: examConf.subj,
+          question: qObj.q,
+          questionType: qType,
+          options: qType === 'mcq' ? qObj.options : undefined,
+          correctIndex: qType === 'mcq' ? qObj.correctIndex : undefined,
+          acceptedAnswers: qType === 'fill_blank' ? qObj.acceptedAnswers : undefined,
+          optionA: optA,
+          optionB: optB,
+          optionC: optC,
+          optionD: optD,
+          correctOption: correctOpt,
+          imageUrl: qObj.imageUrl,
+          examDate: examConf.date
+        });
+        count++;
+      }
+
+      await adminAPI.saveAdvancedExamConfig({
+        department: examConf.dept,
+        year: examConf.year,
+        semester: examConf.sem,
+        section: targetSection,
+        subject: examConf.subj,
+        duration: examConf.timeLimit,
+        questionCount: questions.length,
+        shuffle: examConf.shuffle,
+        showPreviousScore: examConf.showPrev,
+        is_active: examConf.isVisible,
+        examDate: examConf.date
+      });
+
+      toast({
+        title: 'Success!',
+        description: `Successfully copied all ${count} questions and settings to Section "${targetSection}"!`
+      });
+      setCopyDialogOpen(false);
+    } catch (err: any) {
+      toast({
+        title: 'Copy Failed',
+        description: err.message || 'Failed to copy questions.',
+        variant: 'destructive'
+      });
+    } finally {
+      setIsCopying(false);
+    }
+  };
+
+  const handleExecuteImport = async () => {
+    setIsImporting(true);
+    try {
+      const data = await adminAPI.getQuestions(
+        examConf.dept, sourceSection !== 'ALL' ? sourceSection : undefined,
+        examConf.year, examConf.sem, examConf.subj, examConf.date
+      );
+
+      if (Array.isArray(data) && data.length > 0) {
+        const imported = data.map(mapBackendQuestionToState);
+        setQuestions(prev => {
+          const existingQs = prev.map(q => (q.q || '').trim().toLowerCase());
+          const newItems = imported.filter(iq => !existingQs.includes((iq.q || '').trim().toLowerCase())).map(iq => ({
+            ...iq,
+            id: Date.now() + Math.random()
+          }));
+          return [...prev, ...newItems];
+        });
+        toast({
+          title: 'Import Successful',
+          description: `Loaded ${data.length} questions from Section ${sourceSection}.`
+        });
+        setImportDialogOpen(false);
+      } else {
+        toast({
+          title: 'No Questions Found',
+          description: `No questions found for Section ${sourceSection} with current filters.`,
+          variant: 'destructive'
+        });
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Import Failed',
+        description: err.message || 'Failed to import questions.',
+        variant: 'destructive'
+      });
+    } finally {
+      setIsImporting(false);
+    }
+  };
+
   const handleSaveAndNext = async (qId: number) => {
     const qObj = questions.find(q => q.id === qId);
     const type = qObj ? qObj.questionType || 'mcq' : 'mcq';
@@ -846,8 +973,48 @@ export default function QuizExams() {
       {/* QUESTIONS & CONFIG EDITOR (Only visible after Search) */}
       {showEditor && (
         <Box>
-          <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 3 }}>
-            <Box>
+          <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 3, flexWrap: 'wrap', gap: 2 }}>
+            <Typography variant="h6" sx={{ fontWeight: 800, color: 'text.primary' }}>
+              Question List ({questions.length})
+            </Typography>
+
+            <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+              <Button
+                variant="outlined"
+                startIcon={<DownloadIcon />}
+                onClick={() => setImportDialogOpen(true)}
+                disabled={loading || isImporting}
+                sx={{
+                  borderRadius: '10px',
+                  fontWeight: 700,
+                  px: 2,
+                  borderColor: 'var(--border-subtle)',
+                  color: 'text.primary',
+                  bgcolor: 'background.paper',
+                  '&:hover': { bgcolor: 'rgba(0,0,0,0.03)', borderColor: 'text.secondary' }
+                }}
+              >
+                Import from Section
+              </Button>
+
+              <Button
+                variant="outlined"
+                startIcon={<CopyIcon />}
+                onClick={() => setCopyDialogOpen(true)}
+                disabled={loading || questions.length === 0}
+                sx={{
+                  borderRadius: '10px',
+                  fontWeight: 700,
+                  px: 2,
+                  borderColor: 'var(--border-subtle)',
+                  color: 'primary.main',
+                  bgcolor: 'background.paper',
+                  '&:hover': { bgcolor: 'rgba(99, 102, 241, 0.05)', borderColor: 'primary.main' }
+                }}
+              >
+                Copy to Section
+              </Button>
+
               <input type="file" ref={fileInputRef} accept=".doc,.docx" style={{ display: 'none' }} onChange={handleWordUpload} />
               <Button
                 variant="outlined"
@@ -857,7 +1024,7 @@ export default function QuizExams() {
                 sx={{
                   borderRadius: '10px',
                   fontWeight: 700,
-                  px: 3,
+                  px: 2,
                   borderColor: 'var(--border-subtle)',
                   color: 'text.primary',
                   bgcolor: 'background.paper',
@@ -870,10 +1037,6 @@ export default function QuizExams() {
           </Box>
 
           {isParsing && <LinearProgress sx={{ mb: 3, borderRadius: '4px' }} color="primary" />}
-
-          <Typography variant="h6" sx={{ fontWeight: 800, mb: 2, color: 'text.primary' }}>
-            Question List
-          </Typography>
 
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
             {questions.map((qObj, index) => (
@@ -1085,6 +1248,84 @@ export default function QuizExams() {
           </Box>
         </Box>
       )}
+
+      {/* COPY TO SECTION DIALOG */}
+      <Dialog open={copyDialogOpen} onClose={() => setCopyDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 800 }}>Copy Questions to Section</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
+            Copy and assign all <strong>{questions.length}</strong> questions and exam settings from <strong>{examConf.sec === 'ALL' ? 'Global' : `Section ${examConf.sec}`}</strong> to another section:
+          </Typography>
+          <FormControl fullWidth size="small" sx={{ mt: 1 }}>
+            <InputLabel>Target Section</InputLabel>
+            <Select
+              value={targetSection}
+              onChange={(e) => setTargetSection(e.target.value)}
+              label="Target Section"
+            >
+              <MenuItem value="ALL">ALL / Global Sections</MenuItem>
+              {sections.map((s) => (
+                <MenuItem key={s.value} value={s.value}>Section {s.label}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button onClick={() => setCopyDialogOpen(false)} color="inherit">Cancel</Button>
+          <Button
+            onClick={handleExecuteCopy}
+            variant="contained"
+            disabled={isCopying}
+            startIcon={isCopying ? <CircularProgress size={16} color="inherit" /> : <CopyIcon />}
+            sx={{
+              background: 'linear-gradient(135deg, #6366F1 0%, #4F46E5 100%)',
+              color: '#fff',
+              fontWeight: 700
+            }}
+          >
+            {isCopying ? 'Copying...' : 'Copy & Assign'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      {/* IMPORT FROM SECTION DIALOG */}
+      <Dialog open={importDialogOpen} onClose={() => setImportDialogOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 800 }}>Import Questions from Section</DialogTitle>
+        <DialogContent dividers>
+          <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
+            Select a source section to import questions into current subject (<strong>{examConf.subj}</strong>, <strong>{examConf.date}</strong>):
+          </Typography>
+          <FormControl fullWidth size="small" sx={{ mt: 1 }}>
+            <InputLabel>Source Section</InputLabel>
+            <Select
+              value={sourceSection}
+              onChange={(e) => setSourceSection(e.target.value)}
+              label="Source Section"
+            >
+              <MenuItem value="ALL">ALL / Global Sections</MenuItem>
+              {sections.map((s) => (
+                <MenuItem key={s.value} value={s.value}>Section {s.label}</MenuItem>
+              ))}
+            </Select>
+          </FormControl>
+        </DialogContent>
+        <DialogActions sx={{ px: 3, py: 2 }}>
+          <Button onClick={() => setImportDialogOpen(false)} color="inherit">Cancel</Button>
+          <Button
+            onClick={handleExecuteImport}
+            variant="contained"
+            disabled={isImporting}
+            startIcon={isImporting ? <CircularProgress size={16} color="inherit" /> : <DownloadIcon />}
+            sx={{
+              background: 'linear-gradient(135deg, #6366F1 0%, #4F46E5 100%)',
+              color: '#fff',
+              fontWeight: 700
+            }}
+          >
+            {isImporting ? 'Importing...' : 'Import Questions'}
+          </Button>
+        </DialogActions>
+      </Dialog>
     </AdminLayout>
   );
 }
