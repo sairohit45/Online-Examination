@@ -612,14 +612,9 @@ router.get('/responses', authMiddleware, async (req, res) => {
     // Debug logging
     console.log('[GET /responses] Filters received:', { date, department, section, year, semester, subject });
 
-    // is_duplicate = true if there's an earlier submission with same roll_number + same subject + same day
+    // SELECT responses without expensive correlated subqueries
     let query = `
-      SELECT r.*, 
-        (SELECT COUNT(*) FROM responses r2 
-         WHERE r2.roll_number = r.roll_number 
-         AND r2.subject = r.subject
-         AND DATE(r2.submitted_at) = DATE(r.submitted_at)
-         AND r2.id < r.id) > 0 as is_duplicate
+      SELECT r.* 
       FROM responses r 
       WHERE 1=1
     `;
@@ -666,12 +661,31 @@ router.get('/responses', authMiddleware, async (req, res) => {
     query += ' ORDER BY r.submitted_at DESC';
 
     const [responses] = await db.query(query, params);
-    console.log('[GET /responses] Section filter:', section, '| Result count:', responses.length);
-    
-    // Auto-rescore responses to fix legacy 0 scores
-    await autoRescoreResponses(responses);
 
-    res.json(responses);
+    // Compute duplicates ultra-fast in linear O(N) memory
+    const seenSet = new Set();
+    const sortedOldest = [...responses].sort((a, b) => a.id - b.id);
+    const dupMap = new Map();
+    sortedOldest.forEach(r => {
+      const dateStr = r.submitted_at ? String(r.submitted_at).split('T')[0] : '';
+      const key = `${String(r.roll_number).toLowerCase()}_${String(r.subject).toLowerCase()}_${dateStr}`;
+      if (seenSet.has(key)) {
+        dupMap.set(r.id, true);
+      } else {
+        seenSet.add(key);
+        dupMap.set(r.id, false);
+      }
+    });
+
+    const finalResponses = responses.map(r => ({
+      ...r,
+      is_duplicate: dupMap.get(r.id) ? 1 : 0
+    }));
+
+    // Auto-rescore responses to fix legacy 0 scores
+    await autoRescoreResponses(finalResponses);
+
+    res.json(finalResponses);
   } catch (error) {
     console.error('Get responses error:', error);
     res.status(500).json({ message: 'Failed to fetch responses' });

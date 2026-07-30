@@ -505,6 +505,37 @@ router.get('/leaderboard', async (req, res) => {
   }
 });
 
+let cachedExamQuestions = null;
+let lastExamQuestionsCacheTime = 0;
+
+async function getCachedExamQuestions() {
+  const now = Date.now();
+  if (cachedExamQuestions && (now - lastExamQuestionsCacheTime < 30000)) {
+    return cachedExamQuestions;
+  }
+  const [qRows] = await db.query("SELECT id, department, section, year, semester, question, exam_date FROM questions");
+  const examQuestions = [];
+  qRows.forEach(q => {
+    try {
+      const parsed = JSON.parse(q.question);
+      if (parsed && parsed.usageType === 'exam') {
+        examQuestions.push({
+          id: q.id,
+          department: q.department,
+          section: q.section,
+          year: q.year,
+          semester: q.semester,
+          exam_date: q.exam_date,
+          assignedStudents: Array.isArray(parsed.assignedStudents) ? parsed.assignedStudents.map(r => String(r).toUpperCase().trim()) : []
+        });
+      }
+    } catch (e) {}
+  });
+  cachedExamQuestions = examQuestions;
+  lastExamQuestionsCacheTime = now;
+  return examQuestions;
+}
+
 // ─────────────────────────────────────────────────────────────────
 // 4.  ADMIN: ALL SUBMISSIONS
 //     GET /api/coding/admin/submissions
@@ -611,26 +642,9 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
 
     const [rows] = await db.query(sql, params);
 
-    // Calculate assigned questions count per student dynamically
+    // Calculate assigned questions count per student dynamically using cached questions
     try {
-      const [qRows] = await db.query("SELECT id, department, section, year, semester, question, exam_date FROM questions");
-      const examQuestions = [];
-      qRows.forEach(q => {
-        try {
-          const parsed = JSON.parse(q.question);
-          if (parsed && parsed.usageType === 'exam') {
-            examQuestions.push({
-              id: q.id,
-              department: q.department,
-              section: q.section,
-              year: q.year,
-              semester: q.semester,
-              exam_date: q.exam_date,
-              assignedStudents: Array.isArray(parsed.assignedStudents) ? parsed.assignedStudents.map(r => String(r).toUpperCase().trim()) : []
-            });
-          }
-        } catch (e) {}
-      });
+      const examQuestions = await getCachedExamQuestions();
 
       const getAssignedCount = (rollNumber, studentDept, studentSec, studentYear, studentSem, examId) => {
         const roll = rollNumber ? String(rollNumber).toUpperCase().trim() : '';
