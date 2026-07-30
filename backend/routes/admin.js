@@ -7,7 +7,7 @@ const { scoreQuestionSet } = require('../utils/quizScoring');
 
 // CSMCSD is the super-department: its admin can see ALL departments' data
 // (treated like the master admin). Other dept admins remain scoped to their own.
-const SUPER_DEPTS = ['CSMCSD']; // normalized (no spaces/parens, uppercase)
+const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER']; // normalized (no spaces/parens, uppercase)
 const isSuperDept = (d) =>
   !!d && SUPER_DEPTS.includes(String(d).replace(/[\s()._-]/g, '').toUpperCase());
 

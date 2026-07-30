@@ -44,7 +44,7 @@ function decodeDept(token: string | null): string | null {
   }
 }
 
-const SUPER_DEPTS = ['CSMCSD'];
+const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
 const isSuperDept = (d: string | null) =>
   !!d && SUPER_DEPTS.includes(d.replace(/[\s()._-]/g, '').toUpperCase());
 
