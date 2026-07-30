@@ -446,7 +446,7 @@ router.get('/score-details/:responseId', studentAuth, async (req, res) => {
     const qSelect = `SELECT id, question, option_a, option_b, option_c, option_d, correct_option, image_url
        FROM questions
        WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-       AND section = ? AND year = ? AND semester = ? AND subject = ?`;
+       AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
     const qParams = [normalizedDept, response.section, response.year, response.semester, response.subject];
 
     let finalQuestions = [];

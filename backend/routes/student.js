@@ -473,11 +473,15 @@ router.post('/submit-exam', async (req, res) => {
     let score = scoreQuestionSet(questions, parsedAnswers);
     let totalMarks = questions.length;
 
-    // Ensure totalMarks matches the full exam question count (e.g. 20) if other students scored out of 20
+    // Ensure totalMarks matches the full exam question count for THIS SPECIFIC DATE, DEPT, SEC, YEAR, SEM, SUBJ
     try {
       const [maxRow] = await db.query(
-        `SELECT MAX(total_marks) as max_m FROM responses WHERE subject = ? AND DATE(submitted_at) = CURDATE()`,
-        [subject || '']
+        `SELECT MAX(total_marks) as max_m FROM responses 
+         WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
+           AND (section = ? OR section = 'ALL')
+           AND year = ? AND semester = ? AND subject = ? 
+           AND DATE(submitted_at) = CURDATE()`,
+        [normalizedDept, normalizedSection, year || '1', semester || '1', subject || '']
       );
       if (maxRow && maxRow[0] && maxRow[0].max_m > totalMarks) {
         totalMarks = maxRow[0].max_m;
