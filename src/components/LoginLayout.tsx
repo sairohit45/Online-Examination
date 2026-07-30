@@ -272,30 +272,26 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
           className="no-scrollbar"
           sx={{
             width: '100%',
-            maxWidth: 480,
-            maxHeight: 'calc(100vh - 130px)',
+            maxWidth: { xs: '100%', sm: 540 },
+            maxHeight: 'calc(100vh - 110px)',
             overflowX: 'hidden',
             overflowY: 'auto',
             msOverflowStyle: 'none',
             scrollbarWidth: 'none',
             '&::-webkit-scrollbar': { display: 'none !important' },
             position: 'relative',
-            animation: 'loginFadeUp 0.6s cubic-bezier(0.4, 0, 0.2, 1) forwards',
+            animation: 'loginFadeUp 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards',
             '@keyframes loginFadeUp': {
-              from: { opacity: 0, transform: 'translateY(24px)' },
+              from: { opacity: 0, transform: 'translateY(16px)' },
               to: { opacity: 1, transform: 'translateY(0)' },
             },
             '@keyframes characterBounce': {
               '0%, 100%': { transform: 'translateY(0) rotate(-3deg)' },
-              '50%': { transform: 'translateY(-10px) rotate(3deg)' },
+              '50%': { transform: 'translateY(-6px) rotate(3deg)' },
             },
             '@keyframes glowPulse': {
-              '0%, 100%': { opacity: 0.55, transform: 'scale(1)' },
-              '50%': { opacity: 0.9, transform: 'scale(1.06)' },
-            },
-            '@keyframes cardFloat': {
-              '0%, 100%': { transform: 'translateY(0)' },
-              '50%': { transform: 'translateY(-6px)' },
+              '0%, 100%': { opacity: 0.55 },
+              '50%': { opacity: 0.85 },
             },
           }}
         >
@@ -304,10 +300,10 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
             aria-hidden
             sx={{
               position: 'absolute',
-              top: -52,
+              top: -46,
               right: 24,
-              fontSize: 44,
-              filter: 'drop-shadow(0 8px 16px rgba(0,0,0,0.35))',
+              fontSize: 40,
+              filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.3))',
               animation: 'characterBounce 3.2s ease-in-out infinite',
               pointerEvents: 'none',
               zIndex: 3,
@@ -321,17 +317,17 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
             aria-hidden
             sx={{
               position: 'absolute',
-              inset: -28,
-              borderRadius: '40px',
+              inset: -20,
+              borderRadius: '32px',
               background: isDark
-                ? 'radial-gradient(ellipse at center, rgba(42,255,255,0.16) 0%, transparent 70%)'
-                : 'radial-gradient(ellipse at center, rgba(59,130,246,0.16) 0%, transparent 70%)',
+                ? 'radial-gradient(ellipse at center, rgba(42,255,255,0.14) 0%, transparent 70%)'
+                : 'radial-gradient(ellipse at center, rgba(59,130,246,0.14) 0%, transparent 70%)',
               animation: 'glowPulse 4s ease-in-out infinite',
               pointerEvents: 'none',
               zIndex: 0,
             }}
           />
-          <Box sx={{ position: 'relative', zIndex: 1, animation: 'cardFloat 6s ease-in-out 0.6s infinite' }}>
+          <Box sx={{ position: 'relative', zIndex: 1 }}>
             {children}
           </Box>
         </Box>

@@ -89,20 +89,27 @@ export default function StudentRegister() {
         component="form" 
         onSubmit={handleSubmit(onSubmit)} 
         className="card-teal-login" 
-        sx={{ p: { xs: 3, md: 5 }, borderRadius: '40px', maxWidth: 650, margin: 'auto' }}
+        sx={{ 
+          p: { xs: 2.5, md: 3.5 }, 
+          borderRadius: '28px', 
+          maxWidth: 580, 
+          margin: 'auto',
+          boxShadow: '0 24px 48px rgba(0,0,0,0.2)'
+        }}
       >
-        <Stack spacing={4}>
+        <Stack spacing={2.5}>
           <Box textAlign="center">
-            <Typography variant="h4" sx={{ fontWeight: 900, color: 'text.primary', mb: 1, letterSpacing: '-0.02em' }}>
+            <Typography variant="h5" sx={{ fontWeight: 900, color: 'text.primary', mb: 0.5, letterSpacing: '-0.02em' }}>
               Create Account
             </Typography>
-            <Typography variant="body2" sx={{ color: 'text.secondary', fontWeight: 600 }}>
+            <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600, display: 'block' }}>
               Join the GNITS Online Examination Portal
             </Typography>
           </Box>
 
-          <Grid container spacing={2.5}>
-            <Grid item xs={12}>
+          <Grid container spacing={1.8}>
+            {/* Roll Number */}
+            <Grid item xs={12} sm={6}>
               <Box className="pill-input-bordered">
                 <input
                   placeholder="Roll Number (e.g. 23251A6601)"
@@ -113,20 +120,22 @@ export default function StudentRegister() {
                   }}
                 />
               </Box>
-              {errors.rollNumber && <Typography variant="caption" color="error" sx={{ ml: 2 }}>{errors.rollNumber.message}</Typography>}
+              {errors.rollNumber && <Typography variant="caption" color="error" sx={{ ml: 2, fontSize: '0.7rem' }}>{errors.rollNumber.message}</Typography>}
             </Grid>
 
-            <Grid item xs={12}>
+            {/* Full Name */}
+            <Grid item xs={12} sm={6}>
               <Box className="pill-input-bordered">
                 <input
                   placeholder="Full Name"
                   {...register('fullName')}
                 />
               </Box>
-              {errors.fullName && <Typography variant="caption" color="error" sx={{ ml: 2 }}>{errors.fullName.message}</Typography>}
+              {errors.fullName && <Typography variant="caption" color="error" sx={{ ml: 2, fontSize: '0.7rem' }}>{errors.fullName.message}</Typography>}
             </Grid>
             
-            <Grid item xs={12}>
+            {/* Email Address */}
+            <Grid item xs={12} sm={6}>
               <Box className="pill-input-bordered">
                 <input
                   type="email"
@@ -134,10 +143,11 @@ export default function StudentRegister() {
                   {...register('email')}
                 />
               </Box>
-              {errors.email && <Typography variant="caption" color="error" sx={{ ml: 2 }}>{errors.email.message}</Typography>}
+              {errors.email && <Typography variant="caption" color="error" sx={{ ml: 2, fontSize: '0.7rem' }}>{errors.email.message}</Typography>}
             </Grid>
 
-            <Grid item xs={12}>
+            {/* Department */}
+            <Grid item xs={12} sm={6}>
               <FormControl fullWidth sx={{ '& .MuiOutlinedInput-notchedOutline': { border: 'none' } }}>
                 <Select
                   displayEmpty
@@ -148,9 +158,10 @@ export default function StudentRegister() {
                     color: 'text.primary', 
                     bgcolor: (theme) => theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
                     border: (theme) => `1.5px solid ${theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
-                    height: '50px',
+                    height: '46px',
+                    fontSize: '0.85rem',
                     '&.Mui-focused': { borderColor: 'primary.main' },
-                    '& .MuiSelect-select': { paddingLeft: '25px' },
+                    '& .MuiSelect-select': { paddingLeft: '20px' },
                     '& .MuiSvgIcon-root': { color: 'text.secondary' }
                   }}
                 >
@@ -158,9 +169,11 @@ export default function StudentRegister() {
                   {departments.map((d) => <MenuItem key={d.value} value={d.value}>{d.label}</MenuItem>)}
                 </Select>
               </FormControl>
+              {errors.department && <Typography variant="caption" color="error" sx={{ ml: 2, fontSize: '0.7rem' }}>{errors.department.message}</Typography>}
             </Grid>
 
-            <Grid item xs={6}>
+            {/* Year */}
+            <Grid item xs={4}>
               <Select
                 fullWidth
                 displayEmpty
@@ -171,18 +184,21 @@ export default function StudentRegister() {
                   color: 'text.primary', 
                   bgcolor: (theme) => theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
                   border: (theme) => `1.5px solid ${theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
-                  height: '50px',
+                  height: '46px',
+                  fontSize: '0.85rem',
                   '&.Mui-focused': { borderColor: 'primary.main' },
-                  '& .MuiSelect-select': { paddingLeft: '25px' },
+                  '& .MuiSelect-select': { paddingLeft: '16px' },
                   '& .MuiSvgIcon-root': { color: 'text.secondary' }
                 }}
               >
                 <MenuItem value="" disabled>Year</MenuItem>
                 {years.map((y) => <MenuItem key={y.value} value={y.value}>{y.label}</MenuItem>)}
               </Select>
+              {errors.year && <Typography variant="caption" color="error" sx={{ ml: 1, fontSize: '0.7rem' }}>{errors.year.message}</Typography>}
             </Grid>
 
-            <Grid item xs={6}>
+            {/* Semester */}
+            <Grid item xs={4}>
               <Select
                 fullWidth
                 displayEmpty
@@ -193,18 +209,21 @@ export default function StudentRegister() {
                   color: 'text.primary', 
                   bgcolor: (theme) => theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
                   border: (theme) => `1.5px solid ${theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
-                  height: '50px',
+                  height: '46px',
+                  fontSize: '0.85rem',
                   '&.Mui-focused': { borderColor: 'primary.main' },
-                  '& .MuiSelect-select': { paddingLeft: '25px' },
+                  '& .MuiSelect-select': { paddingLeft: '16px' },
                   '& .MuiSvgIcon-root': { color: 'text.secondary' }
                 }}
               >
                 <MenuItem value="" disabled>Semester</MenuItem>
                 {semesters.map((s) => <MenuItem key={s.value} value={s.value}>{s.label}</MenuItem>)}
               </Select>
+              {errors.semester && <Typography variant="caption" color="error" sx={{ ml: 1, fontSize: '0.7rem' }}>{errors.semester.message}</Typography>}
             </Grid>
 
-            <Grid item xs={12}>
+            {/* Section */}
+            <Grid item xs={4}>
               <Select
                 fullWidth
                 displayEmpty
@@ -215,18 +234,21 @@ export default function StudentRegister() {
                   color: 'text.primary', 
                   bgcolor: (theme) => theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.05)' : 'rgba(0, 0, 0, 0.04)',
                   border: (theme) => `1.5px solid ${theme.palette.mode === 'dark' ? 'rgba(255, 255, 255, 0.1)' : 'rgba(0, 0, 0, 0.1)'}`,
-                  height: '50px',
+                  height: '46px',
+                  fontSize: '0.85rem',
                   '&.Mui-focused': { borderColor: 'primary.main' },
-                  '& .MuiSelect-select': { paddingLeft: '25px' },
+                  '& .MuiSelect-select': { paddingLeft: '16px' },
                   '& .MuiSvgIcon-root': { color: 'text.secondary' }
                 }}
               >
-                <MenuItem value="" disabled>Select Section</MenuItem>
+                <MenuItem value="" disabled>Section</MenuItem>
                 {sections.map((s) => <MenuItem key={s.value} value={s.value}>{s.label}</MenuItem>)}
               </Select>
+              {errors.section && <Typography variant="caption" color="error" sx={{ ml: 1, fontSize: '0.7rem' }}>{errors.section.message}</Typography>}
             </Grid>
 
-            <Grid item xs={12}>
+            {/* Password */}
+            <Grid item xs={12} sm={6}>
               <Box className="pill-input-bordered">
                 <input
                   type="password"
@@ -234,9 +256,11 @@ export default function StudentRegister() {
                   {...register('password')}
                 />
               </Box>
+              {errors.password && <Typography variant="caption" color="error" sx={{ ml: 2, fontSize: '0.7rem' }}>{errors.password.message}</Typography>}
             </Grid>
 
-            <Grid item xs={12}>
+            {/* Confirm Password */}
+            <Grid item xs={12} sm={6}>
               <Box className="pill-input-bordered">
                 <input
                   type="password"
@@ -244,19 +268,22 @@ export default function StudentRegister() {
                   {...register('confirmPassword')}
                 />
               </Box>
+              {errors.confirmPassword && <Typography variant="caption" color="error" sx={{ ml: 2, fontSize: '0.7rem' }}>{errors.confirmPassword.message}</Typography>}
             </Grid>
+
+            {/* Bottom Row Buttons */}
             <Grid item xs={12}>
-              <Box className="login-footer-row" sx={{ mt: 1 }}>
-                <MuiLink component={Link} to="/student/login" sx={{ color: 'text.primary', fontWeight: 800, fontSize: '0.9rem', '&:hover': { color: 'primary.main' } }}>
+              <Box className="login-footer-row" sx={{ mt: 1, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                <MuiLink component={Link} to="/student/login" sx={{ color: 'text.primary', fontWeight: 800, fontSize: '0.8rem', '&:hover': { color: 'primary.main' } }}>
                   ALREADY REGISTERED?
                 </MuiLink>
                 <button
                   type="submit"
                   disabled={isLoading}
                   className="pill-button"
-                  style={{ width: '160px', padding: '14px' }}
+                  style={{ width: '150px', padding: '12px', borderRadius: '50px', fontWeight: 800 }}
                 >
-                  {isLoading ? <CircularProgress size={20} sx={{ color: 'inherit' }} /> : 'REGISTER'}
+                  {isLoading ? <CircularProgress size={18} sx={{ color: 'inherit' }} /> : 'REGISTER'}
                 </button>
               </Box>
             </Grid>
