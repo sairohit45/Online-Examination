@@ -632,7 +632,13 @@ export default function QuizExams() {
   const [isCopying, setIsCopying] = useState(false);
 
   const [importDialogOpen, setImportDialogOpen] = useState(false);
-  const [sourceSection, setSourceSection] = useState('ALL');
+  const [importFilters, setImportFilters] = useState({
+    date: '',
+    dept: '',
+    year: '',
+    sem: '',
+    sec: 'ALL'
+  });
   const [isImporting, setIsImporting] = useState(false);
 
   const handleExecuteCopy = async () => {
@@ -711,11 +717,18 @@ export default function QuizExams() {
   };
 
   const handleExecuteImport = async () => {
+    if (!importFilters.date || !importFilters.dept || !importFilters.year || !importFilters.sem) {
+      return toast({ title: 'Missing Filters', description: 'Please fill out Date, Department, Year, and Semester.', variant: 'destructive' });
+    }
     setIsImporting(true);
     try {
       const data = await adminAPI.getQuestions(
-        examConf.dept, sourceSection !== 'ALL' ? sourceSection : undefined,
-        examConf.year, examConf.sem, examConf.subj, examConf.date
+        importFilters.dept,
+        importFilters.sec !== 'ALL' ? importFilters.sec : undefined,
+        importFilters.year,
+        importFilters.sem,
+        examConf.subj,
+        importFilters.date
       );
 
       if (Array.isArray(data) && data.length > 0) {
@@ -730,13 +743,13 @@ export default function QuizExams() {
         });
         toast({
           title: 'Import Successful',
-          description: `Loaded ${data.length} questions from Section ${sourceSection}.`
+          description: `Loaded ${data.length} questions from ${importFilters.dept} Sec-${importFilters.sec} (${importFilters.date}).`
         });
         setImportDialogOpen(false);
       } else {
         toast({
           title: 'No Questions Found',
-          description: `No questions found for Section ${sourceSection} with current filters.`,
+          description: `No questions found matching the selected Date, Dept, Year, Sem, and Section filters.`,
           variant: 'destructive'
         });
       }
@@ -982,7 +995,16 @@ export default function QuizExams() {
               <Button
                 variant="outlined"
                 startIcon={<DownloadIcon />}
-                onClick={() => setImportDialogOpen(true)}
+                onClick={() => {
+                  setImportFilters({
+                    date: examConf.date || '',
+                    dept: examConf.dept || '',
+                    year: examConf.year || '',
+                    sem: examConf.sem || '',
+                    sec: examConf.sec || 'ALL'
+                  });
+                  setImportDialogOpen(true);
+                }}
                 disabled={loading || isImporting}
                 sx={{
                   borderRadius: '10px',
@@ -1288,26 +1310,77 @@ export default function QuizExams() {
         </DialogActions>
       </Dialog>
 
-      {/* IMPORT FROM SECTION DIALOG */}
-      <Dialog open={importDialogOpen} onClose={() => setImportDialogOpen(false)} maxWidth="xs" fullWidth>
+      {/* IMPORT FROM SECTION DIALOG WITH FULL FILTERS */}
+      <Dialog open={importDialogOpen} onClose={() => setImportDialogOpen(false)} maxWidth="sm" fullWidth>
         <DialogTitle sx={{ fontWeight: 800 }}>Import Questions from Section</DialogTitle>
         <DialogContent dividers>
-          <Typography variant="body2" sx={{ mb: 2, color: 'text.secondary' }}>
-            Select a source section to import questions into current subject (<strong>{examConf.subj}</strong>, <strong>{examConf.date}</strong>):
+          <Typography variant="body2" sx={{ mb: 2.5, color: 'text.secondary' }}>
+            Select source <strong>Date, Department, Year, Semester, and Section</strong> to import questions into current subject (<strong>{examConf.subj}</strong>):
           </Typography>
-          <FormControl fullWidth size="small" sx={{ mt: 1 }}>
-            <InputLabel>Source Section</InputLabel>
-            <Select
-              value={sourceSection}
-              onChange={(e) => setSourceSection(e.target.value)}
-              label="Source Section"
-            >
-              <MenuItem value="ALL">ALL / Global Sections</MenuItem>
-              {sections.map((s) => (
-                <MenuItem key={s.value} value={s.value}>Section {s.label}</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>
+            <TextField
+              type="date"
+              size="small"
+              label="Source Date"
+              InputLabelProps={{ shrink: true }}
+              value={importFilters.date}
+              onChange={(e) => setImportFilters({ ...importFilters, date: e.target.value })}
+              fullWidth
+            />
+            <FormControl size="small" fullWidth>
+              <InputLabel>Department</InputLabel>
+              <Select
+                value={importFilters.dept}
+                onChange={(e) => setImportFilters({ ...importFilters, dept: e.target.value })}
+                label="Department"
+              >
+                {departments.map((d) => (
+                  <MenuItem key={d.value} value={d.value}>{d.label}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" fullWidth>
+              <InputLabel>Year</InputLabel>
+              <Select
+                value={importFilters.year}
+                onChange={(e) => setImportFilters({ ...importFilters, year: e.target.value })}
+                label="Year"
+              >
+                {years.map((y) => (
+                  <MenuItem key={y.value} value={y.value}>{y.label}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" fullWidth>
+              <InputLabel>Semester</InputLabel>
+              <Select
+                value={importFilters.sem}
+                onChange={(e) => setImportFilters({ ...importFilters, sem: e.target.value })}
+                label="Semester"
+              >
+                {semesters.map((s) => (
+                  <MenuItem key={s.value} value={s.value}>{s.label}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+
+            <FormControl size="small" fullWidth sx={{ gridColumn: { sm: 'span 2' } }}>
+              <InputLabel>Source Section</InputLabel>
+              <Select
+                value={importFilters.sec}
+                onChange={(e) => setImportFilters({ ...importFilters, sec: e.target.value })}
+                label="Source Section"
+              >
+                <MenuItem value="ALL">ALL / Global Sections</MenuItem>
+                {sections.map((s) => (
+                  <MenuItem key={s.value} value={s.value}>Section {s.label}</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          </Box>
         </DialogContent>
         <DialogActions sx={{ px: 3, py: 2 }}>
           <Button onClick={() => setImportDialogOpen(false)} color="inherit">Cancel</Button>
