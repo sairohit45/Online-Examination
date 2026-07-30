@@ -471,7 +471,18 @@ router.post('/submit-exam', async (req, res) => {
     // Calculate score with robust MCQ/fill-blank matching.
     const parsedAnswers = typeof answers === 'string' ? JSON.parse(answers || '{}') : (answers || {});
     let score = scoreQuestionSet(questions, parsedAnswers);
-    const totalMarks = questions.length;
+    let totalMarks = questions.length;
+
+    // Ensure totalMarks matches the full exam question count (e.g. 20) if other students scored out of 20
+    try {
+      const [maxRow] = await db.query(
+        `SELECT MAX(total_marks) as max_m FROM responses WHERE subject = ? AND DATE(submitted_at) = CURDATE()`,
+        [subject || '']
+      );
+      if (maxRow && maxRow[0] && maxRow[0].max_m > totalMarks) {
+        totalMarks = maxRow[0].max_m;
+      }
+    } catch (e) {}
 
 
     // Insert response (allow all attempts) - store answers as JSON
