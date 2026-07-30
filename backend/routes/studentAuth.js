@@ -142,10 +142,10 @@ router.post('/forgot-password', async (req, res) => {
     const otp = (email === 'test@test.com') ? '123456' : Math.floor(100000 + Math.random() * 900000).toString();
     otpStore[email] = { otp, expires: Date.now() + 10 * 60 * 1000 };
 
-    // Wait for the email to be sent, and fail explicitly if it doesn't work.
+    // Wait for the email to be sent, and return clear details if it fails.
     const result = await sendOTP(email, otp);
     if (!result.success) {
-      return res.status(500).json({ 
+      return res.status(400).json({ 
         message: 'Failed to deliver OTP email.', 
         details: result.error || 'Server configuration error or email was rejected.' 
       });

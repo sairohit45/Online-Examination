@@ -54,7 +54,11 @@ const sendOTP = async (email, otp) => {
 
     if (!response.ok) {
       console.error('❌ Brevo API Error:', data);
-      return { success: false, error: data.message || data.code || 'Brevo rejected the email. Verify sender email is authenticated in Brevo dashboard.' };
+      let errMsg = data.message || data.code || 'Brevo rejected the email. Verify sender email is authenticated in Brevo dashboard.';
+      if (errMsg.toLowerCase().includes('unrecognised ip') || errMsg.toLowerCase().includes('authorised_ips')) {
+        errMsg = 'Brevo IP Whitelisting is active. Please turn off "IP Restriction" in Brevo Security Settings (https://app.brevo.com/security/authorised_ips) so cloud servers can send emails.';
+      }
+      return { success: false, error: errMsg };
     }
 
     console.log(`✅ OTP sent successfully to ${email} (MessageID: ${data.messageId})`);
