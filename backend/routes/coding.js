@@ -554,12 +554,13 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
       department = adminDept;
     }
     
+    const includeCode = req.query.includeCode === 'true';
     let sql = `
       SELECT 
         cs.id, cs.student_id, cs.question_id, cs.exam_id, cs.language, 
         cs.status, cs.score, cs.passed_test_cases, cs.total_test_cases, 
         cs.execution_time, cs.memory, cs.tab_switched, cs.created_at,
-        cs.code,
+        ${includeCode ? 'cs.code,' : ''}
         COALESCE(s.full_name, 'Master Student') as student_name,
         COALESCE(s.roll_number, cs.student_id) as roll_number,
         q.subject as question_subject
@@ -695,15 +696,20 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
         }).length;
       };
 
+      const countCache = new Map();
       rows.forEach(row => {
-        row.assigned_questions_count = getAssignedCount(
-          row.roll_number,
-          row.department || 'ALL',
-          row.section || 'ALL',
-          row.year || '2',
-          row.semester || '1',
-          row.exam_id
-        ) || 1;
+        const cacheKey = `${row.roll_number || ''}_${row.department || ''}_${row.section || ''}_${row.year || ''}_${row.semester || ''}_${row.exam_id || ''}`;
+        if (!countCache.has(cacheKey)) {
+          countCache.set(cacheKey, getAssignedCount(
+            row.roll_number,
+            row.department || 'ALL',
+            row.section || 'ALL',
+            row.year || '2',
+            row.semester || '1',
+            row.exam_id
+          ) || 1);
+        }
+        row.assigned_questions_count = countCache.get(cacheKey);
       });
     } catch (err) {
       console.error('[coding/admin/submissions] Error calculating assigned counts:', err);

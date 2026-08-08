@@ -634,28 +634,28 @@ router.get('/responses', authMiddleware, async (req, res) => {
     }
     if (department) {
       const normalizedDept = stripAll(department);
-      query += ` AND LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(r.department, ' ', ''), '(', ''), ')', ''), '.', ''), '-', '')) = ?`;
-      params.push(normalizedDept);
+      query += ` AND (r.department = ? OR LOWER(REPLACE(r.department, ' ', '')) = ?)`;
+      params.push(department, normalizedDept);
     }
     if (section) {
       const normalizedSection = stripWord(section, ['section']);
-      query += ` AND r.section IS NOT NULL AND r.section != '' AND LOWER(REPLACE(REPLACE(r.section, ' ', ''), 'section', '')) = ?`;
-      params.push(normalizedSection);
+      query += ` AND r.section IS NOT NULL AND r.section != '' AND (r.section = ? OR LOWER(REPLACE(r.section, ' ', '')) = ?)`;
+      params.push(section, normalizedSection);
     }
     if (year) {
       const normalizedYear = stripWord(year, ['year', 'st', 'nd', 'rd', 'th']);
-      query += ` AND LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(r.year, ' ', ''), 'year', ''), 'st', ''), 'nd', ''), 'rd', ''), 'th', '')) = ?`;
-      params.push(normalizedYear);
+      query += ` AND (r.year = ? OR LOWER(REPLACE(r.year, ' ', '')) = ?)`;
+      params.push(year, normalizedYear);
     }
     if (semester) {
       const normalizedSem = stripWord(semester, ['semester', 'sem']);
-      query += ` AND LOWER(REPLACE(REPLACE(REPLACE(r.semester, ' ', ''), 'semester', ''), 'sem', '')) = ?`;
-      params.push(normalizedSem);
+      query += ` AND (r.semester = ? OR LOWER(REPLACE(r.semester, ' ', '')) = ?)`;
+      params.push(semester, normalizedSem);
     }
     if (subject) {
       const normalizedSubject = stripAll(subject);
-      query += ` AND LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(r.subject, ' ', ''), '(', ''), ')', ''), '.', ''), '-', '')) = ?`;
-      params.push(normalizedSubject);
+      query += ` AND (r.subject = ? OR LOWER(REPLACE(r.subject, ' ', '')) = ?)`;
+      params.push(subject, normalizedSubject);
     }
 
     query += ' ORDER BY r.submitted_at DESC';
