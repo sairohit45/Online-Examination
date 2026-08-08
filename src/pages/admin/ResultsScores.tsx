@@ -319,6 +319,63 @@ export default function ResultsScores() {
     setCurrentPage(1);
   }, [search, tabIndex, filterDate, filterDept, filterSection, filterYear, filterSemester, filterSubject]);
 
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const getRowKey = (r: Response) => `${(r as any).type || 'mcq'}_${r.id}`;
+
+  const currentKeys = useMemo(() => paginatedDataset.map(getRowKey), [paginatedDataset]);
+  const isAllSelected = useMemo(
+    () => currentKeys.length > 0 && currentKeys.every(k => selectedIds.includes(k)),
+    [currentKeys, selectedIds]
+  );
+
+  const handleSelectAll = (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (e.target.checked) {
+      setSelectedIds(prev => Array.from(new Set([...prev, ...currentKeys])));
+    } else {
+      setSelectedIds(prev => prev.filter(k => !currentKeys.includes(k)));
+    }
+  };
+
+  const handleToggleSelect = (key: string) => {
+    setSelectedIds(prev =>
+      prev.includes(key) ? prev.filter(k => k !== key) : [...prev, key]
+    );
+  };
+
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [tabIndex, search, filterDate, filterDept, filterSection, filterYear, filterSemester, filterSubject, currentPage]);
+
+  const handleDeleteSelected = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Delete ${selectedIds.length} selected response(s)? This cannot be undone.`)) return;
+
+    setIsLoading(true);
+    try {
+      const selectedRows = activeDataset.filter(r => selectedIds.includes(getRowKey(r)));
+      let deletedCount = 0;
+      for (const row of selectedRows) {
+        let res;
+        if ((row as any).type === 'coding') {
+          res = await codingAPI.deleteSubmission(row.id);
+        } else {
+          res = await adminAPI.deleteResponse(row.id);
+        }
+        if (res?.success || res?.message?.includes('success') || !res?.error) {
+          deletedCount++;
+        }
+      }
+      toast({ title: 'Deleted', description: `${deletedCount} response(s) removed.` });
+      setSelectedIds([]);
+      handleApply();
+    } catch {
+      toast({ title: 'Error', description: 'Failed to delete selected responses.', variant: 'destructive' });
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   const handleExportExcel = () => {
     if (activeDataset.length === 0) {
       toast({ title: 'No Data', description: 'Nothing to export.', variant: 'destructive' });
@@ -375,6 +432,17 @@ export default function ResultsScores() {
             </p>
           </div>
           <div className="flex items-center gap-3">
+            {selectedIds.length > 0 && (
+              <button
+                onClick={handleDeleteSelected}
+                disabled={isLoading}
+                className="px-4 py-2.5 rounded-xl font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 flex items-center gap-2 transition-all shadow-sm"
+                title="Delete selected responses"
+              >
+                <DeleteIcon style={{ fontSize: 18 }} />
+                Delete Selected ({selectedIds.length})
+              </button>
+            )}
             <button
               onClick={handleRescoreAll}
               disabled={isRescoring}
@@ -511,16 +579,30 @@ export default function ResultsScores() {
                 <table className="w-full">
                   <thead className="bg-[rgba(99,102,241,0.03)] border-b border-[var(--border)]">
                     <tr>
-                      {['Roll Number','Student Name','Department','Section','Subject','Score','Tab Switch','Date & Time','Attempts','Actions'].map(h => (
+                      {['Roll Number','Student Name','Department','Section','Subject','Score','Tab Switch','Date & Time','Attempts'].map(h => (
                         <th key={h} className="px-5 py-3.5 text-left text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">{h}</th>
                       ))}
+                      <th className="px-5 py-3.5 text-center text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">
+                        <div className="flex items-center justify-center gap-2">
+                          <span>Actions</span>
+                          <input
+                            type="checkbox"
+                            checked={isAllSelected}
+                            onChange={handleSelectAll}
+                            className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-[var(--primary)] focus:ring-[var(--primary)] cursor-pointer"
+                            title="Select all on this page"
+                          />
+                        </div>
+                      </th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]">
                     {paginatedDataset.map((r) => {
                       const color = scoreColor(r.score, r.total_marks);
+                      const key = getRowKey(r);
+                      const isSelected = selectedIds.includes(key);
                       return (
-                        <tr key={r.id} className="hover:bg-[rgba(99,102,241,0.04)] transition-colors">
+                        <tr key={r.id} className={`transition-colors ${isSelected ? 'bg-[rgba(99,102,241,0.08)] dark:bg-[rgba(99,102,241,0.15)]' : 'hover:bg-[rgba(99,102,241,0.04)]'}`}>
                           <td className="px-5 py-3.5 text-sm font-semibold text-[var(--text-primary)] whitespace-nowrap">{r.roll_number}</td>
                           <td className="px-5 py-3.5 text-sm text-[var(--text-primary)]">{r.name}</td>
                           <td className="px-5 py-3.5 text-sm text-[var(--text-secondary)]">{r.department}</td>
@@ -544,11 +626,19 @@ export default function ResultsScores() {
                           </td>
                           <td className="px-5 py-3.5 text-sm text-[var(--text-secondary)] whitespace-nowrap">{formatDateTime(r.submitted_at)}</td>
                           <td className="px-5 py-3.5 text-sm font-semibold text-[var(--text-primary)] text-center">{r.attempts}</td>
-                          <td className="px-5 py-3.5">
-                            <button onClick={() => handleDeleteResponse(r)}
-                              className="p-2 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-lg transition-colors" title="Delete">
-                              <DeleteIcon className="text-red-600 dark:text-red-400" style={{ fontSize: 18 }} />
-                            </button>
+                          <td className="px-5 py-3.5 text-center whitespace-nowrap">
+                            <div className="flex items-center justify-center gap-2">
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={() => handleToggleSelect(key)}
+                                className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-[var(--primary)] focus:ring-[var(--primary)] cursor-pointer"
+                              />
+                              <button onClick={() => handleDeleteResponse(r)}
+                                className="p-2 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-lg transition-colors" title="Delete">
+                                <DeleteIcon className="text-red-600 dark:text-red-400" style={{ fontSize: 18 }} />
+                              </button>
+                            </div>
                           </td>
                         </tr>
                       );
