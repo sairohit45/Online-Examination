@@ -253,7 +253,7 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
       {/* ── Events Notification Marquee ── */}
       <EventsMarqueeBar />
 
-      {/* ── Main Content: Split Layout (Character + Form Card) matching Reference Video ── */}
+      {/* ── Main Content: Centered Card (Stationary without animations) ── */}
       <Box
         sx={{
           position: 'relative',
@@ -262,210 +262,41 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          px: { xs: 2, md: 4 },
+          px: 2,
           py: { xs: 1, md: 2 },
           overflow: 'hidden',
         }}
       >
         <Box
+          className="no-scrollbar"
           sx={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            gap: { xs: 2, md: 6 },
             width: '100%',
-            maxWidth: 1080,
+            maxWidth: { xs: '100%', sm: 540 },
             maxHeight: 'calc(100vh - 110px)',
-            flexDirection: { xs: 'column', md: 'row' },
+            overflowX: 'hidden',
+            overflowY: 'auto',
+            msOverflowStyle: 'none',
+            scrollbarWidth: 'none',
+            '&::-webkit-scrollbar': { display: 'none !important' },
+            position: 'relative',
           }}
         >
-          {/* ── Left Side: Animated Character Avatar (from Reference Video) ── */}
+          {/* Soft glow halo behind card */}
           <Box
+            aria-hidden
             sx={{
-              display: { xs: 'none', md: 'flex' },
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              position: 'relative',
-              animation: 'characterSlideIn 0.8s cubic-bezier(0.34, 1.56, 0.64, 1) forwards',
-              '@keyframes characterSlideIn': {
-                from: { opacity: 0, transform: 'translateX(-40px)' },
-                to: { opacity: 1, transform: 'translateX(0)' },
-              },
-              '@keyframes characterSway': {
-                '0%, 100%': { transform: 'translateY(0) rotate(0deg)' },
-                '50%': { transform: 'translateY(-8px) rotate(1.5deg)' },
-              },
-              '@keyframes bagFloat': {
-                '0%, 100%': { transform: 'translateY(0) scale(1)' },
-                '50%': { transform: 'translateY(-4px) scale(1.05)' },
-              },
-              '@keyframes shadowPulse': {
-                '0%, 100%': { transform: 'scale(1)', opacity: 0.4 },
-                '50%': { transform: 'scale(0.85)', opacity: 0.2 },
-              },
+              position: 'absolute',
+              inset: -20,
+              borderRadius: '32px',
+              background: isDark
+                ? 'radial-gradient(ellipse at center, rgba(42,255,255,0.14) 0%, transparent 70%)'
+                : 'radial-gradient(ellipse at center, rgba(59,130,246,0.14) 0%, transparent 70%)',
+              pointerEvents: 'none',
+              zIndex: 0,
             }}
-          >
-            {/* Soft Ambient Light Halo */}
-            <Box
-              sx={{
-                position: 'absolute',
-                width: 280,
-                height: 280,
-                borderRadius: '50%',
-                background: isDark
-                  ? 'radial-gradient(circle, rgba(42,255,255,0.18) 0%, rgba(99,102,241,0.12) 50%, transparent 70%)'
-                  : 'radial-gradient(circle, rgba(59,130,246,0.18) 0%, rgba(16,185,129,0.12) 50%, transparent 70%)',
-                filter: 'blur(20px)',
-                zIndex: 0,
-              }}
-            />
-
-            {/* Character Graphic & Bag Illustration */}
-            <Box
-              sx={{
-                position: 'relative',
-                zIndex: 1,
-                display: 'flex',
-                flexDirection: 'column',
-                alignItems: 'center',
-                animation: 'characterSway 4s ease-in-out infinite',
-              }}
-            >
-              {/* Animated 3D Developer Avatar Badge */}
-              <Box
-                sx={{
-                  position: 'relative',
-                  width: 220,
-                  height: 240,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  filter: 'drop-shadow(0 16px 32px rgba(0,0,0,0.4))',
-                }}
-              >
-                <svg width="220" height="240" viewBox="0 0 220 240" fill="none" xmlns="http://www.w3.org/2000/svg">
-                  {/* Background Aura Circle */}
-                  <circle cx="110" cy="120" r="95" fill={isDark ? "url(#auraDark)" : "url(#auraLight)"} />
-                  
-                  {/* Character Body / Outfit */}
-                  <path d="M70 190C70 160 85 140 110 140C135 140 150 160 150 190V220H70V190Z" fill={isDark ? "#2affff" : "#3b82f6"} opacity="0.95" />
-                  <path d="M85 145C85 145 95 165 110 165C125 165 135 145 135 145" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" />
-                  
-                  {/* Head & Hair */}
-                  <circle cx="110" cy="95" r="32" fill="#FFE0BD" />
-                  <path d="M78 95C78 70 90 60 110 60C130 60 142 70 142 95C142 98 140 82 110 82C80 82 78 98 78 95Z" fill="#3D2314" />
-                  
-                  {/* Eyes & Friendly Expression */}
-                  <circle cx="100" cy="92" r="3.5" fill="#1E293B" />
-                  <circle cx="120" cy="92" r="3.5" fill="#1E293B" />
-                  <path d="M102 106Q110 113 118 106" stroke="#1E293B" strokeWidth="3" strokeLinecap="round" fill="none" />
-                  
-                  {/* Bag / Briefcase (from Reference Video) */}
-                  <g style={{ animation: 'bagFloat 3s ease-in-out infinite' }}>
-                    <rect x="145" y="165" width="45" height="35" rx="6" fill="#F59E0B" />
-                    <rect x="150" y="170" width="35" height="25" rx="3" fill="#D97706" />
-                    <path d="M160 165V158C160 156 162 154 165 154H170C173 154 175 156 175 158V165" stroke="#78350F" strokeWidth="3" fill="none" />
-                    <circle cx="167.5" cy="182.5" r="3" fill="#FEF3C7" />
-                  </g>
-                  
-                  {/* Laptop in hand */}
-                  <rect x="65" y="155" width="40" height="26" rx="4" fill="#334155" transform="rotate(-12 65 155)" />
-                  <rect x="68" y="158" width="34" height="20" rx="2" fill={isDark ? "#2affff" : "#60a5fa"} transform="rotate(-12 65 155)" opacity="0.9" />
-
-                  {/* Gradient Definitions */}
-                  <defs>
-                    <linearGradient id="auraDark" x1="15" y1="25" x2="205" y2="215" gradientUnits="userSpaceOnUse">
-                      <stop stopColor="#2affff" stopOpacity="0.25" />
-                      <stop offset="1" stopColor="#6366f1" stopOpacity="0.1" />
-                    </linearGradient>
-                    <linearGradient id="auraLight" x1="15" y1="25" x2="205" y2="215" gradientUnits="userSpaceOnUse">
-                      <stop stopColor="#3b82f6" stopOpacity="0.25" />
-                      <stop offset="1" stopColor="#10b981" stopOpacity="0.1" />
-                    </linearGradient>
-                  </defs>
-                </svg>
-              </Box>
-
-              {/* Tagline / Subtitle under character */}
-              <Box
-                sx={{
-                  mt: 1.5,
-                  textAlign: 'center',
-                  bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(255,255,255,0.7)',
-                  backdropFilter: 'blur(12px)',
-                  px: 2.5,
-                  py: 1,
-                  borderRadius: '20px',
-                  border: `1px solid ${isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)'}`,
-                  boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
-                }}
-              >
-                <Box sx={{ fontWeight: 800, fontSize: '0.85rem', color: isDark ? '#2affff' : '#2563eb', letterSpacing: 0.5 }}>
-                  GNITS Portal
-                </Box>
-                <Box sx={{ fontSize: '0.7rem', fontWeight: 600, color: isDark ? 'rgba(255,255,255,0.6)' : 'rgba(0,0,0,0.6)', mt: 0.2 }}>
-                  Secure Examination & Coding Platform
-                </Box>
-              </Box>
-            </Box>
-
-            {/* Standing Platform Shadow (from Reference Video) */}
-            <Box
-              sx={{
-                width: 180,
-                height: 16,
-                borderRadius: '50%',
-                bgcolor: isDark ? 'rgba(0,0,0,0.6)' : 'rgba(0,0,0,0.15)',
-                filter: 'blur(6px)',
-                mt: 1,
-                animation: 'shadowPulse 4s ease-in-out infinite',
-              }}
-            />
-          </Box>
-
-          {/* ── Right Side: Glassmorphic Form Card (from Reference Video) ── */}
-          <Box
-            className="no-scrollbar"
-            sx={{
-              width: '100%',
-              maxWidth: { xs: '100%', sm: 500 },
-              maxHeight: 'calc(100vh - 110px)',
-              overflowX: 'hidden',
-              overflowY: 'auto',
-              msOverflowStyle: 'none',
-              scrollbarWidth: 'none',
-              '&::-webkit-scrollbar': { display: 'none !important' },
-              position: 'relative',
-              animation: 'loginFadeUp 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) forwards',
-              '@keyframes loginFadeUp': {
-                from: { opacity: 0, transform: 'translateY(20px)' },
-                to: { opacity: 1, transform: 'translateY(0)' },
-              },
-              '@keyframes glowPulse': {
-                '0%, 100%': { opacity: 0.55 },
-                '50%': { opacity: 0.85 },
-              },
-            }}
-          >
-            {/* Soft glow halo behind form card */}
-            <Box
-              aria-hidden
-              sx={{
-                position: 'absolute',
-                inset: -20,
-                borderRadius: '32px',
-                background: isDark
-                  ? 'radial-gradient(ellipse at center, rgba(42,255,255,0.14) 0%, transparent 70%)'
-                  : 'radial-gradient(ellipse at center, rgba(59,130,246,0.14) 0%, transparent 70%)',
-                animation: 'glowPulse 4s ease-in-out infinite',
-                pointerEvents: 'none',
-                zIndex: 0,
-              }}
-            />
-            <Box sx={{ position: 'relative', zIndex: 1 }}>
-              {children}
-            </Box>
+          />
+          <Box sx={{ position: 'relative', zIndex: 1 }}>
+            {children}
           </Box>
         </Box>
       </Box>
