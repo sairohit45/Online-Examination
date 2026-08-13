@@ -253,8 +253,7 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
       {/* ── Events Notification Marquee ── */}
       <EventsMarqueeBar />
 
-      {/* ── Main Content: Centered Card ── */}
-
+      {/* ── Main Content: Centered Card (Stationary without animations) ── */}
       <Box
         sx={{
           position: 'relative',
@@ -280,38 +279,8 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
             scrollbarWidth: 'none',
             '&::-webkit-scrollbar': { display: 'none !important' },
             position: 'relative',
-            animation: 'loginFadeUp 0.5s cubic-bezier(0.4, 0, 0.2, 1) forwards',
-            '@keyframes loginFadeUp': {
-              from: { opacity: 0, transform: 'translateY(16px)' },
-              to: { opacity: 1, transform: 'translateY(0)' },
-            },
-            '@keyframes characterBounce': {
-              '0%, 100%': { transform: 'translateY(0) rotate(-3deg)' },
-              '50%': { transform: 'translateY(-6px) rotate(3deg)' },
-            },
-            '@keyframes glowPulse': {
-              '0%, 100%': { opacity: 0.55 },
-              '50%': { opacity: 0.85 },
-            },
           }}
         >
-          {/* Floating character above card */}
-          <Box
-            aria-hidden
-            sx={{
-              position: 'absolute',
-              top: -46,
-              right: 24,
-              fontSize: 40,
-              filter: 'drop-shadow(0 6px 12px rgba(0,0,0,0.3))',
-              animation: 'characterBounce 3.2s ease-in-out infinite',
-              pointerEvents: 'none',
-              zIndex: 3,
-              userSelect: 'none',
-            }}
-          >
-            🧑‍💻
-          </Box>
           {/* Soft glow halo behind card */}
           <Box
             aria-hidden
@@ -322,7 +291,6 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
               background: isDark
                 ? 'radial-gradient(ellipse at center, rgba(42,255,255,0.14) 0%, transparent 70%)'
                 : 'radial-gradient(ellipse at center, rgba(59,130,246,0.14) 0%, transparent 70%)',
-              animation: 'glowPulse 4s ease-in-out infinite',
               pointerEvents: 'none',
               zIndex: 0,
             }}

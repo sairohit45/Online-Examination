@@ -10,10 +10,10 @@ router.get('/', (req, res) => {
   res.json({ status: 'Student API is running', timestamp: new Date().toISOString() });
 });
 
-// Check duplicate attempt - STRICT: only one attempt per subject per day
+// Check duplicate attempt - STRICT: only one attempt per EXACT exam (subject + exam date)
 router.get('/check-attempt', async (req, res) => {
   try {
-    const { rollNumber, department, section, year, semester, subject } = req.query;
+    const { rollNumber, department, section, year, semester, subject, examDate } = req.query;
 
     // Master student can attempt every exam any number of times.
     if (isMasterRoll(rollNumber)) {
@@ -27,17 +27,24 @@ router.get('/check-attempt', async (req, res) => {
     const normDept = (department || '').toString().replace(/\s+/g, '').replace('(', '').replace(')', '');
     const normSection = (section || '').toString().replace('Section ', '');
 
-    const [rows] = await db.query(
-      `SELECT id FROM responses 
+    let sql = `SELECT id FROM responses 
        WHERE roll_number = ? 
        AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
        AND (section = ? OR section = 'ALL')
        AND year = ?
        AND semester = ?
-       AND subject = ?
-       AND DATE(submitted_at) = CURDATE()`,
-      [rollNumber, normDept, normSection, year || '1', semester || '1', subject || '']
-    );
+       AND subject = ?`;
+    const params = [rollNumber, normDept, normSection, year || '1', semester || '1', subject || ''];
+
+    if (examDate) {
+      // Only block if this exact exam (same exam date) was already attempted.
+      sql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
+      params.push(examDate, examDate);
+    } else {
+      sql += ` AND DATE(submitted_at) = CURDATE()`;
+    }
+
+    const [rows] = await db.query(sql, params);
 
     res.json({ isDuplicate: rows.length > 0, attemptCount: rows.length });
   } catch (error) {
@@ -414,20 +421,24 @@ router.post('/submit-exam', async (req, res) => {
       return res.status(400).json({ message: 'All fields are required' });
     }
 
-    // Block duplicate same-day attempts (master student is exempt)
+    // Block duplicate attempts for THIS EXACT exam only (master student is exempt)
     if (!isMasterRoll(rollNumber)) {
       const dupDept = (department || '').toString().replace(/\s+/g, '').replace('(', '').replace(')', '');
       const dupSection = (section || '').toString().replace('Section ', '');
-      const [dupRows] = await db.query(
-        `SELECT id FROM responses 
+      let dupSql = `SELECT id FROM responses 
          WHERE roll_number = ? 
          AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-         AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?
-         AND DATE(submitted_at) = CURDATE()`,
-        [rollNumber, dupDept, dupSection, year || '1', semester || '1', subject || '']
-      );
+         AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
+      const dupParams = [rollNumber, dupDept, dupSection, year || '1', semester || '1', subject || ''];
+      if (examDate) {
+        dupSql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
+        dupParams.push(examDate, examDate);
+      } else {
+        dupSql += ` AND DATE(submitted_at) = CURDATE()`;
+      }
+      const [dupRows] = await db.query(dupSql, dupParams);
       if (dupRows.length > 0) {
-        return res.status(409).json({ message: 'You have already submitted this exam today. Only one attempt per subject per day is allowed.' });
+        return res.status(409).json({ message: 'You have already submitted this exam. Only one attempt per exam is allowed.' });
       }
     }
 
@@ -474,16 +485,20 @@ router.post('/submit-exam', async (req, res) => {
     let score = scoreQuestionSet(questions, parsedAnswers);
     let totalMarks = questions.length;
 
-    // Ensure totalMarks matches the full exam question count for THIS SPECIFIC DATE, DEPT, SEC, YEAR, SEM, SUBJ
+    // Ensure totalMarks matches the full exam question count for THIS SPECIFIC EXAM
     try {
-      const [maxRow] = await db.query(
-        `SELECT MAX(total_marks) as max_m FROM responses 
+      let maxSql = `SELECT MAX(total_marks) as max_m FROM responses 
          WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
            AND (section = ? OR section = 'ALL')
-           AND year = ? AND semester = ? AND subject = ? 
-           AND DATE(submitted_at) = CURDATE()`,
-        [normalizedDept, normalizedSection, year || '1', semester || '1', subject || '']
-      );
+           AND year = ? AND semester = ? AND subject = ?`;
+      const maxParams = [normalizedDept, normalizedSection, year || '1', semester || '1', subject || ''];
+      if (examDate) {
+        maxSql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
+        maxParams.push(examDate, examDate);
+      } else {
+        maxSql += ` AND DATE(submitted_at) = CURDATE()`;
+      }
+      const [maxRow] = await db.query(maxSql, maxParams);
       if (maxRow && maxRow[0] && maxRow[0].max_m > totalMarks) {
         totalMarks = maxRow[0].max_m;
       }
@@ -491,11 +506,20 @@ router.post('/submit-exam', async (req, res) => {
 
 
     // Insert response (allow all attempts) - store answers as JSON
-    await db.query(
-      `INSERT INTO responses (roll_number, name, department, section, year, semester, subject, score, total_marks, tab_switched, answers) 
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      [rollNumber, name, department, normalizedSection, year || '1', semester || '1', subject || '', score, totalMarks, tabSwitched ? 1 : 0, JSON.stringify(parsedAnswers)]
-    );
+    try {
+      await db.query(
+        `INSERT INTO responses (roll_number, name, department, section, year, semester, subject, score, total_marks, tab_switched, answers, exam_date) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [rollNumber, name, department, normalizedSection, year || '1', semester || '1', subject || '', score, totalMarks, tabSwitched ? 1 : 0, JSON.stringify(parsedAnswers), examDate || null]
+      );
+    } catch (insertErr) {
+      // Legacy databases without responses.exam_date
+      await db.query(
+        `INSERT INTO responses (roll_number, name, department, section, year, semester, subject, score, total_marks, tab_switched, answers) 
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [rollNumber, name, department, normalizedSection, year || '1', semester || '1', subject || '', score, totalMarks, tabSwitched ? 1 : 0, JSON.stringify(parsedAnswers)]
+      );
+    }
 
     res.json({
       success: true,

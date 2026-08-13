@@ -130,7 +130,8 @@ export default function AvailableExams() {
           ctxSection,
           ctxYear,
           ctxSemester,
-          exam.subject
+          exam.subject,
+          exam.exam_date || undefined
         );
 
         if (duplicateRes.isDuplicate) {

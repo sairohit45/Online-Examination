@@ -94,7 +94,8 @@ export default function StudentDetailsPage() {
           normalizedSection,
           data.year,
           data.semester,
-          data.subject
+          data.subject,
+          data.examDate
         ),
         studentAPI.getQuestions(
           normalizedDepartment,
