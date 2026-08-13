@@ -130,7 +130,8 @@ export const studentAPI = {
     section: string,
     year: string,
     semester: string,
-    subject: string
+    subject: string,
+    examDate?: string
   ) => {
     const params = new URLSearchParams({
       rollNumber,
@@ -140,6 +141,8 @@ export const studentAPI = {
       semester,
       subject,
     });
+
+    if (examDate) params.append('examDate', examDate);
 
     const response = await fetch(
       `${API_BASE_URL}/check-attempt?${params.toString()}`,
