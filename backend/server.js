@@ -16,6 +16,7 @@ require('./services/containerCleanup'); // auto-starts cleanup daemon on boot
 // Idempotent DB migration: add question_type / options / accepted_answers columns
 try { require('./mysql/migrate_question_types').migrate(); } catch (e) { console.error('[boot] question_types migration skipped:', e.message); }
 try { require('./mysql/migrate_code_submissions').migrate(); } catch (e) { console.error('[boot] code_submissions migration skipped:', e.message); }
+try { require('./mysql/migrate_responses_exam_date').migrate(); } catch (e) { console.error('[boot] responses_exam_date migration skipped:', e.message); }
 
 const app = express();
 const PORT = process.env.PORT || 5000;
