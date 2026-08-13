@@ -10,10 +10,10 @@ router.get('/', (req, res) => {
   res.json({ status: 'Student API is running', timestamp: new Date().toISOString() });
 });
 
-// Check duplicate attempt - STRICT: only one attempt per subject per day
+// Check duplicate attempt - STRICT: only one attempt per EXACT exam (subject + exam date)
 router.get('/check-attempt', async (req, res) => {
   try {
-    const { rollNumber, department, section, year, semester, subject } = req.query;
+    const { rollNumber, department, section, year, semester, subject, examDate } = req.query;
 
     // Master student can attempt every exam any number of times.
     if (isMasterRoll(rollNumber)) {
@@ -27,17 +27,24 @@ router.get('/check-attempt', async (req, res) => {
     const normDept = (department || '').toString().replace(/\s+/g, '').replace('(', '').replace(')', '');
     const normSection = (section || '').toString().replace('Section ', '');
 
-    const [rows] = await db.query(
-      `SELECT id FROM responses 
+    let sql = `SELECT id FROM responses 
        WHERE roll_number = ? 
        AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
        AND (section = ? OR section = 'ALL')
        AND year = ?
        AND semester = ?
-       AND subject = ?
-       AND DATE(submitted_at) = CURDATE()`,
-      [rollNumber, normDept, normSection, year || '1', semester || '1', subject || '']
-    );
+       AND subject = ?`;
+    const params = [rollNumber, normDept, normSection, year || '1', semester || '1', subject || ''];
+
+    if (examDate) {
+      // Only block if this exact exam (same exam date) was already attempted.
+      sql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
+      params.push(examDate, examDate);
+    } else {
+      sql += ` AND DATE(submitted_at) = CURDATE()`;
+    }
+
+    const [rows] = await db.query(sql, params);
 
     res.json({ isDuplicate: rows.length > 0, attemptCount: rows.length });
   } catch (error) {
