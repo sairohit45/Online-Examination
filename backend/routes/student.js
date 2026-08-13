@@ -421,20 +421,24 @@ router.post('/submit-exam', async (req, res) => {
       return res.status(400).json({ message: 'All fields are required' });
     }
 
-    // Block duplicate same-day attempts (master student is exempt)
+    // Block duplicate attempts for THIS EXACT exam only (master student is exempt)
     if (!isMasterRoll(rollNumber)) {
       const dupDept = (department || '').toString().replace(/\s+/g, '').replace('(', '').replace(')', '');
       const dupSection = (section || '').toString().replace('Section ', '');
-      const [dupRows] = await db.query(
-        `SELECT id FROM responses 
+      let dupSql = `SELECT id FROM responses 
          WHERE roll_number = ? 
          AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-         AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?
-         AND DATE(submitted_at) = CURDATE()`,
-        [rollNumber, dupDept, dupSection, year || '1', semester || '1', subject || '']
-      );
+         AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
+      const dupParams = [rollNumber, dupDept, dupSection, year || '1', semester || '1', subject || ''];
+      if (examDate) {
+        dupSql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
+        dupParams.push(examDate, examDate);
+      } else {
+        dupSql += ` AND DATE(submitted_at) = CURDATE()`;
+      }
+      const [dupRows] = await db.query(dupSql, dupParams);
       if (dupRows.length > 0) {
-        return res.status(409).json({ message: 'You have already submitted this exam today. Only one attempt per subject per day is allowed.' });
+        return res.status(409).json({ message: 'You have already submitted this exam. Only one attempt per exam is allowed.' });
       }
     }
 
