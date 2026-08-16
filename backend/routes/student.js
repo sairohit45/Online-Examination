@@ -5,6 +5,17 @@ const db = require('../config/db');
 const { isMasterRoll } = require('../utils/masterStudent');
 const { scoreQuestionSet } = require('../utils/quizScoring');
 
+// Normalize any incoming exam date ("2026-08-13", ISO datetime, Date) to YYYY-MM-DD
+const normDate = (d) => {
+  if (!d) return null;
+  const s = d.toString().trim();
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (m) return m[1];
+  const dt = new Date(s);
+  return isNaN(dt.getTime()) ? null : dt.toISOString().slice(0, 10);
+};
+
+
 // Base route for health check
 router.get('/', (req, res) => {
   res.json({ status: 'Student API is running', timestamp: new Date().toISOString() });
