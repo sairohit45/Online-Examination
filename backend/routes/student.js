@@ -473,10 +473,12 @@ router.post('/submit-exam', async (req, res) => {
       AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
     const qParams = [normalizedDept, normalizedSection, year || '1', semester || '1', subject || ''];
 
-    if (examDate) {
+    const examDay = normDate(examDate);
+    if (examDay) {
       qQuery += ` AND DATE(exam_date) = ?`;
-      qParams.push(examDate);
+      qParams.push(examDay);
     }
+
 
     let [questions] = await db.query(qQuery, qParams);
 
