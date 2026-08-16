@@ -1109,7 +1109,7 @@ export default function QuizExams() {
 
                   <TextField
                     fullWidth
-                    minRows={2}
+                    minRows={4}
                     multiline
                     label="Question Text"
                     placeholder="Enter the main question text here..."
