@@ -5,6 +5,17 @@ const db = require('../config/db');
 const { isMasterRoll } = require('../utils/masterStudent');
 const { scoreQuestionSet } = require('../utils/quizScoring');
 
+// Normalize any incoming exam date ("2026-08-13", ISO datetime, Date) to YYYY-MM-DD
+const normDate = (d) => {
+  if (!d) return null;
+  const s = d.toString().trim();
+  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (m) return m[1];
+  const dt = new Date(s);
+  return isNaN(dt.getTime()) ? null : dt.toISOString().slice(0, 10);
+};
+
+
 // Base route for health check
 router.get('/', (req, res) => {
   res.json({ status: 'Student API is running', timestamp: new Date().toISOString() });
@@ -36,13 +47,16 @@ router.get('/check-attempt', async (req, res) => {
        AND subject = ?`;
     const params = [rollNumber, normDept, normSection, year || '1', semester || '1', subject || ''];
 
-    if (examDate) {
-      // Only block if this exact exam (same exam date) was already attempted.
-      sql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
-      params.push(examDate, examDate);
+    const examDay = normDate(examDate);
+    if (examDay) {
+      // Block ONLY when this exact exam (same exam date) was already attempted.
+      // Legacy rows with NULL exam_date must not block a different-date exam.
+      sql += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
+      params.push(examDay);
     } else {
       sql += ` AND DATE(submitted_at) = CURDATE()`;
     }
+
 
     const [rows] = await db.query(sql, params);
 
@@ -430,12 +444,14 @@ router.post('/submit-exam', async (req, res) => {
          AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
          AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
       const dupParams = [rollNumber, dupDept, dupSection, year || '1', semester || '1', subject || ''];
-      if (examDate) {
-        dupSql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
-        dupParams.push(examDate, examDate);
+      const dupDay = normDate(examDate);
+      if (dupDay) {
+        dupSql += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
+        dupParams.push(dupDay);
       } else {
         dupSql += ` AND DATE(submitted_at) = CURDATE()`;
       }
+
       const [dupRows] = await db.query(dupSql, dupParams);
       if (dupRows.length > 0) {
         return res.status(409).json({ message: 'You have already submitted this exam. Only one attempt per exam is allowed.' });
@@ -457,10 +473,12 @@ router.post('/submit-exam', async (req, res) => {
       AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
     const qParams = [normalizedDept, normalizedSection, year || '1', semester || '1', subject || ''];
 
-    if (examDate) {
+    const examDay = normDate(examDate);
+    if (examDay) {
       qQuery += ` AND DATE(exam_date) = ?`;
-      qParams.push(examDate);
+      qParams.push(examDay);
     }
+
 
     let [questions] = await db.query(qQuery, qParams);
 
@@ -492,12 +510,13 @@ router.post('/submit-exam', async (req, res) => {
            AND (section = ? OR section = 'ALL')
            AND year = ? AND semester = ? AND subject = ?`;
       const maxParams = [normalizedDept, normalizedSection, year || '1', semester || '1', subject || ''];
-      if (examDate) {
-        maxSql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
-        maxParams.push(examDate, examDate);
+      if (examDay) {
+        maxSql += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
+        maxParams.push(examDay);
       } else {
         maxSql += ` AND DATE(submitted_at) = CURDATE()`;
       }
+
       const [maxRow] = await db.query(maxSql, maxParams);
       if (maxRow && maxRow[0] && maxRow[0].max_m > totalMarks) {
         totalMarks = maxRow[0].max_m;
@@ -510,7 +529,7 @@ router.post('/submit-exam', async (req, res) => {
       await db.query(
         `INSERT INTO responses (roll_number, name, department, section, year, semester, subject, score, total_marks, tab_switched, answers, exam_date) 
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [rollNumber, name, department, normalizedSection, year || '1', semester || '1', subject || '', score, totalMarks, tabSwitched ? 1 : 0, JSON.stringify(parsedAnswers), examDate || null]
+        [rollNumber, name, department, normalizedSection, year || '1', semester || '1', subject || '', score, totalMarks, tabSwitched ? 1 : 0, JSON.stringify(parsedAnswers), examDay || null]
       );
     } catch (insertErr) {
       // Legacy databases without responses.exam_date
