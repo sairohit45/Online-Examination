@@ -669,10 +669,11 @@ export default function ExamPage() {
                 />
               </Stack>
   
-              <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', mb: 3 }}>
-                  <Typography variant="h4" sx={{ fontWeight: 800, mb: 6, maxWidth: 800, lineHeight: 1.3, color: 'text.primary', letterSpacing: '-0.01em' }}>
+              <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'left', mb: 3, width: '100%' }}>
+                  <Typography variant="h5" sx={{ fontWeight: 700, mb: 6, maxWidth: 800, width: '100%', lineHeight: 1.5, color: 'text.primary', letterSpacing: '-0.01em', whiteSpace: 'pre-wrap' }}>
                     {currentQuestion.question}
                   </Typography>
+
 
                   {currentQuestion.image_url && (
                     <Box sx={{ mb: 4, display: 'flex', justifyContent: 'center' }}>

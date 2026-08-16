@@ -453,7 +453,7 @@ export default function ResponsesTable() {
               <Stack spacing={2}>
                 {detailData.answers?.map((ans: any, idx: number) => (
                   <Paper key={idx} variant="outlined" sx={{ p: 2.5 }}>
-                    <Typography sx={{ fontWeight: 600, mb: 1.5 }}>
+                    <Typography sx={{ fontWeight: 600, mb: 1.5, whiteSpace: 'pre-wrap' }}>
                       <Box component="span" sx={{ color: 'primary.main', mr: 1 }}>Q{idx + 1}.</Box>
                       {ans.question}
                     </Typography>

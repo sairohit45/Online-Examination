@@ -267,7 +267,7 @@ export default function PreviousScores() {
                       }`}>
                         <div className="flex items-center justify-between mb-3">
                           <h4 className="text-lg font-bold text-[var(--text-primary)]">
-                            <span className="text-cyan-500 mr-2">Q{idx + 1}.</span> {q.question}
+                            <span className="text-cyan-500 mr-2">Q{idx + 1}.</span> <span className="whitespace-pre-wrap">{q.question}</span>
                           </h4>
                           {!hasAttempted ? (
                             <span className="text-xs font-bold text-gray-600 bg-gray-100 dark:bg-gray-900/30 px-2.5 py-1 rounded-full">
