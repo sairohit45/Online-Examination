@@ -444,12 +444,14 @@ router.post('/submit-exam', async (req, res) => {
          AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
          AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
       const dupParams = [rollNumber, dupDept, dupSection, year || '1', semester || '1', subject || ''];
-      if (examDate) {
-        dupSql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
-        dupParams.push(examDate, examDate);
+      const dupDay = normDate(examDate);
+      if (dupDay) {
+        dupSql += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
+        dupParams.push(dupDay);
       } else {
         dupSql += ` AND DATE(submitted_at) = CURDATE()`;
       }
+
       const [dupRows] = await db.query(dupSql, dupParams);
       if (dupRows.length > 0) {
         return res.status(409).json({ message: 'You have already submitted this exam. Only one attempt per exam is allowed.' });
