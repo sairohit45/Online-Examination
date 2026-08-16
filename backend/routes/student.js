@@ -510,12 +510,13 @@ router.post('/submit-exam', async (req, res) => {
            AND (section = ? OR section = 'ALL')
            AND year = ? AND semester = ? AND subject = ?`;
       const maxParams = [normalizedDept, normalizedSection, year || '1', semester || '1', subject || ''];
-      if (examDate) {
-        maxSql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
-        maxParams.push(examDate, examDate);
+      if (examDay) {
+        maxSql += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
+        maxParams.push(examDay);
       } else {
         maxSql += ` AND DATE(submitted_at) = CURDATE()`;
       }
+
       const [maxRow] = await db.query(maxSql, maxParams);
       if (maxRow && maxRow[0] && maxRow[0].max_m > totalMarks) {
         totalMarks = maxRow[0].max_m;
