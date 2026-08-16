@@ -47,13 +47,16 @@ router.get('/check-attempt', async (req, res) => {
        AND subject = ?`;
     const params = [rollNumber, normDept, normSection, year || '1', semester || '1', subject || ''];
 
-    if (examDate) {
-      // Only block if this exact exam (same exam date) was already attempted.
-      sql += ` AND (DATE(exam_date) = ? OR (exam_date IS NULL AND DATE(submitted_at) = ?))`;
-      params.push(examDate, examDate);
+    const examDay = normDate(examDate);
+    if (examDay) {
+      // Block ONLY when this exact exam (same exam date) was already attempted.
+      // Legacy rows with NULL exam_date must not block a different-date exam.
+      sql += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
+      params.push(examDay);
     } else {
       sql += ` AND DATE(submitted_at) = CURDATE()`;
     }
+
 
     const [rows] = await db.query(sql, params);
 
