@@ -158,10 +158,9 @@ export default function ExamPage() {
   // ── SUBMIT EXAM ─────────────────────────────────────────────────────────────
   const submitExam = useCallback(
     async (reason: string = 'manual') => {
-      if (hasSubmitted || isSubmitting || !studentDetails) return;
+      if (hasSubmitted || isSubmitting) return;
 
       setIsSubmitting(true);
-      setHasSubmitted(true);
 
       if (document.fullscreenElement) {
         try {
@@ -172,26 +171,33 @@ export default function ExamPage() {
       }
 
       try {
-        const normalizedDepartment = studentDetails.department
+        const studentObj = studentDetails || {};
+        const rawRoll = studentObj.rollNumber || (studentObj as any).roll_number || (studentObj as any).rollNo || (studentObj as any).username || sessionStorage.getItem('rollNumber') || '';
+        const rawName = studentObj.name || (studentObj as any).fullName || (studentObj as any).full_name || (studentObj as any).name || sessionStorage.getItem('studentName') || '';
+        const rawDept = studentObj.department || (studentObj as any).dept || (studentObj as any).department || (studentObj as any).branch || '';
+        
+        const normalizedDepartment = (rawDept || '')
+          .toString()
           .replace(/\s+/g, '')
           .replace('&', '&');
 
+        const rawSec = studentObj.section || (studentObj as any).section || (studentObj as any).sec || 'A';
         const normalizedSection =
-          studentDetails.section === 'Section A'
+          rawSec === 'Section A' || rawSec === 'A'
             ? 'A'
-            : studentDetails.section === 'Section B'
+            : rawSec === 'Section B' || rawSec === 'B'
             ? 'B'
-            : studentDetails.section;
+            : rawSec || 'A';
 
         const result = await studentAPI.submitExam({
-          rollNumber: studentDetails.rollNumber || (studentDetails as any).roll_number || '',
-          name: studentDetails.name || (studentDetails as any).fullName || (studentDetails as any).full_name || '',
+          rollNumber: rawRoll,
+          name: rawName,
           department: normalizedDepartment,
           section: normalizedSection,
-          year: studentDetails.year,
-          semester: studentDetails.semester,
-          subject: studentDetails.subject,
-          examDate: studentDetails.examDate,
+          year: studentObj.year || '1',
+          semester: studentObj.semester || '1',
+          subject: studentObj.subject || '',
+          examDate: studentObj.examDate || '',
           answers,
           tabSwitched: tabSwitched || reason === 'tab_switch' || reason === 'fullscreen_exit',
         });
@@ -200,9 +206,10 @@ export default function ExamPage() {
           throw new Error(result?.message || 'Failed to submit exam');
         }
 
+        setHasSubmitted(true);
         setExamResult({
-          name: studentDetails.name,
-          rollNumber: studentDetails.rollNumber,
+          name: rawName,
+          rollNumber: rawRoll,
           department: normalizedDepartment,
           section: normalizedSection,
           score: result.score,
@@ -211,19 +218,18 @@ export default function ExamPage() {
 
         navigate('/result');
       } catch (error) {
+        setIsSubmitting(false);
         setHasSubmitted(false);
         toast({
           title: 'Submission Failed',
-          description: error instanceof Error ? error.message : 'Failed to submit exam',
+          description: error instanceof Error ? error.message : 'Failed to submit exam. Please try again.',
           variant: 'destructive',
         });
-        resetExam();
-        navigate('/');
       } finally {
         setIsSubmitting(false);
       }
     },
-    [studentDetails, answers, tabSwitched, hasSubmitted, isSubmitting, setExamResult, navigate, toast, resetExam]
+    [studentDetails, answers, tabSwitched, hasSubmitted, isSubmitting, setExamResult, navigate, toast]
   );
 
   // ── TIMER COUNTDOWN ─────────────────────────────────────────────────────────
@@ -949,64 +955,67 @@ export default function ExamPage() {
               </Button>
             </Box>
 
-            {/* Status Legend Bar (Dark Theme) */}
+            {/* Status Legend Bar (Dark Theme - Perfect Alignment) */}
             <Box
               sx={{
-                bgcolor: '#0f172a',
+                bgcolor: '#080d1a',
                 borderTop: '1px solid #1e293b',
                 py: 1.4,
-                px: { xs: 2, sm: 4, md: 5 },
+                px: { xs: 2.5, sm: 4 },
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'flex-start',
                 flexWrap: 'wrap',
-                gap: { xs: 2, sm: 4 },
+                rowGap: 1.2,
+                columnGap: { xs: 3, sm: 4.5 },
+                minHeight: 48,
               }}
             >
               {/* Current */}
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#1976d2' }} />
-                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.82rem' }}>
+              <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.2 }}>
+                <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: '#1976d2', flexShrink: 0 }} />
+                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.83rem', lineHeight: 1, letterSpacing: '0.01em' }}>
                   Current
                 </Typography>
               </Box>
 
               {/* Not Attempted */}
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+              <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.2 }}>
                 <Box
                   sx={{
-                    width: 12,
-                    height: 12,
+                    width: 10,
+                    height: 10,
                     borderRadius: '50%',
-                    bgcolor: '#0f172a',
-                    border: '1.5px solid #64748b',
+                    bgcolor: 'transparent',
+                    border: '1.8px solid #94a3b8',
+                    flexShrink: 0,
                   }}
                 />
-                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.82rem' }}>
+                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.83rem', lineHeight: 1, letterSpacing: '0.01em' }}>
                   Not Attempted
                 </Typography>
               </Box>
 
               {/* Answered */}
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#2e7d32' }} />
-                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.82rem' }}>
+              <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.2 }}>
+                <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: '#2e7d32', flexShrink: 0 }} />
+                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.83rem', lineHeight: 1, letterSpacing: '0.01em' }}>
                   Answered
                 </Typography>
               </Box>
 
               {/* Not Answered */}
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#ea580c' }} />
-                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.82rem' }}>
+              <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.2 }}>
+                <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: '#ea580c', flexShrink: 0 }} />
+                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.83rem', lineHeight: 1, letterSpacing: '0.01em' }}>
                   Not Answered
                 </Typography>
               </Box>
 
               {/* Review */}
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#8b0000' }} />
-                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.82rem' }}>
+              <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1.2 }}>
+                <Box sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: '#8b0000', flexShrink: 0 }} />
+                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.83rem', lineHeight: 1, letterSpacing: '0.01em' }}>
                   Review
                 </Typography>
               </Box>

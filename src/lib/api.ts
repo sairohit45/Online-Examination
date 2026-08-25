@@ -273,7 +273,6 @@ export const studentAPI = {
     fetchAPI('/submit-exam', {
       method: 'POST',
       body: JSON.stringify(data),
-      keepalive: true,
     }),
 };
 
