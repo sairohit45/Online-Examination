@@ -411,7 +411,7 @@ export default function ExamPage() {
 
   if (!studentDetails || !currentQuestion) return null;
 
-  // ── PRE-EXAM SPLASH SCREEN ──────────────────────────────────────────────────
+  // ── PRE-EXAM SPLASH SCREEN (BLACK/DARK THEME) ──────────────────────────────
   if (!examStarted) {
     return (
       <Box
@@ -420,7 +420,7 @@ export default function ExamPage() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: '#eef2f6',
+          backgroundColor: '#000000',
           px: 2,
         }}
       >
@@ -430,9 +430,10 @@ export default function ExamPage() {
             width: '100%',
             p: 4,
             borderRadius: 3,
-            boxShadow: '0 10px 25px rgba(0,0,0,0.1)',
+            boxShadow: '0 20px 40px rgba(0,0,0,0.8)',
             textAlign: 'center',
-            bgcolor: '#ffffff',
+            bgcolor: '#0f172a',
+            border: '1px solid #1e293b',
           }}
         >
           <Box
@@ -446,30 +447,31 @@ export default function ExamPage() {
               justifyContent: 'center',
               mx: 'auto',
               mb: 2.5,
-              color: '#fff',
+              color: '#ffffff',
+              boxShadow: '0 0 20px rgba(25, 118, 210, 0.4)',
             }}
           >
             <FullscreenIcon sx={{ fontSize: 32 }} />
           </Box>
 
-          <Typography variant="h5" sx={{ fontWeight: 700, color: '#1e293b', mb: 0.5 }}>
+          <Typography variant="h5" sx={{ fontWeight: 700, color: '#ffffff', mb: 0.5, letterSpacing: '0.01em' }}>
             Online Test - {studentDetails.subject || 'CAT Preparation'}
           </Typography>
-          <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
+          <Typography variant="body2" sx={{ color: '#94a3b8', mb: 3, fontWeight: 500 }}>
             {questions.length} Questions &nbsp;•&nbsp; {timeLimit || 15} Minutes
           </Typography>
 
           <Box
             sx={{
-              bgcolor: '#f8fafc',
-              border: '1px solid #e2e8f0',
+              bgcolor: '#1e293b',
+              border: '1px solid #334155',
               borderRadius: 2,
               p: 2.5,
               mb: 3.5,
               textAlign: 'left',
             }}
           >
-            <Typography variant="subtitle2" sx={{ color: '#1e293b', fontWeight: 700, mb: 1 }}>
+            <Typography variant="subtitle2" sx={{ color: '#ffffff', fontWeight: 700, mb: 1.2 }}>
               📋 Exam Guidelines & Rules:
             </Typography>
             {[
@@ -478,7 +480,7 @@ export default function ExamPage() {
               'Use the right sidebar to navigate across sections and questions.',
               'Click "Submit Test" once you have completed all answers.',
             ].map((rule, i) => (
-              <Typography key={i} variant="caption" sx={{ color: '#475569', display: 'block', mb: 0.75, lineHeight: 1.5 }}>
+              <Typography key={i} variant="caption" sx={{ color: '#e2e8f0', display: 'block', mb: 0.8, lineHeight: 1.6, fontSize: '0.85rem' }}>
                 • {rule}
               </Typography>
             ))}
@@ -493,13 +495,19 @@ export default function ExamPage() {
             onClick={handleStartExam}
             startIcon={isEnteringFullscreen ? <CircularProgress size={20} color="inherit" /> : <FullscreenIcon />}
             sx={{
-              py: 1.5,
+              py: 1.6,
               borderRadius: '24px',
               fontWeight: 700,
-              fontSize: '1rem',
+              fontSize: '1.02rem',
               textTransform: 'none',
-              bgcolor: '#1976d2',
-              '&:hover': { bgcolor: '#1565c0' },
+              background: '#1976d2 !important',
+              backgroundColor: '#1976d2 !important',
+              color: '#ffffff !important',
+              boxShadow: '0 4px 15px rgba(25, 118, 210, 0.4) !important',
+              '&:hover': {
+                background: '#1565c0 !important',
+                backgroundColor: '#1565c0 !important',
+              },
             }}
           >
             {isEnteringFullscreen ? 'Starting Fullscreen...' : 'Start Test in Fullscreen'}
@@ -509,7 +517,7 @@ export default function ExamPage() {
     );
   }
 
-  // ── FULLSCREEN LOST WARNING ──────────────────────────────────────────────────
+  // ── FULLSCREEN LOST WARNING (DARK THEME) ──────────────────────────────────────
   if (!isFullscreen && examStarted) {
     return (
       <Box
@@ -518,17 +526,17 @@ export default function ExamPage() {
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: '#f8fafc',
+          backgroundColor: '#000000',
           px: 2,
         }}
       >
-        <Card sx={{ maxWidth: 480, width: '100%', p: 4, textAlign: 'center', bgcolor: '#ffffff', borderRadius: 3, boxShadow: 3 }}>
+        <Card sx={{ maxWidth: 480, width: '100%', p: 4, textAlign: 'center', bgcolor: '#0f172a', border: '1px solid #ef4444', borderRadius: 3, boxShadow: '0 0 30px rgba(239, 68, 68, 0.2)' }}>
           <Box
             sx={{
               width: 64,
               height: 64,
               borderRadius: '50%',
-              bgcolor: 'rgba(239, 68, 68, 0.1)',
+              bgcolor: 'rgba(239, 68, 68, 0.2)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
@@ -536,12 +544,12 @@ export default function ExamPage() {
               mb: 2,
             }}
           >
-            <WarningIcon sx={{ color: '#dc2626', fontSize: 36 }} />
+            <WarningIcon sx={{ color: '#ef4444', fontSize: 36 }} />
           </Box>
-          <Typography variant="h6" sx={{ fontWeight: 700, color: '#1e293b', mb: 1 }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, color: '#ffffff', mb: 1 }}>
             Fullscreen Mode Required
           </Typography>
-          <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
+          <Typography variant="body2" sx={{ color: '#94a3b8', mb: 3 }}>
             You have exited fullscreen mode. Please return to fullscreen immediately to continue your exam.
           </Typography>
           <Button
@@ -549,7 +557,18 @@ export default function ExamPage() {
             startIcon={<FullscreenIcon />}
             onClick={enterFullscreen}
             fullWidth
-            sx={{ py: 1.5, fontWeight: 700, borderRadius: '24px', bgcolor: '#dc2626', '&:hover': { bgcolor: '#b91c1c' } }}
+            sx={{
+              py: 1.5,
+              fontWeight: 700,
+              borderRadius: '24px',
+              background: '#dc2626 !important',
+              backgroundColor: '#dc2626 !important',
+              color: '#ffffff !important',
+              '&:hover': {
+                background: '#b91c1c !important',
+                backgroundColor: '#b91c1c !important',
+              },
+            }}
           >
             Re-enter Fullscreen
           </Button>
@@ -567,7 +586,7 @@ export default function ExamPage() {
     return 'not-attempted';
   };
 
-  // ── MAIN CBT TEST INTERFACE (FULL SCREEN EDGE-TO-EDGE) ────────────────────────
+  // ── MAIN CBT TEST INTERFACE (FULL SCREEN BLACK/DARK THEME) ────────────────────
   return (
     <Box
       ref={examContainerRef}
@@ -577,7 +596,7 @@ export default function ExamPage() {
         left: 0,
         width: '100vw',
         height: '100vh',
-        bgcolor: '#ffffff',
+        bgcolor: '#000000',
         display: 'flex',
         flexDirection: 'column',
         overflow: 'hidden',
@@ -588,8 +607,8 @@ export default function ExamPage() {
       {/* Top Header Bar */}
       <Box
         sx={{
-          bgcolor: '#e2e5e9',
-          borderBottom: '1px solid #d1d5db',
+          bgcolor: '#0f172a',
+          borderBottom: '1px solid #1e293b',
           height: '48px',
           minHeight: '48px',
           display: 'flex',
@@ -604,7 +623,7 @@ export default function ExamPage() {
           variant="subtitle1"
           sx={{
             fontWeight: 700,
-            color: '#334155',
+            color: '#ffffff',
             fontSize: '1.02rem',
             letterSpacing: '0.01em',
           }}
@@ -630,8 +649,8 @@ export default function ExamPage() {
             display: 'flex',
             flexDirection: 'column',
             justifyContent: 'space-between',
-            bgcolor: '#ffffff',
-            borderRight: '1px solid #e2e8f0',
+            bgcolor: '#000000',
+            borderRight: '1px solid #1e293b',
             height: '100%',
             overflow: 'hidden',
           }}
@@ -642,26 +661,27 @@ export default function ExamPage() {
             <Typography
               variant="h6"
               sx={{
-                fontWeight: 600,
-                color: '#1e293b',
-                fontSize: { xs: '1.05rem', md: '1.18rem' },
+                fontWeight: 700,
+                color: '#ffffff',
+                fontSize: { xs: '1.05rem', md: '1.2rem' },
                 mb: 1.5,
               }}
             >
               {currentQuestion.subject || studentDetails.subject || 'Quant'} - Question {currentQuestionIndex + 1}
             </Typography>
 
-            <Divider sx={{ borderColor: '#e2e8f0', mb: 3.5 }} />
+            <Divider sx={{ borderColor: '#1e293b', mb: 3.5 }} />
 
             {/* Question Text */}
             <Typography
               variant="body1"
               sx={{
-                color: '#1e293b',
-                fontSize: { xs: '0.98rem', md: '1.05rem' },
-                lineHeight: 1.75,
+                color: '#f8fafc',
+                fontSize: { xs: '0.98rem', md: '1.08rem' },
+                lineHeight: 1.8,
                 mb: 4,
                 whiteSpace: 'pre-wrap',
+                fontWeight: 500,
               }}
             >
               {currentQuestion.question}
@@ -678,8 +698,9 @@ export default function ExamPage() {
                     maxHeight: 320,
                     maxWidth: '100%',
                     borderRadius: 1.5,
-                    border: '1px solid #cbd5e1',
+                    border: '1px solid #334155',
                     p: 0.5,
+                    bgcolor: '#0f172a',
                   }}
                 />
               </Box>
@@ -688,7 +709,7 @@ export default function ExamPage() {
             {/* Question Answer Inputs */}
             {(currentQuestion as any).question_type === 'fill_blank' ? (
               <Box sx={{ maxWidth: 480, mt: 2 }}>
-                <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, mb: 1, display: 'block' }}>
+                <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 600, mb: 1, display: 'block' }}>
                   Type your answer:
                 </Typography>
                 <input
@@ -701,15 +722,16 @@ export default function ExamPage() {
                     padding: '12px 16px',
                     fontSize: '1rem',
                     borderRadius: 8,
-                    border: '2px solid #94a3b8',
+                    border: '2px solid #3b82f6',
                     outline: 'none',
-                    color: '#1e293b',
+                    backgroundColor: '#0f172a',
+                    color: '#ffffff',
                     fontWeight: 500,
                   }}
                 />
               </Box>
             ) : (
-              /* MCQ Option List with Checkbox / Checkmark */
+              /* MCQ Option List with Checkbox / Checkmark (Dark Theme) */
               <Stack spacing={2.5} sx={{ maxWidth: 700 }}>
                 {(() => {
                   const opts = (currentQuestion as any).options as string[] | undefined;
@@ -739,12 +761,16 @@ export default function ExamPage() {
                             display: 'flex',
                             alignItems: 'center',
                             cursor: 'pointer',
-                            py: 1,
-                            px: 1.5,
-                            borderRadius: 1.5,
-                            transition: 'background-color 0.15s ease',
+                            py: 1.2,
+                            px: 2,
+                            borderRadius: 2,
+                            border: '1px solid',
+                            borderColor: isSelected ? '#22c55e' : '#1e293b',
+                            bgcolor: isSelected ? 'rgba(34, 197, 94, 0.12)' : '#0a0f1d',
+                            transition: 'all 0.15s ease',
                             '&:hover': {
-                              bgcolor: '#f8fafc',
+                              bgcolor: isSelected ? 'rgba(34, 197, 94, 0.18)' : '#0f172a',
+                              borderColor: isSelected ? '#22c55e' : '#334155',
                             },
                           }}
                         >
@@ -754,8 +780,8 @@ export default function ExamPage() {
                               width: 24,
                               height: 24,
                               borderRadius: '4px',
-                              border: isSelected ? '2px solid #2e7d32' : '2px solid #94a3b8',
-                              bgcolor: isSelected ? '#2e7d32' : '#ffffff',
+                              border: isSelected ? '2px solid #22c55e' : '2px solid #64748b',
+                              bgcolor: isSelected ? '#22c55e' : '#0f172a',
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'center',
@@ -770,12 +796,14 @@ export default function ExamPage() {
                           {/* Option Label & Text */}
                           <Typography
                             sx={{
-                              fontSize: '1rem',
-                              color: '#1e293b',
-                              fontWeight: isSelected ? 600 : 400,
+                              fontSize: '1.02rem',
+                              color: isSelected ? '#ffffff' : '#e2e8f0',
+                              fontWeight: isSelected ? 700 : 500,
                             }}
                           >
-                            <span style={{ fontWeight: 600, marginRight: '10px' }}>{o.letter}.</span>
+                            <span style={{ fontWeight: 700, marginRight: '10px', color: isSelected ? '#22c55e' : '#94a3b8' }}>
+                              {o.letter}.
+                            </span>
                             {o.t}
                           </Typography>
                         </Box>
@@ -787,7 +815,7 @@ export default function ExamPage() {
           </Box>
 
           {/* Bottom Actions Bar + Legend (Fixed at Bottom of Left Pane) */}
-          <Box sx={{ bgcolor: '#ffffff', flexShrink: 0 }}>
+          <Box sx={{ bgcolor: '#000000', flexShrink: 0 }}>
             {/* Buttons Row */}
             <Box
               sx={{
@@ -850,9 +878,9 @@ export default function ExamPage() {
                       backgroundColor: '#1565c0 !important',
                     },
                     '&.Mui-disabled': {
-                      background: '#93c5fd !important',
-                      backgroundColor: '#93c5fd !important',
-                      color: '#ffffff !important',
+                      background: '#1e293b !important',
+                      backgroundColor: '#1e293b !important',
+                      color: '#64748b !important',
                       opacity: 0.6,
                     },
                   }}
@@ -882,9 +910,9 @@ export default function ExamPage() {
                       backgroundColor: '#1565c0 !important',
                     },
                     '&.Mui-disabled': {
-                      background: '#93c5fd !important',
-                      backgroundColor: '#93c5fd !important',
-                      color: '#ffffff !important',
+                      background: '#1e293b !important',
+                      backgroundColor: '#1e293b !important',
+                      color: '#64748b !important',
                       opacity: 0.6,
                     },
                   }}
@@ -921,11 +949,11 @@ export default function ExamPage() {
               </Button>
             </Box>
 
-            {/* Status Legend Bar */}
+            {/* Status Legend Bar (Dark Theme) */}
             <Box
               sx={{
-                bgcolor: '#eceff1',
-                borderTop: '1px solid #dcdfe4',
+                bgcolor: '#0f172a',
+                borderTop: '1px solid #1e293b',
                 py: 1.4,
                 px: { xs: 2, sm: 4, md: 5 },
                 display: 'flex',
@@ -938,7 +966,7 @@ export default function ExamPage() {
               {/* Current */}
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#1976d2' }} />
-                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.82rem' }}>
+                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.82rem' }}>
                   Current
                 </Typography>
               </Box>
@@ -950,11 +978,11 @@ export default function ExamPage() {
                     width: 12,
                     height: 12,
                     borderRadius: '50%',
-                    bgcolor: '#ffffff',
-                    border: '1.5px solid #94a3b8',
+                    bgcolor: '#0f172a',
+                    border: '1.5px solid #64748b',
                   }}
                 />
-                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.82rem' }}>
+                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.82rem' }}>
                   Not Attempted
                 </Typography>
               </Box>
@@ -962,7 +990,7 @@ export default function ExamPage() {
               {/* Answered */}
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#2e7d32' }} />
-                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.82rem' }}>
+                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.82rem' }}>
                   Answered
                 </Typography>
               </Box>
@@ -970,7 +998,7 @@ export default function ExamPage() {
               {/* Not Answered */}
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#ea580c' }} />
-                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.82rem' }}>
+                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.82rem' }}>
                   Not Answered
                 </Typography>
               </Box>
@@ -978,7 +1006,7 @@ export default function ExamPage() {
               {/* Review */}
               <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
                 <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#8b0000' }} />
-                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.82rem' }}>
+                <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.82rem' }}>
                   Review
                 </Typography>
               </Box>
@@ -991,30 +1019,31 @@ export default function ExamPage() {
           sx={{
             width: { xs: '260px', sm: '280px', md: '300px' },
             minWidth: { xs: '260px', sm: '280px', md: '300px' },
-            bgcolor: '#f8fafc',
+            bgcolor: '#090d16',
             display: 'flex',
             flexDirection: 'column',
             height: '100%',
             overflow: 'hidden',
+            borderLeft: '1px solid #1e293b',
           }}
         >
           {/* Time Left Box */}
           <Box sx={{ flexShrink: 0 }}>
             <Box
               sx={{
-                bgcolor: '#e2e5e9',
+                bgcolor: '#0f172a',
                 py: 1,
                 px: 2,
                 textAlign: 'center',
-                borderBottom: '1px solid #d1d5db',
+                borderBottom: '1px solid #1e293b',
               }}
             >
-              <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', fontSize: '0.92rem' }}>
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#ffffff', fontSize: '0.92rem' }}>
                 Time Left
               </Typography>
             </Box>
 
-            {/* Countdown Digits */}
+            {/* Countdown Digits (Dark Theme) */}
             <Box
               sx={{
                 py: 2.5,
@@ -1023,13 +1052,13 @@ export default function ExamPage() {
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 3,
-                bgcolor: '#ffffff',
-                borderBottom: '1px solid #e2e8f0',
+                bgcolor: '#000000',
+                borderBottom: '1px solid #1e293b',
               }}
             >
               {/* Hours */}
               <Box sx={{ textAlign: 'center' }}>
-                <Typography variant="h5" sx={{ fontWeight: 600, color: '#1e293b', lineHeight: 1 }}>
+                <Typography variant="h5" sx={{ fontWeight: 700, color: '#ffffff', lineHeight: 1 }}>
                   {formattedHours}
                 </Typography>
                 <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
@@ -1039,7 +1068,7 @@ export default function ExamPage() {
 
               {/* Minutes */}
               <Box sx={{ textAlign: 'center' }}>
-                <Typography variant="h5" sx={{ fontWeight: 600, color: '#1e293b', lineHeight: 1 }}>
+                <Typography variant="h5" sx={{ fontWeight: 700, color: '#ffffff', lineHeight: 1 }}>
                   {formattedMinutes}
                 </Typography>
                 <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
@@ -1052,8 +1081,8 @@ export default function ExamPage() {
                 <Typography
                   variant="h5"
                   sx={{
-                    fontWeight: 600,
-                    color: timeLeft <= 60 ? '#dc2626' : '#1e293b',
+                    fontWeight: 700,
+                    color: timeLeft <= 60 ? '#ef4444' : '#ffffff',
                     lineHeight: 1,
                   }}
                 >
@@ -1066,22 +1095,22 @@ export default function ExamPage() {
             </Box>
           </Box>
 
-          {/* Section Palettes (Scrollable) */}
+          {/* Section Palettes (Scrollable Dark Grid) */}
           <Box sx={{ flex: 1, overflowY: 'auto' }}>
             {Array.from(sectionsMap.entries()).map(([sectionTitle, secQuestions]) => (
               <Box key={sectionTitle} sx={{ mb: 1.5 }}>
                 {/* Section Title Banner */}
                 <Box
                   sx={{
-                    bgcolor: '#e2e5e9',
+                    bgcolor: '#0f172a',
                     py: 0.8,
                     px: 2,
                     textAlign: 'center',
-                    borderBottom: '1px solid #d1d5db',
-                    borderTop: '1px solid #d1d5db',
+                    borderBottom: '1px solid #1e293b',
+                    borderTop: '1px solid #1e293b',
                   }}
                 >
-                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', fontSize: '0.88rem' }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#ffffff', fontSize: '0.88rem' }}>
                     {sectionTitle}
                   </Typography>
                 </Box>
@@ -1098,24 +1127,30 @@ export default function ExamPage() {
                   {secQuestions.map(({ question: q, globalIndex: idx }) => {
                     const status = getQuestionStatus(q.id, idx);
 
-                    let bgColor = '#e2e8f0';
-                    let textColor = '#475569';
+                    let bgColor = '#1e293b';
+                    let textColor = '#cbd5e1';
+                    let borderStyle = '1px solid #334155';
 
                     if (status === 'current') {
                       bgColor = '#1976d2';
                       textColor = '#ffffff';
+                      borderStyle = 'none';
                     } else if (status === 'review') {
                       bgColor = '#8b0000';
                       textColor = '#ffffff';
+                      borderStyle = 'none';
                     } else if (status === 'answered') {
                       bgColor = '#2e7d32';
                       textColor = '#ffffff';
+                      borderStyle = 'none';
                     } else if (status === 'not-answered') {
                       bgColor = '#ea580c';
                       textColor = '#ffffff';
+                      borderStyle = 'none';
                     } else {
-                      bgColor = '#e5e7eb';
-                      textColor = '#475569';
+                      bgColor = '#1e293b';
+                      textColor = '#94a3b8';
+                      borderStyle = '1px solid #334155';
                     }
 
                     return (
@@ -1128,7 +1163,7 @@ export default function ExamPage() {
                           aspectRatio: '1/1',
                           bgcolor: bgColor,
                           color: textColor,
-                          border: 'none',
+                          border: borderStyle,
                           borderRadius: '10px 4px 4px 4px', // Leaf/tab style top-left curve
                           display: 'flex',
                           alignItems: 'center',
@@ -1155,21 +1190,21 @@ export default function ExamPage() {
         </Box>
       </Box>
 
-      {/* ── SUBMISSION CONFIRMATION MODAL ── */}
+      {/* ── SUBMISSION CONFIRMATION MODAL (DARK THEME) ── */}
       <Dialog
         open={showSubmitModal}
         onClose={() => setShowSubmitModal(false)}
         maxWidth="xs"
         fullWidth
-        PaperProps={{ sx: { borderRadius: 2.5, p: 1 } }}
+        PaperProps={{ sx: { borderRadius: 2.5, p: 1, bgcolor: '#0f172a', border: '1px solid #1e293b' } }}
       >
         <DialogTitle sx={{ pb: 1, pt: 2, textAlign: 'center' }}>
-          <Typography variant="h6" sx={{ fontWeight: 700, color: '#1e293b' }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, color: '#ffffff' }}>
             Submit Test Confirmation
           </Typography>
         </DialogTitle>
         <DialogContent sx={{ textAlign: 'center', py: 2 }}>
-          <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
+          <Typography variant="body2" sx={{ color: '#94a3b8', mb: 3 }}>
             Are you sure you want to submit your test?
           </Typography>
 
@@ -1178,43 +1213,43 @@ export default function ExamPage() {
               display: 'grid',
               gridTemplateColumns: 'repeat(3, 1fr)',
               gap: 1.5,
-              bgcolor: '#f8fafc',
+              bgcolor: '#000000',
               p: 2,
               borderRadius: 2,
-              border: '1px solid #e2e8f0',
+              border: '1px solid #1e293b',
               mb: 2.5,
             }}
           >
             <Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#2e7d32' }}>
+              <Typography variant="h5" sx={{ fontWeight: 700, color: '#22c55e' }}>
                 {answeredCount}
               </Typography>
-              <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, display: 'block' }}>
+              <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 600, display: 'block' }}>
                 Answered
               </Typography>
             </Box>
 
             <Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: unansweredCount > 0 ? '#ea580c' : '#94a3b8' }}>
+              <Typography variant="h5" sx={{ fontWeight: 700, color: unansweredCount > 0 ? '#f97316' : '#64748b' }}>
                 {unansweredCount}
               </Typography>
-              <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, display: 'block' }}>
+              <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 600, display: 'block' }}>
                 Unanswered
               </Typography>
             </Box>
 
             <Box>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#8b0000' }}>
+              <Typography variant="h5" sx={{ fontWeight: 700, color: '#ef4444' }}>
                 {reviewCount}
               </Typography>
-              <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, display: 'block' }}>
+              <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 600, display: 'block' }}>
                 In Review
               </Typography>
             </Box>
           </Box>
 
           {unansweredCount > 0 && (
-            <Alert severity="warning" sx={{ textAlign: 'left', borderRadius: 1.5, fontSize: '0.82rem' }}>
+            <Alert severity="warning" sx={{ textAlign: 'left', borderRadius: 1.5, fontSize: '0.82rem', bgcolor: 'rgba(245, 158, 11, 0.1)', color: '#fbbf24', border: '1px solid rgba(245, 158, 11, 0.3)' }}>
               You have {unansweredCount} unanswered questions.
             </Alert>
           )}
@@ -1225,7 +1260,7 @@ export default function ExamPage() {
             onClick={() => setShowSubmitModal(false)}
             disabled={isSubmitting}
             fullWidth
-            sx={{ borderRadius: '24px', textTransform: 'none', fontWeight: 600, color: '#64748b', borderColor: '#cbd5e1' }}
+            sx={{ borderRadius: '24px', textTransform: 'none', fontWeight: 600, color: '#cbd5e1', borderColor: '#334155' }}
           >
             Cancel & Return
           </Button>
@@ -1241,8 +1276,10 @@ export default function ExamPage() {
               borderRadius: '24px',
               textTransform: 'none',
               fontWeight: 600,
-              bgcolor: '#2e7d32',
-              '&:hover': { bgcolor: '#256629' },
+              background: '#2e7d32 !important',
+              backgroundColor: '#2e7d32 !important',
+              color: '#ffffff !important',
+              '&:hover': { background: '#256629 !important', backgroundColor: '#256629 !important' },
             }}
           >
             {isSubmitting ? 'Submitting...' : 'Yes, Submit'}
