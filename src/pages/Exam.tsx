@@ -158,7 +158,7 @@ export default function ExamPage() {
   // ── SUBMIT EXAM ─────────────────────────────────────────────────────────────
   const submitExam = useCallback(
     async (reason: string = 'manual') => {
-      if (hasSubmitted || isSubmitting) return;
+      if (isSubmitting) return;
 
       setIsSubmitting(true);
 
@@ -171,7 +171,7 @@ export default function ExamPage() {
       }
 
       try {
-        const studentObj = studentDetails || {};
+        const studentObj = studentDetails || JSON.parse(sessionStorage.getItem('student') || '{}') || {};
         const rawRoll = studentObj.rollNumber || (studentObj as any).roll_number || (studentObj as any).rollNo || (studentObj as any).username || sessionStorage.getItem('rollNumber') || '';
         const rawName = studentObj.name || (studentObj as any).fullName || (studentObj as any).full_name || (studentObj as any).name || sessionStorage.getItem('studentName') || '';
         const rawDept = studentObj.department || (studentObj as any).dept || (studentObj as any).department || (studentObj as any).branch || '';
@@ -202,7 +202,7 @@ export default function ExamPage() {
           tabSwitched: tabSwitched || reason === 'tab_switch' || reason === 'fullscreen_exit',
         });
 
-        if (!result || result.message === 'Request failed' || result.score === undefined) {
+        if (!result || result.message === 'Request failed' || (result.score === undefined && !result.success)) {
           throw new Error(result?.message || 'Failed to submit exam');
         }
 
@@ -212,8 +212,8 @@ export default function ExamPage() {
           rollNumber: rawRoll,
           department: normalizedDepartment,
           section: normalizedSection,
-          score: result.score,
-          totalMarks: result.totalMarks,
+          score: result.score !== undefined ? result.score : 0,
+          totalMarks: result.totalMarks !== undefined ? result.totalMarks : questions.length,
         });
 
         navigate('/result');
@@ -229,7 +229,7 @@ export default function ExamPage() {
         setIsSubmitting(false);
       }
     },
-    [studentDetails, answers, tabSwitched, hasSubmitted, isSubmitting, setExamResult, navigate, toast]
+    [studentDetails, answers, tabSwitched, isSubmitting, setExamResult, navigate, toast, questions.length]
   );
 
   // ── TIMER COUNTDOWN ─────────────────────────────────────────────────────────
@@ -661,84 +661,101 @@ export default function ExamPage() {
             overflow: 'hidden',
           }}
         >
-          {/* Scrollable Question Content Area */}
-          <Box sx={{ flex: 1, overflowY: 'auto', p: { xs: 2.5, sm: 4, md: 5 } }}>
-            {/* Question Heading */}
-            <Typography
-              variant="h6"
+          {/* Scrollable Question Content Area (Displayed in Middle) */}
+          <Box
+            sx={{
+              flex: 1,
+              overflowY: 'auto',
+              p: { xs: 2, sm: 3.5, md: 4 },
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'center',
+            }}
+          >
+            <Box
               sx={{
-                fontWeight: 700,
-                color: '#ffffff',
-                fontSize: { xs: '1.05rem', md: '1.2rem' },
-                mb: 1.5,
+                width: '100%',
+                maxWidth: 850,
+                mx: 'auto',
+                py: { xs: 1, md: 2 },
               }}
             >
-              {currentQuestion.subject || studentDetails.subject || 'Quant'} - Question {currentQuestionIndex + 1}
-            </Typography>
+              {/* Question Heading */}
+              <Typography
+                variant="h6"
+                sx={{
+                  fontWeight: 700,
+                  color: '#ffffff',
+                  fontSize: { xs: '1.05rem', md: '1.2rem' },
+                  mb: 1.5,
+                }}
+              >
+                {currentQuestion.subject || studentDetails.subject || 'Quant'} - Question {currentQuestionIndex + 1}
+              </Typography>
 
-            <Divider sx={{ borderColor: '#1e293b', mb: 3.5 }} />
+              <Divider sx={{ borderColor: '#1e293b', mb: 3.5 }} />
 
-            {/* Question Text */}
-            <Typography
-              variant="body1"
-              sx={{
-                color: '#f8fafc',
-                fontSize: { xs: '0.98rem', md: '1.08rem' },
-                lineHeight: 1.8,
-                mb: 4,
-                whiteSpace: 'pre-wrap',
-                fontWeight: 500,
-              }}
-            >
-              {currentQuestion.question}
-            </Typography>
+              {/* Question Text */}
+              <Typography
+                variant="body1"
+                sx={{
+                  color: '#f8fafc',
+                  fontSize: { xs: '0.98rem', md: '1.08rem' },
+                  lineHeight: 1.8,
+                  mb: 4,
+                  whiteSpace: 'pre-wrap',
+                  fontWeight: 500,
+                }}
+              >
+                {currentQuestion.question}
+              </Typography>
 
-            {/* Optional Question Diagram / Image */}
-            {currentQuestion.image_url && (
-              <Box sx={{ mb: 4 }}>
-                <Box
-                  component="img"
-                  src={currentQuestion.image_url}
-                  alt="Question Diagram"
-                  sx={{
-                    maxHeight: 320,
-                    maxWidth: '100%',
-                    borderRadius: 1.5,
-                    border: '1px solid #334155',
-                    p: 0.5,
-                    bgcolor: '#0f172a',
-                  }}
-                />
-              </Box>
-            )}
+              {/* Optional Question Diagram / Image */}
+              {currentQuestion.image_url && (
+                <Box sx={{ mb: 4 }}>
+                  <Box
+                    component="img"
+                    src={currentQuestion.image_url}
+                    alt="Question Diagram"
+                    sx={{
+                      maxHeight: 320,
+                      maxWidth: '100%',
+                      borderRadius: 1.5,
+                      border: '1px solid #334155',
+                      p: 0.5,
+                      bgcolor: '#0f172a',
+                    }}
+                  />
+                </Box>
+              )}
 
-            {/* Question Answer Inputs */}
-            {(currentQuestion as any).question_type === 'fill_blank' ? (
-              <Box sx={{ maxWidth: 480, mt: 2 }}>
-                <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 600, mb: 1, display: 'block' }}>
-                  Type your answer:
-                </Typography>
-                <input
-                  type="text"
-                  value={answers[currentQuestion.id] || ''}
-                  onChange={(e) => handleAnswerSelect(e.target.value)}
-                  placeholder="Enter answer here..."
-                  style={{
-                    width: '100%',
-                    padding: '12px 16px',
-                    fontSize: '1rem',
-                    borderRadius: 8,
-                    border: '2px solid #3b82f6',
-                    outline: 'none',
-                    backgroundColor: '#0f172a',
-                    color: '#ffffff',
-                    fontWeight: 500,
-                  }}
-                />
-              </Box>
-            ) : (
-              /* MCQ Option List with Checkbox / Checkmark (Dark Theme) */
-              <Stack spacing={2.5} sx={{ maxWidth: 700 }}>
+              {/* Question Answer Inputs */}
+              {(currentQuestion as any).question_type === 'fill_blank' ? (
+                <Box sx={{ maxWidth: 540, mt: 2 }}>
+                  <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 600, mb: 1, display: 'block' }}>
+                    Type your answer:
+                  </Typography>
+                  <input
+                    type="text"
+                    value={answers[currentQuestion.id] || ''}
+                    onChange={(e) => handleAnswerSelect(e.target.value)}
+                    placeholder="Enter answer here..."
+                    style={{
+                      width: '100%',
+                      padding: '12px 16px',
+                      fontSize: '1rem',
+                      borderRadius: 8,
+                      border: '2px solid #3b82f6',
+                      outline: 'none',
+                      backgroundColor: '#0f172a',
+                      color: '#ffffff',
+                      fontWeight: 500,
+                    }}
+                  />
+                </Box>
+              ) : (
+                /* MCQ Option List with Checkbox / Checkmark (Dark Theme) */
+                <Stack spacing={2.5} sx={{ width: '100%', maxWidth: 850 }}>
                 {(() => {
                   const opts = (currentQuestion as any).options as string[] | undefined;
                   const list =
@@ -818,6 +835,7 @@ export default function ExamPage() {
                 })()}
               </Stack>
             )}
+            </Box>
           </Box>
 
           {/* Bottom Actions Bar + Legend (Fixed at Bottom of Left Pane) */}
