@@ -567,576 +567,590 @@ export default function ExamPage() {
     return 'not-attempted';
   };
 
-  // ── MAIN CBT TEST INTERFACE (MATCHING USER SCREENSHOT) ────────────────────────
+  // ── MAIN CBT TEST INTERFACE (FULL SCREEN EDGE-TO-EDGE) ────────────────────────
   return (
     <Box
       ref={examContainerRef}
       sx={{
-        minHeight: '100vh',
-        backgroundColor: '#d8dce2',
+        position: 'fixed',
+        top: 0,
+        left: 0,
+        width: '100vw',
+        height: '100vh',
+        bgcolor: '#ffffff',
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        p: { xs: 0, sm: 2, md: 3 },
+        flexDirection: 'column',
+        overflow: 'hidden',
         userSelect: 'none',
+        zIndex: 9999,
       }}
     >
-      {/* Centered Exam Container Card */}
+      {/* Top Header Bar */}
       <Box
         sx={{
-          width: '100%',
-          maxWidth: '1240px',
-          minHeight: '85vh',
-          bgcolor: '#ffffff',
-          boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+          bgcolor: '#e2e5e9',
+          borderBottom: '1px solid #d1d5db',
+          height: '48px',
+          minHeight: '48px',
           display: 'flex',
-          flexDirection: 'column',
-          overflow: 'hidden',
-          borderRadius: { xs: 0, sm: 1 },
+          alignItems: 'center',
+          justifyContent: 'center',
+          px: 3,
+          width: '100%',
+          flexShrink: 0,
         }}
       >
-        {/* Top Header Bar */}
-        <Box
+        <Typography
+          variant="subtitle1"
           sx={{
-            bgcolor: '#e2e5e9',
-            borderBottom: '1px solid #d1d5db',
-            py: 1.5,
-            px: 3,
-            textAlign: 'center',
+            fontWeight: 700,
+            color: '#334155',
+            fontSize: '1.02rem',
+            letterSpacing: '0.01em',
           }}
         >
-          <Typography
-            variant="subtitle1"
-            sx={{
-              fontWeight: 700,
-              color: '#334155',
-              fontSize: { xs: '0.95rem', md: '1.05rem' },
-              letterSpacing: '0.01em',
-            }}
-          >
-            Online Test - {studentDetails.subject || 'CAT Preparation'}
-          </Typography>
-        </Box>
+          Online Test - {studentDetails.subject || 'CAT Preparation'}
+        </Typography>
+      </Box>
 
-        {/* Main Content Area (Two Columns: Left Main Question Pane, Right Sidebar) */}
+      {/* Main Content Area (Two Columns: Left Question Pane, Right Sidebar) */}
+      <Box
+        sx={{
+          display: 'flex',
+          flex: 1,
+          height: 'calc(100vh - 48px)',
+          width: '100%',
+          overflow: 'hidden',
+        }}
+      >
+        {/* ── LEFT COLUMN: QUESTION CONTENT + ACTIONS + LEGEND ── */}
         <Box
           sx={{
-            display: 'flex',
-            flexDirection: { xs: 'column', md: 'row' },
             flex: 1,
-            minHeight: '520px',
+            display: 'flex',
+            flexDirection: 'column',
+            justifyContent: 'space-between',
+            bgcolor: '#ffffff',
+            borderRight: '1px solid #e2e8f0',
+            height: '100%',
+            overflow: 'hidden',
           }}
         >
-          {/* ── LEFT COLUMN: QUESTION CONTENT + ACTIONS + LEGEND ── */}
-          <Box
-            sx={{
-              flex: 1,
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'space-between',
-              bgcolor: '#ffffff',
-              borderRight: { md: '1px solid #e2e8f0' },
-            }}
-          >
-            {/* Top Area: Question Title, Text, and Options */}
-            <Box sx={{ p: { xs: 2.5, sm: 4, md: 5 } }}>
-              {/* Question Heading */}
-              <Typography
-                variant="h6"
-                sx={{
-                  fontWeight: 600,
-                  color: '#1e293b',
-                  fontSize: { xs: '1.05rem', md: '1.15rem' },
-                  mb: 1.5,
-                }}
-              >
-                {currentQuestion.subject || studentDetails.subject || 'Quant'} - Question {currentQuestionIndex + 1}
-              </Typography>
+          {/* Scrollable Question Content Area */}
+          <Box sx={{ flex: 1, overflowY: 'auto', p: { xs: 2.5, sm: 4, md: 5 } }}>
+            {/* Question Heading */}
+            <Typography
+              variant="h6"
+              sx={{
+                fontWeight: 600,
+                color: '#1e293b',
+                fontSize: { xs: '1.05rem', md: '1.18rem' },
+                mb: 1.5,
+              }}
+            >
+              {currentQuestion.subject || studentDetails.subject || 'Quant'} - Question {currentQuestionIndex + 1}
+            </Typography>
 
-              <Divider sx={{ borderColor: '#e2e8f0', mb: 3 }} />
+            <Divider sx={{ borderColor: '#e2e8f0', mb: 3.5 }} />
 
-              {/* Question Text */}
-              <Typography
-                variant="body1"
-                sx={{
-                  color: '#1e293b',
-                  fontSize: { xs: '0.95rem', md: '1.02rem' },
-                  lineHeight: 1.7,
-                  mb: 3.5,
-                  whiteSpace: 'pre-wrap',
-                }}
-              >
-                {currentQuestion.question}
-              </Typography>
+            {/* Question Text */}
+            <Typography
+              variant="body1"
+              sx={{
+                color: '#1e293b',
+                fontSize: { xs: '0.98rem', md: '1.05rem' },
+                lineHeight: 1.75,
+                mb: 4,
+                whiteSpace: 'pre-wrap',
+              }}
+            >
+              {currentQuestion.question}
+            </Typography>
 
-              {/* Optional Question Diagram / Image */}
-              {currentQuestion.image_url && (
-                <Box sx={{ mb: 3.5 }}>
-                  <Box
-                    component="img"
-                    src={currentQuestion.image_url}
-                    alt="Question Diagram"
-                    sx={{
-                      maxHeight: 280,
-                      maxWidth: '100%',
-                      borderRadius: 1.5,
-                      border: '1px solid #cbd5e1',
-                      p: 0.5,
-                    }}
-                  />
-                </Box>
-              )}
+            {/* Optional Question Diagram / Image */}
+            {currentQuestion.image_url && (
+              <Box sx={{ mb: 4 }}>
+                <Box
+                  component="img"
+                  src={currentQuestion.image_url}
+                  alt="Question Diagram"
+                  sx={{
+                    maxHeight: 320,
+                    maxWidth: '100%',
+                    borderRadius: 1.5,
+                    border: '1px solid #cbd5e1',
+                    p: 0.5,
+                  }}
+                />
+              </Box>
+            )}
 
-              {/* Question Answer Inputs */}
-              {(currentQuestion as any).question_type === 'fill_blank' ? (
-                <Box sx={{ maxWidth: 450, mt: 2 }}>
-                  <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, mb: 1, display: 'block' }}>
-                    Type your answer:
-                  </Typography>
-                  <input
-                    type="text"
-                    value={answers[currentQuestion.id] || ''}
-                    onChange={(e) => handleAnswerSelect(e.target.value)}
-                    placeholder="Enter answer here..."
-                    style={{
-                      width: '100%',
-                      padding: '12px 16px',
-                      fontSize: '1rem',
-                      borderRadius: 8,
-                      border: '2px solid #94a3b8',
-                      outline: 'none',
-                      color: '#1e293b',
-                      fontWeight: 500,
-                    }}
-                  />
-                </Box>
-              ) : (
-                /* MCQ Option List with Checkbox / Checkmark */
-                <Stack spacing={2} sx={{ maxWidth: 650 }}>
-                  {(() => {
-                    const opts = (currentQuestion as any).options as string[] | undefined;
-                    const list =
-                      opts && opts.length
-                        ? opts.map((t, i) => ({
-                            v: String(i),
-                            letter: String.fromCharCode(65 + i),
-                            t,
-                          }))
-                        : [
-                            { v: 'A', letter: 'A', t: currentQuestion.option_a || '' },
-                            { v: 'B', letter: 'B', t: currentQuestion.option_b || '' },
-                            { v: 'C', letter: 'C', t: currentQuestion.option_c || '' },
-                            { v: 'D', letter: 'D', t: currentQuestion.option_d || '' },
-                          ];
+            {/* Question Answer Inputs */}
+            {(currentQuestion as any).question_type === 'fill_blank' ? (
+              <Box sx={{ maxWidth: 480, mt: 2 }}>
+                <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, mb: 1, display: 'block' }}>
+                  Type your answer:
+                </Typography>
+                <input
+                  type="text"
+                  value={answers[currentQuestion.id] || ''}
+                  onChange={(e) => handleAnswerSelect(e.target.value)}
+                  placeholder="Enter answer here..."
+                  style={{
+                    width: '100%',
+                    padding: '12px 16px',
+                    fontSize: '1rem',
+                    borderRadius: 8,
+                    border: '2px solid #94a3b8',
+                    outline: 'none',
+                    color: '#1e293b',
+                    fontWeight: 500,
+                  }}
+                />
+              </Box>
+            ) : (
+              /* MCQ Option List with Checkbox / Checkmark */
+              <Stack spacing={2.5} sx={{ maxWidth: 700 }}>
+                {(() => {
+                  const opts = (currentQuestion as any).options as string[] | undefined;
+                  const list =
+                    opts && opts.length
+                      ? opts.map((t, i) => ({
+                          v: String(i),
+                          letter: String.fromCharCode(65 + i),
+                          t,
+                        }))
+                      : [
+                          { v: 'A', letter: 'A', t: currentQuestion.option_a || '' },
+                          { v: 'B', letter: 'B', t: currentQuestion.option_b || '' },
+                          { v: 'C', letter: 'C', t: currentQuestion.option_c || '' },
+                          { v: 'D', letter: 'D', t: currentQuestion.option_d || '' },
+                        ];
 
-                    return list
-                      .filter((o) => o.t)
-                      .map((o) => {
-                        const isSelected = answers[currentQuestion.id] === o.v;
-                        return (
+                  return list
+                    .filter((o) => o.t)
+                    .map((o) => {
+                      const isSelected = answers[currentQuestion.id] === o.v;
+                      return (
+                        <Box
+                          key={o.v}
+                          onClick={() => handleAnswerSelect(o.v)}
+                          sx={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            cursor: 'pointer',
+                            py: 1,
+                            px: 1.5,
+                            borderRadius: 1.5,
+                            transition: 'background-color 0.15s ease',
+                            '&:hover': {
+                              bgcolor: '#f8fafc',
+                            },
+                          }}
+                        >
+                          {/* Checkbox square */}
                           <Box
-                            key={o.v}
-                            onClick={() => handleAnswerSelect(o.v)}
                             sx={{
+                              width: 24,
+                              height: 24,
+                              borderRadius: '4px',
+                              border: isSelected ? '2px solid #2e7d32' : '2px solid #94a3b8',
+                              bgcolor: isSelected ? '#2e7d32' : '#ffffff',
                               display: 'flex',
                               alignItems: 'center',
-                              cursor: 'pointer',
-                              py: 0.75,
-                              px: 1,
-                              borderRadius: 1,
-                              transition: 'background-color 0.15s ease',
-                              '&:hover': {
-                                bgcolor: '#f8fafc',
-                              },
+                              justifyContent: 'center',
+                              mr: 2,
+                              flexShrink: 0,
+                              transition: 'all 0.15s ease',
                             }}
                           >
-                            {/* Checkbox square */}
-                            <Box
-                              sx={{
-                                width: 22,
-                                height: 22,
-                                borderRadius: '4px',
-                                border: isSelected ? '2px solid #2e7d32' : '2px solid #94a3b8',
-                                bgcolor: isSelected ? '#2e7d32' : '#ffffff',
-                                display: 'flex',
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                mr: 2,
-                                flexShrink: 0,
-                                transition: 'all 0.15s ease',
-                              }}
-                            >
-                              {isSelected && <CheckIcon sx={{ color: '#ffffff', fontSize: 18, stroke: '#ffffff', strokeWidth: 1 }} />}
-                            </Box>
-
-                            {/* Option Label & Text */}
-                            <Typography
-                              sx={{
-                                fontSize: '0.98rem',
-                                color: '#1e293b',
-                                fontWeight: isSelected ? 600 : 400,
-                              }}
-                            >
-                              <span style={{ fontWeight: 600, marginRight: '10px' }}>{o.letter}.</span>
-                              {o.t}
-                            </Typography>
+                            {isSelected && <CheckIcon sx={{ color: '#ffffff', fontSize: 18, stroke: '#ffffff', strokeWidth: 1 }} />}
                           </Box>
-                        );
-                      });
-                  })()}
-                </Stack>
-              )}
-            </Box>
 
-            {/* Bottom Actions Bar (Mark for review, Previous, Next, Submit Test) */}
-            <Box>
-              <Box
-                sx={{
-                  px: { xs: 2.5, sm: 4, md: 5 },
-                  pb: 3,
-                  pt: 1,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  gap: 2,
-                }}
-              >
-                {/* Left Action Buttons */}
-                <Stack direction="row" spacing={1.5}>
-                  <Button
-                    onClick={handleToggleReview}
-                    variant="contained"
-                    sx={{
-                      bgcolor: markedForReview.has(currentQuestion.id) ? '#730000' : '#8b0000',
-                      color: '#ffffff',
-                      borderRadius: '9999px',
-                      textTransform: 'none',
-                      fontWeight: 600,
-                      px: { xs: 2, sm: 3 },
-                      py: 0.9,
-                      fontSize: { xs: '0.8rem', sm: '0.85rem' },
-                      boxShadow: 'none',
-                      '&:hover': {
-                        bgcolor: '#700000',
-                        boxShadow: 'none',
-                      },
-                    }}
-                  >
-                    {markedForReview.has(currentQuestion.id) ? 'Marked for review' : 'Mark for review'}
-                  </Button>
+                          {/* Option Label & Text */}
+                          <Typography
+                            sx={{
+                              fontSize: '1rem',
+                              color: '#1e293b',
+                              fontWeight: isSelected ? 600 : 400,
+                            }}
+                          >
+                            <span style={{ fontWeight: 600, marginRight: '10px' }}>{o.letter}.</span>
+                            {o.t}
+                          </Typography>
+                        </Box>
+                      );
+                    });
+                })()}
+              </Stack>
+            )}
+          </Box>
 
-                  <Button
-                    onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))}
-                    disabled={isFirstQuestion}
-                    variant="contained"
-                    sx={{
-                      bgcolor: '#1976d2',
-                      color: '#ffffff',
-                      borderRadius: '9999px',
-                      textTransform: 'none',
-                      fontWeight: 600,
-                      px: { xs: 2.5, sm: 3.5 },
-                      py: 0.9,
-                      fontSize: { xs: '0.8rem', sm: '0.85rem' },
-                      boxShadow: 'none',
-                      '&:hover': {
-                        bgcolor: '#1565c0',
-                        boxShadow: 'none',
-                      },
-                      '&.Mui-disabled': {
-                        bgcolor: '#93c5fd',
-                        color: '#ffffff',
-                        opacity: 0.6,
-                      },
-                    }}
-                  >
-                    Previous
-                  </Button>
-
-                  <Button
-                    onClick={() => setCurrentQuestionIndex((prev) => Math.min(questions.length - 1, prev + 1))}
-                    disabled={isLastQuestion}
-                    variant="contained"
-                    sx={{
-                      bgcolor: '#1976d2',
-                      color: '#ffffff',
-                      borderRadius: '9999px',
-                      textTransform: 'none',
-                      fontWeight: 600,
-                      px: { xs: 2.5, sm: 3.5 },
-                      py: 0.9,
-                      fontSize: { xs: '0.8rem', sm: '0.85rem' },
-                      boxShadow: 'none',
-                      '&:hover': {
-                        bgcolor: '#1565c0',
-                        boxShadow: 'none',
-                      },
-                      '&.Mui-disabled': {
-                        bgcolor: '#93c5fd',
-                        color: '#ffffff',
-                        opacity: 0.6,
-                      },
-                    }}
-                  >
-                    Next
-                  </Button>
-                </Stack>
-
-                {/* Right Action Button: Submit Test */}
+          {/* Bottom Actions Bar + Legend (Fixed at Bottom of Left Pane) */}
+          <Box sx={{ bgcolor: '#ffffff', flexShrink: 0 }}>
+            {/* Buttons Row */}
+            <Box
+              sx={{
+                px: { xs: 2.5, sm: 4, md: 5 },
+                pb: 2.5,
+                pt: 1.5,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                flexWrap: 'wrap',
+                gap: 2,
+              }}
+            >
+              {/* Left Action Buttons */}
+              <Stack direction="row" spacing={1.5}>
                 <Button
-                  onClick={handlePreSubmit}
+                  onClick={handleToggleReview}
                   variant="contained"
-                  disabled={isSubmitting}
+                  disableElevation
                   sx={{
-                    bgcolor: '#2e7d32',
-                    color: '#ffffff',
-                    borderRadius: '9999px',
+                    background: (markedForReview.has(currentQuestion.id) ? '#730000' : '#8b0000') + ' !important',
+                    backgroundColor: (markedForReview.has(currentQuestion.id) ? '#730000' : '#8b0000') + ' !important',
+                    color: '#ffffff !important',
+                    borderRadius: '9999px !important',
                     textTransform: 'none',
                     fontWeight: 600,
-                    px: { xs: 2.5, sm: 3.5 },
-                    py: 0.9,
-                    fontSize: { xs: '0.8rem', sm: '0.85rem' },
-                    boxShadow: 'none',
+                    px: { xs: 2, sm: 3 },
+                    py: 1,
+                    fontSize: { xs: '0.82rem', sm: '0.88rem' },
+                    boxShadow: 'none !important',
+                    border: 'none !important',
                     '&:hover': {
-                      bgcolor: '#256629',
-                      boxShadow: 'none',
+                      background: '#700000 !important',
+                      backgroundColor: '#700000 !important',
                     },
                   }}
                 >
-                  Submit Test
+                  {markedForReview.has(currentQuestion.id) ? 'Marked for review' : 'Mark for review'}
                 </Button>
-              </Box>
 
-              {/* Status Legend Bar */}
-              <Box
+                <Button
+                  onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))}
+                  disabled={isFirstQuestion}
+                  variant="contained"
+                  disableElevation
+                  sx={{
+                    background: '#1976d2 !important',
+                    backgroundColor: '#1976d2 !important',
+                    color: '#ffffff !important',
+                    borderRadius: '9999px !important',
+                    textTransform: 'none',
+                    fontWeight: 600,
+                    px: { xs: 2.5, sm: 3.5 },
+                    py: 1,
+                    fontSize: { xs: '0.82rem', sm: '0.88rem' },
+                    boxShadow: 'none !important',
+                    border: 'none !important',
+                    '&:hover': {
+                      background: '#1565c0 !important',
+                      backgroundColor: '#1565c0 !important',
+                    },
+                    '&.Mui-disabled': {
+                      background: '#93c5fd !important',
+                      backgroundColor: '#93c5fd !important',
+                      color: '#ffffff !important',
+                      opacity: 0.6,
+                    },
+                  }}
+                >
+                  Previous
+                </Button>
+
+                <Button
+                  onClick={() => setCurrentQuestionIndex((prev) => Math.min(questions.length - 1, prev + 1))}
+                  disabled={isLastQuestion}
+                  variant="contained"
+                  disableElevation
+                  sx={{
+                    background: '#1976d2 !important',
+                    backgroundColor: '#1976d2 !important',
+                    color: '#ffffff !important',
+                    borderRadius: '9999px !important',
+                    textTransform: 'none',
+                    fontWeight: 600,
+                    px: { xs: 2.5, sm: 3.5 },
+                    py: 1,
+                    fontSize: { xs: '0.82rem', sm: '0.88rem' },
+                    boxShadow: 'none !important',
+                    border: 'none !important',
+                    '&:hover': {
+                      background: '#1565c0 !important',
+                      backgroundColor: '#1565c0 !important',
+                    },
+                    '&.Mui-disabled': {
+                      background: '#93c5fd !important',
+                      backgroundColor: '#93c5fd !important',
+                      color: '#ffffff !important',
+                      opacity: 0.6,
+                    },
+                  }}
+                >
+                  Next
+                </Button>
+              </Stack>
+
+              {/* Right Action Button: Submit Test */}
+              <Button
+                onClick={handlePreSubmit}
+                variant="contained"
+                disableElevation
+                disabled={isSubmitting}
                 sx={{
-                  bgcolor: '#eceff1',
-                  borderTop: '1px solid #dcdfe4',
-                  py: 1.5,
-                  px: { xs: 2, sm: 4, md: 5 },
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'flex-start',
-                  flexWrap: 'wrap',
-                  gap: { xs: 2, sm: 4 },
+                  background: '#2e7d32 !important',
+                  backgroundColor: '#2e7d32 !important',
+                  color: '#ffffff !important',
+                  borderRadius: '9999px !important',
+                  textTransform: 'none',
+                  fontWeight: 600,
+                  px: { xs: 2.5, sm: 4 },
+                  py: 1,
+                  fontSize: { xs: '0.82rem', sm: '0.88rem' },
+                  boxShadow: 'none !important',
+                  border: 'none !important',
+                  '&:hover': {
+                    background: '#256629 !important',
+                    backgroundColor: '#256629 !important',
+                  },
                 }}
               >
-                {/* Current */}
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#1976d2' }} />
-                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.8rem' }}>
-                    Current
-                  </Typography>
-                </Box>
+                Submit Test
+              </Button>
+            </Box>
 
-                {/* Not Attempted */}
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box
-                    sx={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: '50%',
-                      bgcolor: '#ffffff',
-                      border: '1.5px solid #94a3b8',
-                    }}
-                  />
-                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.8rem' }}>
-                    Not Attempted
-                  </Typography>
-                </Box>
+            {/* Status Legend Bar */}
+            <Box
+              sx={{
+                bgcolor: '#eceff1',
+                borderTop: '1px solid #dcdfe4',
+                py: 1.4,
+                px: { xs: 2, sm: 4, md: 5 },
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'flex-start',
+                flexWrap: 'wrap',
+                gap: { xs: 2, sm: 4 },
+              }}
+            >
+              {/* Current */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#1976d2' }} />
+                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.82rem' }}>
+                  Current
+                </Typography>
+              </Box>
 
-                {/* Answered */}
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#2e7d32' }} />
-                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.8rem' }}>
-                    Answered
-                  </Typography>
-                </Box>
+              {/* Not Attempted */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box
+                  sx={{
+                    width: 12,
+                    height: 12,
+                    borderRadius: '50%',
+                    bgcolor: '#ffffff',
+                    border: '1.5px solid #94a3b8',
+                  }}
+                />
+                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.82rem' }}>
+                  Not Attempted
+                </Typography>
+              </Box>
 
-                {/* Not Answered */}
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#ea580c' }} />
-                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.8rem' }}>
-                    Not Answered
-                  </Typography>
-                </Box>
+              {/* Answered */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#2e7d32' }} />
+                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.82rem' }}>
+                  Answered
+                </Typography>
+              </Box>
 
-                {/* Review */}
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                  <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#8b0000' }} />
-                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.8rem' }}>
-                    Review
-                  </Typography>
-                </Box>
+              {/* Not Answered */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#ea580c' }} />
+                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.82rem' }}>
+                  Not Answered
+                </Typography>
+              </Box>
+
+              {/* Review */}
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#8b0000' }} />
+                <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.82rem' }}>
+                  Review
+                </Typography>
+              </Box>
+            </Box>
+          </Box>
+        </Box>
+
+        {/* ── RIGHT COLUMN: TIME LEFT + SECTION PALETTES ── */}
+        <Box
+          sx={{
+            width: { xs: '260px', sm: '280px', md: '300px' },
+            minWidth: { xs: '260px', sm: '280px', md: '300px' },
+            bgcolor: '#f8fafc',
+            display: 'flex',
+            flexDirection: 'column',
+            height: '100%',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Time Left Box */}
+          <Box sx={{ flexShrink: 0 }}>
+            <Box
+              sx={{
+                bgcolor: '#e2e5e9',
+                py: 1,
+                px: 2,
+                textAlign: 'center',
+                borderBottom: '1px solid #d1d5db',
+              }}
+            >
+              <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', fontSize: '0.92rem' }}>
+                Time Left
+              </Typography>
+            </Box>
+
+            {/* Countdown Digits */}
+            <Box
+              sx={{
+                py: 2.5,
+                px: 2,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 3,
+                bgcolor: '#ffffff',
+                borderBottom: '1px solid #e2e8f0',
+              }}
+            >
+              {/* Hours */}
+              <Box sx={{ textAlign: 'center' }}>
+                <Typography variant="h5" sx={{ fontWeight: 600, color: '#1e293b', lineHeight: 1 }}>
+                  {formattedHours}
+                </Typography>
+                <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
+                  hours
+                </Typography>
+              </Box>
+
+              {/* Minutes */}
+              <Box sx={{ textAlign: 'center' }}>
+                <Typography variant="h5" sx={{ fontWeight: 600, color: '#1e293b', lineHeight: 1 }}>
+                  {formattedMinutes}
+                </Typography>
+                <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
+                  minutes
+                </Typography>
+              </Box>
+
+              {/* Seconds */}
+              <Box sx={{ textAlign: 'center' }}>
+                <Typography
+                  variant="h5"
+                  sx={{
+                    fontWeight: 600,
+                    color: timeLeft <= 60 ? '#dc2626' : '#1e293b',
+                    lineHeight: 1,
+                  }}
+                >
+                  {formattedSeconds}
+                </Typography>
+                <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
+                  seconds
+                </Typography>
               </Box>
             </Box>
           </Box>
 
-          {/* ── RIGHT COLUMN: TIME LEFT + SECTION PALETTES ── */}
-          <Box
-            sx={{
-              width: { xs: '100%', md: '290px' },
-              bgcolor: '#f8fafc',
-              display: 'flex',
-              flexDirection: 'column',
-              borderLeft: { md: '1px solid #e2e8f0' },
-            }}
-          >
-            {/* Time Left Box */}
-            <Box>
-              <Box
-                sx={{
-                  bgcolor: '#e2e5e9',
-                  py: 1,
-                  px: 2,
-                  textAlign: 'center',
-                  borderBottom: '1px solid #d1d5db',
-                }}
-              >
-                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', fontSize: '0.9rem' }}>
-                  Time Left
-                </Typography>
+          {/* Section Palettes (Scrollable) */}
+          <Box sx={{ flex: 1, overflowY: 'auto' }}>
+            {Array.from(sectionsMap.entries()).map(([sectionTitle, secQuestions]) => (
+              <Box key={sectionTitle} sx={{ mb: 1.5 }}>
+                {/* Section Title Banner */}
+                <Box
+                  sx={{
+                    bgcolor: '#e2e5e9',
+                    py: 0.8,
+                    px: 2,
+                    textAlign: 'center',
+                    borderBottom: '1px solid #d1d5db',
+                    borderTop: '1px solid #d1d5db',
+                  }}
+                >
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', fontSize: '0.88rem' }}>
+                    {sectionTitle}
+                  </Typography>
+                </Box>
+
+                {/* Question Badges Grid */}
+                <Box
+                  sx={{
+                    p: 2,
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(6, 1fr)',
+                    gap: 1.2,
+                  }}
+                >
+                  {secQuestions.map(({ question: q, globalIndex: idx }) => {
+                    const status = getQuestionStatus(q.id, idx);
+
+                    let bgColor = '#e2e8f0';
+                    let textColor = '#475569';
+
+                    if (status === 'current') {
+                      bgColor = '#1976d2';
+                      textColor = '#ffffff';
+                    } else if (status === 'review') {
+                      bgColor = '#8b0000';
+                      textColor = '#ffffff';
+                    } else if (status === 'answered') {
+                      bgColor = '#2e7d32';
+                      textColor = '#ffffff';
+                    } else if (status === 'not-answered') {
+                      bgColor = '#ea580c';
+                      textColor = '#ffffff';
+                    } else {
+                      bgColor = '#e5e7eb';
+                      textColor = '#475569';
+                    }
+
+                    return (
+                      <Box
+                        key={q.id}
+                        component="button"
+                        onClick={() => setCurrentQuestionIndex(idx)}
+                        sx={{
+                          width: '100%',
+                          aspectRatio: '1/1',
+                          bgcolor: bgColor,
+                          color: textColor,
+                          border: 'none',
+                          borderRadius: '10px 4px 4px 4px', // Leaf/tab style top-left curve
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          fontWeight: 700,
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                          transition: 'all 0.15s ease',
+                          p: 0,
+                          '&:hover': {
+                            opacity: 0.88,
+                            transform: 'scale(1.05)',
+                          },
+                        }}
+                      >
+                        {idx + 1}
+                      </Box>
+                    );
+                  })}
+                </Box>
               </Box>
-
-              {/* Countdown Digits */}
-              <Box
-                sx={{
-                  py: 2.5,
-                  px: 2,
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: 3,
-                  bgcolor: '#ffffff',
-                  borderBottom: '1px solid #e2e8f0',
-                }}
-              >
-                {/* Hours */}
-                <Box sx={{ textAlign: 'center' }}>
-                  <Typography variant="h5" sx={{ fontWeight: 600, color: '#1e293b', lineHeight: 1 }}>
-                    {formattedHours}
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
-                    hours
-                  </Typography>
-                </Box>
-
-                {/* Minutes */}
-                <Box sx={{ textAlign: 'center' }}>
-                  <Typography variant="h5" sx={{ fontWeight: 600, color: '#1e293b', lineHeight: 1 }}>
-                    {formattedMinutes}
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
-                    minutes
-                  </Typography>
-                </Box>
-
-                {/* Seconds */}
-                <Box sx={{ textAlign: 'center' }}>
-                  <Typography
-                    variant="h5"
-                    sx={{
-                      fontWeight: 600,
-                      color: timeLeft <= 60 ? '#dc2626' : '#1e293b',
-                      lineHeight: 1,
-                    }}
-                  >
-                    {formattedSeconds}
-                  </Typography>
-                  <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
-                    seconds
-                  </Typography>
-                </Box>
-              </Box>
-            </Box>
-
-            {/* Section Palettes (Scrollable if many sections/questions) */}
-            <Box sx={{ flex: 1, overflowY: 'auto', maxHeight: { md: 'calc(85vh - 180px)' } }}>
-              {Array.from(sectionsMap.entries()).map(([sectionTitle, secQuestions]) => (
-                <Box key={sectionTitle} sx={{ mb: 1.5 }}>
-                  {/* Section Title Banner */}
-                  <Box
-                    sx={{
-                      bgcolor: '#e2e5e9',
-                      py: 0.8,
-                      px: 2,
-                      textAlign: 'center',
-                      borderBottom: '1px solid #d1d5db',
-                      borderTop: '1px solid #d1d5db',
-                    }}
-                  >
-                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', fontSize: '0.88rem' }}>
-                      {sectionTitle}
-                    </Typography>
-                  </Box>
-
-                  {/* Question Badges Grid */}
-                  <Box
-                    sx={{
-                      p: 2,
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(6, 1fr)',
-                      gap: 1.2,
-                    }}
-                  >
-                    {secQuestions.map(({ question: q, globalIndex: idx }) => {
-                      const status = getQuestionStatus(q.id, idx);
-
-                      let bgColor = '#e2e8f0';
-                      let textColor = '#475569';
-
-                      if (status === 'current') {
-                        bgColor = '#1976d2';
-                        textColor = '#ffffff';
-                      } else if (status === 'review') {
-                        bgColor = '#8b0000';
-                        textColor = '#ffffff';
-                      } else if (status === 'answered') {
-                        bgColor = '#2e7d32';
-                        textColor = '#ffffff';
-                      } else if (status === 'not-answered') {
-                        bgColor = '#ea580c';
-                        textColor = '#ffffff';
-                      } else {
-                        bgColor = '#e5e7eb';
-                        textColor = '#475569';
-                      }
-
-                      return (
-                        <Box
-                          key={q.id}
-                          component="button"
-                          onClick={() => setCurrentQuestionIndex(idx)}
-                          sx={{
-                            width: '100%',
-                            aspectRatio: '1/1',
-                            bgcolor: bgColor,
-                            color: textColor,
-                            border: 'none',
-                            borderRadius: '10px 4px 4px 4px', // Leaf/tab style top-left curve
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            fontWeight: 700,
-                            fontSize: '0.78rem',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease',
-                            p: 0,
-                            '&:hover': {
-                              opacity: 0.88,
-                              transform: 'scale(1.05)',
-                            },
-                          }}
-                        >
-                          {idx + 1}
-                        </Box>
-                      );
-                    })}
-                  </Box>
-                </Box>
-              ))}
-            </Box>
+            ))}
           </Box>
         </Box>
       </Box>
