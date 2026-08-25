@@ -1,3 +1,1241 @@
-﻿// If you are using separate MUI UI file, uncomment below:
-export { default } from './Exam.mUI';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useNavigate } from 'react-router-dom';
+import {
+  Box,
+  Button,
+  Card,
+  Typography,
+  Stack,
+  Alert,
+  CircularProgress,
+  Divider,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+} from '@mui/material';
+import {
+  Fullscreen as FullscreenIcon,
+  Warning as WarningIcon,
+  Check as CheckIcon,
+} from '@mui/icons-material';
+import { useToast } from '@/hooks/use-toast';
+import { useExam } from '@/context/ExamContext';
+import { studentAPI, Question } from '@/lib/api';
+
+export default function ExamPage() {
+  const navigate = useNavigate();
+  const { toast } = useToast();
+  const { studentDetails, questions, timeLimit, setExamResult, resetExam } = useExam();
+  const examContainerRef = useRef<HTMLDivElement>(null);
+
+  // ── LOCAL STORAGE RECOVERY & GUARD ──────────────────────────────────────────
+  const savedEndTimeRaw = localStorage.getItem('examEndTime');
+  const savedEndTimeMs = savedEndTimeRaw ? parseInt(savedEndTimeRaw, 10) : 0;
+  const savedEndTimeValid = savedEndTimeMs > Date.now();
+  if (savedEndTimeRaw && !savedEndTimeValid) {
+    localStorage.removeItem('examEndTime');
+    localStorage.removeItem('examStarted');
+    localStorage.removeItem('examAnswers');
+    localStorage.removeItem('examCurrentQuestionIndex');
+    localStorage.removeItem('examMarkedForReview');
+    localStorage.removeItem('examVisitedQuestions');
+  }
+
+  const [currentQuestionIndex, setCurrentQuestionIndex] = useState<number>(() => {
+    const saved = localStorage.getItem('examCurrentQuestionIndex');
+    const index = saved ? parseInt(saved, 10) : 0;
+    return index >= 0 && index < questions.length ? index : 0;
+  });
+
+  const [answers, setAnswers] = useState<Record<number, string>>(() => {
+    const saved = localStorage.getItem('examAnswers');
+    return saved ? JSON.parse(saved) : {};
+  });
+
+  const [markedForReview, setMarkedForReview] = useState<Set<number>>(() => {
+    const saved = localStorage.getItem('examMarkedForReview');
+    return saved ? new Set<number>(JSON.parse(saved)) : new Set<number>();
+  });
+
+  const [visitedQuestions, setVisitedQuestions] = useState<Set<number>>(() => {
+    const saved = localStorage.getItem('examVisitedQuestions');
+    const initialSet = saved ? new Set<number>(JSON.parse(saved)) : new Set<number>();
+    if (questions.length > 0 && questions[0]?.id) {
+      initialSet.add(questions[0].id);
+    }
+    return initialSet;
+  });
+
+  const [examStarted, setExamStarted] = useState<boolean>(() => {
+    return localStorage.getItem('examStarted') === 'true' && savedEndTimeValid;
+  });
+
+  const [timeLeft, setTimeLeft] = useState<number>(() => {
+    if (savedEndTimeValid) {
+      return Math.max(0, Math.floor((savedEndTimeMs - Date.now()) / 1000));
+    }
+    return (timeLimit || 15) * 60;
+  });
+
+  const [tabSwitched, setTabSwitched] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [hasSubmitted, setHasSubmitted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isEnteringFullscreen, setIsEnteringFullscreen] = useState(false);
+  const [showSubmitModal, setShowSubmitModal] = useState(false);
+
+  // ── SAVE STATE TO LOCAL STORAGE ─────────────────────────────────────────────
+  useEffect(() => {
+    localStorage.setItem('examCurrentQuestionIndex', currentQuestionIndex.toString());
+    if (questions[currentQuestionIndex]) {
+      setVisitedQuestions((prev) => {
+        const next = new Set(prev);
+        next.add(questions[currentQuestionIndex].id);
+        localStorage.setItem('examVisitedQuestions', JSON.stringify(Array.from(next)));
+        return next;
+      });
+    }
+  }, [currentQuestionIndex, questions]);
+
+  useEffect(() => {
+    localStorage.setItem('examAnswers', JSON.stringify(answers));
+  }, [answers]);
+
+  useEffect(() => {
+    localStorage.setItem('examMarkedForReview', JSON.stringify(Array.from(markedForReview)));
+  }, [markedForReview]);
+
+  useEffect(() => {
+    localStorage.setItem('examStarted', examStarted.toString());
+    if (examStarted && !localStorage.getItem('examEndTime')) {
+      const endTime = Date.now() + (timeLimit || 15) * 60 * 1000;
+      localStorage.setItem('examEndTime', endTime.toString());
+      setTimeLeft((timeLimit || 15) * 60);
+    }
+  }, [examStarted, timeLimit]);
+
+  // ── FULLSCREEN HELPERS ───────────────────────────────────────────────────────
+  const checkFullscreen = useCallback(() => {
+    return !!(
+      document.fullscreenElement ||
+      (document as any).webkitFullscreenElement ||
+      (document as any).msFullscreenElement
+    );
+  }, []);
+
+  const enterFullscreen = useCallback(async () => {
+    setIsEnteringFullscreen(true);
+    try {
+      const elem = document.documentElement;
+      if (elem.requestFullscreen) {
+        await elem.requestFullscreen();
+      } else if ((elem as any).webkitRequestFullscreen) {
+        await (elem as any).webkitRequestFullscreen();
+      } else if ((elem as any).msRequestFullscreen) {
+        await (elem as any).msRequestFullscreen();
+      }
+      setIsFullscreen(true);
+    } catch (error) {
+      console.error('Failed to enter fullscreen:', error);
+    } finally {
+      setIsEnteringFullscreen(false);
+    }
+  }, []);
+
+  const handleStartExam = useCallback(async () => {
+    await enterFullscreen();
+    setExamStarted(true);
+  }, [enterFullscreen]);
+
+  // Guard: if no student or questions, redirect to home
+  useEffect(() => {
+    if (!studentDetails || questions.length === 0) {
+      navigate('/');
+    }
+  }, [studentDetails, questions, navigate]);
+
+  // ── SUBMIT EXAM ─────────────────────────────────────────────────────────────
+  const submitExam = useCallback(
+    async (reason: string = 'manual') => {
+      if (hasSubmitted || isSubmitting || !studentDetails) return;
+
+      setIsSubmitting(true);
+      setHasSubmitted(true);
+
+      if (document.fullscreenElement) {
+        try {
+          await document.exitFullscreen();
+        } catch {
+          console.log('Could not exit fullscreen');
+        }
+      }
+
+      try {
+        const normalizedDepartment = studentDetails.department
+          .replace(/\s+/g, '')
+          .replace('&', '&');
+
+        const normalizedSection =
+          studentDetails.section === 'Section A'
+            ? 'A'
+            : studentDetails.section === 'Section B'
+            ? 'B'
+            : studentDetails.section;
+
+        const result = await studentAPI.submitExam({
+          rollNumber: studentDetails.rollNumber || (studentDetails as any).roll_number || '',
+          name: studentDetails.name || (studentDetails as any).fullName || (studentDetails as any).full_name || '',
+          department: normalizedDepartment,
+          section: normalizedSection,
+          year: studentDetails.year,
+          semester: studentDetails.semester,
+          subject: studentDetails.subject,
+          examDate: studentDetails.examDate,
+          answers,
+          tabSwitched: tabSwitched || reason === 'tab_switch' || reason === 'fullscreen_exit',
+        });
+
+        if (!result || result.message === 'Request failed' || result.score === undefined) {
+          throw new Error(result?.message || 'Failed to submit exam');
+        }
+
+        setExamResult({
+          name: studentDetails.name,
+          rollNumber: studentDetails.rollNumber,
+          department: normalizedDepartment,
+          section: normalizedSection,
+          score: result.score,
+          totalMarks: result.totalMarks,
+        });
+
+        navigate('/result');
+      } catch (error) {
+        setHasSubmitted(false);
+        toast({
+          title: 'Submission Failed',
+          description: error instanceof Error ? error.message : 'Failed to submit exam',
+          variant: 'destructive',
+        });
+        resetExam();
+        navigate('/');
+      } finally {
+        setIsSubmitting(false);
+      }
+    },
+    [studentDetails, answers, tabSwitched, hasSubmitted, isSubmitting, setExamResult, navigate, toast, resetExam]
+  );
+
+  // ── TIMER COUNTDOWN ─────────────────────────────────────────────────────────
+  useEffect(() => {
+    if (!examStarted) return;
+    if (timeLeft <= 0) {
+      toast({
+        title: 'Time Up!',
+        description: 'Your exam has been auto-submitted.',
+        variant: 'destructive',
+      });
+      submitExam('timeout');
+      return;
+    }
+    const timer = window.setInterval(() => {
+      setTimeLeft((prev) => {
+        const savedEndTime = localStorage.getItem('examEndTime');
+        if (savedEndTime) {
+          const remaining = Math.max(0, Math.floor((parseInt(savedEndTime, 10) - Date.now()) / 1000));
+          return remaining;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [timeLeft, submitExam, toast, examStarted]);
+
+  // ── ANTI-CHEAT TAB SWITCH DETECTOR ──────────────────────────────────────────
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.hidden && !hasSubmitted && examStarted) {
+        setTabSwitched(true);
+        toast({
+          title: 'Tab switch detected',
+          description: 'Your exam is being submitted automatically.',
+          variant: 'destructive',
+        });
+        submitExam('tab_switch');
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [hasSubmitted, examStarted, toast, submitExam]);
+
+  // ── FULLSCREEN CHANGE DETECTOR ──────────────────────────────────────────────
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      const isCurrentlyFullscreen = checkFullscreen();
+      setIsFullscreen(isCurrentlyFullscreen);
+    };
+
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    document.addEventListener('webkitfullscreenchange', handleFullscreenChange);
+    document.addEventListener('msfullscreenchange', handleFullscreenChange);
+
+    return () => {
+      document.removeEventListener('fullscreenchange', handleFullscreenChange);
+      document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
+      document.removeEventListener('msfullscreenchange', handleFullscreenChange);
+    };
+  }, [checkFullscreen]);
+
+  // ── KEYBOARD & CONTEXT MENU PREVENTION ──────────────────────────────────────
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const allowedKeys = [
+        'Tab', 'Enter', 'Space', ' ',
+        'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+        '1', '2', '3', '4',
+        'a', 'b', 'c', 'd', 'A', 'B', 'C', 'D',
+        'Backspace', 'Delete',
+      ];
+
+      if (e.key.startsWith('F') && e.key.length <= 3) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
+      if (e.key === 'Escape' || e.ctrlKey || e.metaKey || e.altKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
+      if (e.shiftKey && !allowedKeys.includes(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
+      if (['PrintScreen', 'Meta', 'OS', 'Insert', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
+      if (!allowedKeys.includes(e.key)) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+    };
+
+    const handlePrevent = (e: Event) => {
+      e.preventDefault();
+      return false;
+    };
+
+    document.addEventListener('keydown', handleKeyDown, true);
+    document.addEventListener('contextmenu', handlePrevent, true);
+    document.addEventListener('copy', handlePrevent, true);
+    document.addEventListener('cut', handlePrevent, true);
+    document.addEventListener('paste', handlePrevent, true);
+
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown, true);
+      document.removeEventListener('contextmenu', handlePrevent, true);
+      document.removeEventListener('copy', handlePrevent, true);
+      document.removeEventListener('cut', handlePrevent, true);
+      document.removeEventListener('paste', handlePrevent, true);
+    };
+  }, [hasSubmitted, submitExam]);
+
+  // ── INTERACTION HANDLERS ────────────────────────────────────────────────────
+  const handleAnswerSelect = (value: string) => {
+    if (!currentQuestion) return;
+    setAnswers((prev) => ({
+      ...prev,
+      [currentQuestion.id]: value,
+    }));
+  };
+
+  const handleToggleReview = () => {
+    if (!currentQuestion) return;
+    setMarkedForReview((prev) => {
+      const next = new Set(prev);
+      if (next.has(currentQuestion.id)) {
+        next.delete(currentQuestion.id);
+      } else {
+        next.add(currentQuestion.id);
+      }
+      return next;
+    });
+  };
+
+  const handlePreSubmit = () => {
+    setShowSubmitModal(true);
+  };
+
+  // ── TIME CALCULATION ────────────────────────────────────────────────────────
+  const hours = Math.floor(timeLeft / 3600);
+  const minutes = Math.floor((timeLeft % 3600) / 60);
+  const seconds = timeLeft % 60;
+
+  const formattedHours = hours.toString().padStart(2, '0');
+  const formattedMinutes = minutes.toString().padStart(2, '0');
+  const formattedSeconds = seconds.toString().padStart(2, '0');
+
+  // ── GROUP QUESTIONS BY SECTION / SUBJECT ───────────────────────────────────
+  const currentQuestion = questions[currentQuestionIndex];
+  const isLastQuestion = currentQuestionIndex === questions.length - 1;
+  const isFirstQuestion = currentQuestionIndex === 0;
+
+  const sectionsMap = useMemo(() => {
+    const map = new Map<string, { question: Question; globalIndex: number }[]>();
+    questions.forEach((q, idx) => {
+      const secName = q.subject || studentDetails?.subject || 'Quant';
+      if (!map.has(secName)) {
+        map.set(secName, []);
+      }
+      map.get(secName)!.push({ question: q, globalIndex: idx });
+    });
+    return map;
+  }, [questions, studentDetails]);
+
+  // Summary counts
+  const answeredCount = Object.keys(answers).filter((id) => answers[Number(id)]).length;
+  const totalCount = questions.length;
+  const unansweredCount = totalCount - answeredCount;
+  const reviewCount = markedForReview.size;
+
+  if (!studentDetails || !currentQuestion) return null;
+
+  // ── PRE-EXAM SPLASH SCREEN ──────────────────────────────────────────────────
+  if (!examStarted) {
+    return (
+      <Box
+        sx={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#eef2f6',
+          px: 2,
+        }}
+      >
+        <Card
+          sx={{
+            maxWidth: 540,
+            width: '100%',
+            p: 4,
+            borderRadius: 3,
+            boxShadow: '0 10px 25px rgba(0,0,0,0.1)',
+            textAlign: 'center',
+            bgcolor: '#ffffff',
+          }}
+        >
+          <Box
+            sx={{
+              width: 64,
+              height: 64,
+              borderRadius: '50%',
+              bgcolor: '#1976d2',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              mx: 'auto',
+              mb: 2.5,
+              color: '#fff',
+            }}
+          >
+            <FullscreenIcon sx={{ fontSize: 32 }} />
+          </Box>
+
+          <Typography variant="h5" sx={{ fontWeight: 700, color: '#1e293b', mb: 0.5 }}>
+            Online Test - {studentDetails.subject || 'CAT Preparation'}
+          </Typography>
+          <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
+            {questions.length} Questions &nbsp;•&nbsp; {timeLimit || 15} Minutes
+          </Typography>
+
+          <Box
+            sx={{
+              bgcolor: '#f8fafc',
+              border: '1px solid #e2e8f0',
+              borderRadius: 2,
+              p: 2.5,
+              mb: 3.5,
+              textAlign: 'left',
+            }}
+          >
+            <Typography variant="subtitle2" sx={{ color: '#1e293b', fontWeight: 700, mb: 1 }}>
+              📋 Exam Guidelines & Rules:
+            </Typography>
+            {[
+              'The exam will launch in fullscreen mode automatically.',
+              'Tab switching or exiting fullscreen is prohibited and will auto-submit the exam.',
+              'Use the right sidebar to navigate across sections and questions.',
+              'Click "Submit Test" once you have completed all answers.',
+            ].map((rule, i) => (
+              <Typography key={i} variant="caption" sx={{ color: '#475569', display: 'block', mb: 0.75, lineHeight: 1.5 }}>
+                • {rule}
+              </Typography>
+            ))}
+          </Box>
+
+          <Button
+            id="start-exam-btn"
+            variant="contained"
+            size="large"
+            fullWidth
+            disabled={isEnteringFullscreen}
+            onClick={handleStartExam}
+            startIcon={isEnteringFullscreen ? <CircularProgress size={20} color="inherit" /> : <FullscreenIcon />}
+            sx={{
+              py: 1.5,
+              borderRadius: '24px',
+              fontWeight: 700,
+              fontSize: '1rem',
+              textTransform: 'none',
+              bgcolor: '#1976d2',
+              '&:hover': { bgcolor: '#1565c0' },
+            }}
+          >
+            {isEnteringFullscreen ? 'Starting Fullscreen...' : 'Start Test in Fullscreen'}
+          </Button>
+        </Card>
+      </Box>
+    );
+  }
+
+  // ── FULLSCREEN LOST WARNING ──────────────────────────────────────────────────
+  if (!isFullscreen && examStarted) {
+    return (
+      <Box
+        sx={{
+          minHeight: '100vh',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: '#f8fafc',
+          px: 2,
+        }}
+      >
+        <Card sx={{ maxWidth: 480, width: '100%', p: 4, textAlign: 'center', bgcolor: '#ffffff', borderRadius: 3, boxShadow: 3 }}>
+          <Box
+            sx={{
+              width: 64,
+              height: 64,
+              borderRadius: '50%',
+              bgcolor: 'rgba(239, 68, 68, 0.1)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              mx: 'auto',
+              mb: 2,
+            }}
+          >
+            <WarningIcon sx={{ color: '#dc2626', fontSize: 36 }} />
+          </Box>
+          <Typography variant="h6" sx={{ fontWeight: 700, color: '#1e293b', mb: 1 }}>
+            Fullscreen Mode Required
+          </Typography>
+          <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
+            You have exited fullscreen mode. Please return to fullscreen immediately to continue your exam.
+          </Typography>
+          <Button
+            variant="contained"
+            startIcon={<FullscreenIcon />}
+            onClick={enterFullscreen}
+            fullWidth
+            sx={{ py: 1.5, fontWeight: 700, borderRadius: '24px', bgcolor: '#dc2626', '&:hover': { bgcolor: '#b91c1c' } }}
+          >
+            Re-enter Fullscreen
+          </Button>
+        </Card>
+      </Box>
+    );
+  }
+
+  // Helper function to determine badge status & color
+  const getQuestionStatus = (qId: number, idx: number) => {
+    if (idx === currentQuestionIndex) return 'current';
+    if (markedForReview.has(qId)) return 'review';
+    if (answers[qId] !== undefined && answers[qId] !== '') return 'answered';
+    if (visitedQuestions.has(qId)) return 'not-answered';
+    return 'not-attempted';
+  };
+
+  // ── MAIN CBT TEST INTERFACE (MATCHING USER SCREENSHOT) ────────────────────────
+  return (
+    <Box
+      ref={examContainerRef}
+      sx={{
+        minHeight: '100vh',
+        backgroundColor: '#d8dce2',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        p: { xs: 0, sm: 2, md: 3 },
+        userSelect: 'none',
+      }}
+    >
+      {/* Centered Exam Container Card */}
+      <Box
+        sx={{
+          width: '100%',
+          maxWidth: '1240px',
+          minHeight: '85vh',
+          bgcolor: '#ffffff',
+          boxShadow: '0 4px 20px rgba(0,0,0,0.12)',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          borderRadius: { xs: 0, sm: 1 },
+        }}
+      >
+        {/* Top Header Bar */}
+        <Box
+          sx={{
+            bgcolor: '#e2e5e9',
+            borderBottom: '1px solid #d1d5db',
+            py: 1.5,
+            px: 3,
+            textAlign: 'center',
+          }}
+        >
+          <Typography
+            variant="subtitle1"
+            sx={{
+              fontWeight: 700,
+              color: '#334155',
+              fontSize: { xs: '0.95rem', md: '1.05rem' },
+              letterSpacing: '0.01em',
+            }}
+          >
+            Online Test - {studentDetails.subject || 'CAT Preparation'}
+          </Typography>
+        </Box>
+
+        {/* Main Content Area (Two Columns: Left Main Question Pane, Right Sidebar) */}
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: { xs: 'column', md: 'row' },
+            flex: 1,
+            minHeight: '520px',
+          }}
+        >
+          {/* ── LEFT COLUMN: QUESTION CONTENT + ACTIONS + LEGEND ── */}
+          <Box
+            sx={{
+              flex: 1,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              bgcolor: '#ffffff',
+              borderRight: { md: '1px solid #e2e8f0' },
+            }}
+          >
+            {/* Top Area: Question Title, Text, and Options */}
+            <Box sx={{ p: { xs: 2.5, sm: 4, md: 5 } }}>
+              {/* Question Heading */}
+              <Typography
+                variant="h6"
+                sx={{
+                  fontWeight: 600,
+                  color: '#1e293b',
+                  fontSize: { xs: '1.05rem', md: '1.15rem' },
+                  mb: 1.5,
+                }}
+              >
+                {currentQuestion.subject || studentDetails.subject || 'Quant'} - Question {currentQuestionIndex + 1}
+              </Typography>
+
+              <Divider sx={{ borderColor: '#e2e8f0', mb: 3 }} />
+
+              {/* Question Text */}
+              <Typography
+                variant="body1"
+                sx={{
+                  color: '#1e293b',
+                  fontSize: { xs: '0.95rem', md: '1.02rem' },
+                  lineHeight: 1.7,
+                  mb: 3.5,
+                  whiteSpace: 'pre-wrap',
+                }}
+              >
+                {currentQuestion.question}
+              </Typography>
+
+              {/* Optional Question Diagram / Image */}
+              {currentQuestion.image_url && (
+                <Box sx={{ mb: 3.5 }}>
+                  <Box
+                    component="img"
+                    src={currentQuestion.image_url}
+                    alt="Question Diagram"
+                    sx={{
+                      maxHeight: 280,
+                      maxWidth: '100%',
+                      borderRadius: 1.5,
+                      border: '1px solid #cbd5e1',
+                      p: 0.5,
+                    }}
+                  />
+                </Box>
+              )}
+
+              {/* Question Answer Inputs */}
+              {(currentQuestion as any).question_type === 'fill_blank' ? (
+                <Box sx={{ maxWidth: 450, mt: 2 }}>
+                  <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, mb: 1, display: 'block' }}>
+                    Type your answer:
+                  </Typography>
+                  <input
+                    type="text"
+                    value={answers[currentQuestion.id] || ''}
+                    onChange={(e) => handleAnswerSelect(e.target.value)}
+                    placeholder="Enter answer here..."
+                    style={{
+                      width: '100%',
+                      padding: '12px 16px',
+                      fontSize: '1rem',
+                      borderRadius: 8,
+                      border: '2px solid #94a3b8',
+                      outline: 'none',
+                      color: '#1e293b',
+                      fontWeight: 500,
+                    }}
+                  />
+                </Box>
+              ) : (
+                /* MCQ Option List with Checkbox / Checkmark */
+                <Stack spacing={2} sx={{ maxWidth: 650 }}>
+                  {(() => {
+                    const opts = (currentQuestion as any).options as string[] | undefined;
+                    const list =
+                      opts && opts.length
+                        ? opts.map((t, i) => ({
+                            v: String(i),
+                            letter: String.fromCharCode(65 + i),
+                            t,
+                          }))
+                        : [
+                            { v: 'A', letter: 'A', t: currentQuestion.option_a || '' },
+                            { v: 'B', letter: 'B', t: currentQuestion.option_b || '' },
+                            { v: 'C', letter: 'C', t: currentQuestion.option_c || '' },
+                            { v: 'D', letter: 'D', t: currentQuestion.option_d || '' },
+                          ];
+
+                    return list
+                      .filter((o) => o.t)
+                      .map((o) => {
+                        const isSelected = answers[currentQuestion.id] === o.v;
+                        return (
+                          <Box
+                            key={o.v}
+                            onClick={() => handleAnswerSelect(o.v)}
+                            sx={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              cursor: 'pointer',
+                              py: 0.75,
+                              px: 1,
+                              borderRadius: 1,
+                              transition: 'background-color 0.15s ease',
+                              '&:hover': {
+                                bgcolor: '#f8fafc',
+                              },
+                            }}
+                          >
+                            {/* Checkbox square */}
+                            <Box
+                              sx={{
+                                width: 22,
+                                height: 22,
+                                borderRadius: '4px',
+                                border: isSelected ? '2px solid #2e7d32' : '2px solid #94a3b8',
+                                bgcolor: isSelected ? '#2e7d32' : '#ffffff',
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                mr: 2,
+                                flexShrink: 0,
+                                transition: 'all 0.15s ease',
+                              }}
+                            >
+                              {isSelected && <CheckIcon sx={{ color: '#ffffff', fontSize: 18, stroke: '#ffffff', strokeWidth: 1 }} />}
+                            </Box>
+
+                            {/* Option Label & Text */}
+                            <Typography
+                              sx={{
+                                fontSize: '0.98rem',
+                                color: '#1e293b',
+                                fontWeight: isSelected ? 600 : 400,
+                              }}
+                            >
+                              <span style={{ fontWeight: 600, marginRight: '10px' }}>{o.letter}.</span>
+                              {o.t}
+                            </Typography>
+                          </Box>
+                        );
+                      });
+                  })()}
+                </Stack>
+              )}
+            </Box>
+
+            {/* Bottom Actions Bar (Mark for review, Previous, Next, Submit Test) */}
+            <Box>
+              <Box
+                sx={{
+                  px: { xs: 2.5, sm: 4, md: 5 },
+                  pb: 3,
+                  pt: 1,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 2,
+                }}
+              >
+                {/* Left Action Buttons */}
+                <Stack direction="row" spacing={1.5}>
+                  <Button
+                    onClick={handleToggleReview}
+                    variant="contained"
+                    sx={{
+                      bgcolor: markedForReview.has(currentQuestion.id) ? '#730000' : '#8b0000',
+                      color: '#ffffff',
+                      borderRadius: '9999px',
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      px: { xs: 2, sm: 3 },
+                      py: 0.9,
+                      fontSize: { xs: '0.8rem', sm: '0.85rem' },
+                      boxShadow: 'none',
+                      '&:hover': {
+                        bgcolor: '#700000',
+                        boxShadow: 'none',
+                      },
+                    }}
+                  >
+                    {markedForReview.has(currentQuestion.id) ? 'Marked for review' : 'Mark for review'}
+                  </Button>
+
+                  <Button
+                    onClick={() => setCurrentQuestionIndex((prev) => Math.max(0, prev - 1))}
+                    disabled={isFirstQuestion}
+                    variant="contained"
+                    sx={{
+                      bgcolor: '#1976d2',
+                      color: '#ffffff',
+                      borderRadius: '9999px',
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      px: { xs: 2.5, sm: 3.5 },
+                      py: 0.9,
+                      fontSize: { xs: '0.8rem', sm: '0.85rem' },
+                      boxShadow: 'none',
+                      '&:hover': {
+                        bgcolor: '#1565c0',
+                        boxShadow: 'none',
+                      },
+                      '&.Mui-disabled': {
+                        bgcolor: '#93c5fd',
+                        color: '#ffffff',
+                        opacity: 0.6,
+                      },
+                    }}
+                  >
+                    Previous
+                  </Button>
+
+                  <Button
+                    onClick={() => setCurrentQuestionIndex((prev) => Math.min(questions.length - 1, prev + 1))}
+                    disabled={isLastQuestion}
+                    variant="contained"
+                    sx={{
+                      bgcolor: '#1976d2',
+                      color: '#ffffff',
+                      borderRadius: '9999px',
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      px: { xs: 2.5, sm: 3.5 },
+                      py: 0.9,
+                      fontSize: { xs: '0.8rem', sm: '0.85rem' },
+                      boxShadow: 'none',
+                      '&:hover': {
+                        bgcolor: '#1565c0',
+                        boxShadow: 'none',
+                      },
+                      '&.Mui-disabled': {
+                        bgcolor: '#93c5fd',
+                        color: '#ffffff',
+                        opacity: 0.6,
+                      },
+                    }}
+                  >
+                    Next
+                  </Button>
+                </Stack>
+
+                {/* Right Action Button: Submit Test */}
+                <Button
+                  onClick={handlePreSubmit}
+                  variant="contained"
+                  disabled={isSubmitting}
+                  sx={{
+                    bgcolor: '#2e7d32',
+                    color: '#ffffff',
+                    borderRadius: '9999px',
+                    textTransform: 'none',
+                    fontWeight: 600,
+                    px: { xs: 2.5, sm: 3.5 },
+                    py: 0.9,
+                    fontSize: { xs: '0.8rem', sm: '0.85rem' },
+                    boxShadow: 'none',
+                    '&:hover': {
+                      bgcolor: '#256629',
+                      boxShadow: 'none',
+                    },
+                  }}
+                >
+                  Submit Test
+                </Button>
+              </Box>
+
+              {/* Status Legend Bar */}
+              <Box
+                sx={{
+                  bgcolor: '#eceff1',
+                  borderTop: '1px solid #dcdfe4',
+                  py: 1.5,
+                  px: { xs: 2, sm: 4, md: 5 },
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-start',
+                  flexWrap: 'wrap',
+                  gap: { xs: 2, sm: 4 },
+                }}
+              >
+                {/* Current */}
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#1976d2' }} />
+                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.8rem' }}>
+                    Current
+                  </Typography>
+                </Box>
+
+                {/* Not Attempted */}
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Box
+                    sx={{
+                      width: 12,
+                      height: 12,
+                      borderRadius: '50%',
+                      bgcolor: '#ffffff',
+                      border: '1.5px solid #94a3b8',
+                    }}
+                  />
+                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.8rem' }}>
+                    Not Attempted
+                  </Typography>
+                </Box>
+
+                {/* Answered */}
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#2e7d32' }} />
+                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.8rem' }}>
+                    Answered
+                  </Typography>
+                </Box>
+
+                {/* Not Answered */}
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#ea580c' }} />
+                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.8rem' }}>
+                    Not Answered
+                  </Typography>
+                </Box>
+
+                {/* Review */}
+                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: '#8b0000' }} />
+                  <Typography variant="caption" sx={{ color: '#475569', fontWeight: 600, fontSize: '0.8rem' }}>
+                    Review
+                  </Typography>
+                </Box>
+              </Box>
+            </Box>
+          </Box>
+
+          {/* ── RIGHT COLUMN: TIME LEFT + SECTION PALETTES ── */}
+          <Box
+            sx={{
+              width: { xs: '100%', md: '290px' },
+              bgcolor: '#f8fafc',
+              display: 'flex',
+              flexDirection: 'column',
+              borderLeft: { md: '1px solid #e2e8f0' },
+            }}
+          >
+            {/* Time Left Box */}
+            <Box>
+              <Box
+                sx={{
+                  bgcolor: '#e2e5e9',
+                  py: 1,
+                  px: 2,
+                  textAlign: 'center',
+                  borderBottom: '1px solid #d1d5db',
+                }}
+              >
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', fontSize: '0.9rem' }}>
+                  Time Left
+                </Typography>
+              </Box>
+
+              {/* Countdown Digits */}
+              <Box
+                sx={{
+                  py: 2.5,
+                  px: 2,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 3,
+                  bgcolor: '#ffffff',
+                  borderBottom: '1px solid #e2e8f0',
+                }}
+              >
+                {/* Hours */}
+                <Box sx={{ textAlign: 'center' }}>
+                  <Typography variant="h5" sx={{ fontWeight: 600, color: '#1e293b', lineHeight: 1 }}>
+                    {formattedHours}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
+                    hours
+                  </Typography>
+                </Box>
+
+                {/* Minutes */}
+                <Box sx={{ textAlign: 'center' }}>
+                  <Typography variant="h5" sx={{ fontWeight: 600, color: '#1e293b', lineHeight: 1 }}>
+                    {formattedMinutes}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
+                    minutes
+                  </Typography>
+                </Box>
+
+                {/* Seconds */}
+                <Box sx={{ textAlign: 'center' }}>
+                  <Typography
+                    variant="h5"
+                    sx={{
+                      fontWeight: 600,
+                      color: timeLeft <= 60 ? '#dc2626' : '#1e293b',
+                      lineHeight: 1,
+                    }}
+                  >
+                    {formattedSeconds}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.75rem', mt: 0.5, display: 'block' }}>
+                    seconds
+                  </Typography>
+                </Box>
+              </Box>
+            </Box>
+
+            {/* Section Palettes (Scrollable if many sections/questions) */}
+            <Box sx={{ flex: 1, overflowY: 'auto', maxHeight: { md: 'calc(85vh - 180px)' } }}>
+              {Array.from(sectionsMap.entries()).map(([sectionTitle, secQuestions]) => (
+                <Box key={sectionTitle} sx={{ mb: 1.5 }}>
+                  {/* Section Title Banner */}
+                  <Box
+                    sx={{
+                      bgcolor: '#e2e5e9',
+                      py: 0.8,
+                      px: 2,
+                      textAlign: 'center',
+                      borderBottom: '1px solid #d1d5db',
+                      borderTop: '1px solid #d1d5db',
+                    }}
+                  >
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#334155', fontSize: '0.88rem' }}>
+                      {sectionTitle}
+                    </Typography>
+                  </Box>
+
+                  {/* Question Badges Grid */}
+                  <Box
+                    sx={{
+                      p: 2,
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(6, 1fr)',
+                      gap: 1.2,
+                    }}
+                  >
+                    {secQuestions.map(({ question: q, globalIndex: idx }) => {
+                      const status = getQuestionStatus(q.id, idx);
+
+                      let bgColor = '#e2e8f0';
+                      let textColor = '#475569';
+
+                      if (status === 'current') {
+                        bgColor = '#1976d2';
+                        textColor = '#ffffff';
+                      } else if (status === 'review') {
+                        bgColor = '#8b0000';
+                        textColor = '#ffffff';
+                      } else if (status === 'answered') {
+                        bgColor = '#2e7d32';
+                        textColor = '#ffffff';
+                      } else if (status === 'not-answered') {
+                        bgColor = '#ea580c';
+                        textColor = '#ffffff';
+                      } else {
+                        bgColor = '#e5e7eb';
+                        textColor = '#475569';
+                      }
+
+                      return (
+                        <Box
+                          key={q.id}
+                          component="button"
+                          onClick={() => setCurrentQuestionIndex(idx)}
+                          sx={{
+                            width: '100%',
+                            aspectRatio: '1/1',
+                            bgcolor: bgColor,
+                            color: textColor,
+                            border: 'none',
+                            borderRadius: '10px 4px 4px 4px', // Leaf/tab style top-left curve
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 700,
+                            fontSize: '0.78rem',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease',
+                            p: 0,
+                            '&:hover': {
+                              opacity: 0.88,
+                              transform: 'scale(1.05)',
+                            },
+                          }}
+                        >
+                          {idx + 1}
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+        </Box>
+      </Box>
+
+      {/* ── SUBMISSION CONFIRMATION MODAL ── */}
+      <Dialog
+        open={showSubmitModal}
+        onClose={() => setShowSubmitModal(false)}
+        maxWidth="xs"
+        fullWidth
+        PaperProps={{ sx: { borderRadius: 2.5, p: 1 } }}
+      >
+        <DialogTitle sx={{ pb: 1, pt: 2, textAlign: 'center' }}>
+          <Typography variant="h6" sx={{ fontWeight: 700, color: '#1e293b' }}>
+            Submit Test Confirmation
+          </Typography>
+        </DialogTitle>
+        <DialogContent sx={{ textAlign: 'center', py: 2 }}>
+          <Typography variant="body2" sx={{ color: '#64748b', mb: 3 }}>
+            Are you sure you want to submit your test?
+          </Typography>
+
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(3, 1fr)',
+              gap: 1.5,
+              bgcolor: '#f8fafc',
+              p: 2,
+              borderRadius: 2,
+              border: '1px solid #e2e8f0',
+              mb: 2.5,
+            }}
+          >
+            <Box>
+              <Typography variant="h5" sx={{ fontWeight: 700, color: '#2e7d32' }}>
+                {answeredCount}
+              </Typography>
+              <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, display: 'block' }}>
+                Answered
+              </Typography>
+            </Box>
+
+            <Box>
+              <Typography variant="h5" sx={{ fontWeight: 700, color: unansweredCount > 0 ? '#ea580c' : '#94a3b8' }}>
+                {unansweredCount}
+              </Typography>
+              <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, display: 'block' }}>
+                Unanswered
+              </Typography>
+            </Box>
+
+            <Box>
+              <Typography variant="h5" sx={{ fontWeight: 700, color: '#8b0000' }}>
+                {reviewCount}
+              </Typography>
+              <Typography variant="caption" sx={{ color: '#64748b', fontWeight: 600, display: 'block' }}>
+                In Review
+              </Typography>
+            </Box>
+          </Box>
+
+          {unansweredCount > 0 && (
+            <Alert severity="warning" sx={{ textAlign: 'left', borderRadius: 1.5, fontSize: '0.82rem' }}>
+              You have {unansweredCount} unanswered questions.
+            </Alert>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5, gap: 1.5 }}>
+          <Button
+            variant="outlined"
+            onClick={() => setShowSubmitModal(false)}
+            disabled={isSubmitting}
+            fullWidth
+            sx={{ borderRadius: '24px', textTransform: 'none', fontWeight: 600, color: '#64748b', borderColor: '#cbd5e1' }}
+          >
+            Cancel & Return
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              setShowSubmitModal(false);
+              submitExam('manual');
+            }}
+            disabled={isSubmitting}
+            fullWidth
+            sx={{
+              borderRadius: '24px',
+              textTransform: 'none',
+              fontWeight: 600,
+              bgcolor: '#2e7d32',
+              '&:hover': { bgcolor: '#256629' },
+            }}
+          >
+            {isSubmitting ? 'Submitting...' : 'Yes, Submit'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    </Box>
+  );
+}
 
