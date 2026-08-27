@@ -193,11 +193,15 @@ export default function ExamPage() {
       setHasSubmitted(true);
       localStorage.setItem('examHasSubmitted', 'true');
 
-      if (document.fullscreenElement) {
+      if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
         try {
-          await document.exitFullscreen();
-        } catch {
-          console.log('Could not exit fullscreen');
+          if (document.exitFullscreen) {
+            await document.exitFullscreen().catch((err) => console.log('[submitExam] exitFullscreen ignored:', err));
+          } else if ((document as any).webkitExitFullscreen) {
+            await (document as any).webkitExitFullscreen().catch((err) => console.log('[submitExam] webkitExitFullscreen ignored:', err));
+          }
+        } catch (fsErr) {
+          console.log('[submitExam] Fullscreen exit error safely caught:', fsErr);
         }
       }
 

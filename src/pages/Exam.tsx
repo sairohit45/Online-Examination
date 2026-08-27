@@ -173,12 +173,16 @@ export default function ExamPage() {
       setHasSubmitted(true);
       console.log('[submitExam] Starting exam submission, reason:', reason);
 
-      if (document.fullscreenElement) {
+      if (document.fullscreenElement || (document as any).webkitFullscreenElement) {
         isExitingFullscreenForSubmitRef.current = true;
         try {
-          await document.exitFullscreen();
-        } catch {
-          console.log('[submitExam] Could not exit fullscreen');
+          if (document.exitFullscreen) {
+            await document.exitFullscreen().catch((err) => console.log('[submitExam] exitFullscreen ignored:', err));
+          } else if ((document as any).webkitExitFullscreen) {
+            await (document as any).webkitExitFullscreen().catch((err) => console.log('[submitExam] webkitExitFullscreen ignored:', err));
+          }
+        } catch (fsErr) {
+          console.log('[submitExam] Fullscreen exit error safely caught:', fsErr);
         }
       }
 
