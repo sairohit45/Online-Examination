@@ -18,6 +18,7 @@ export default function AvailableExams() {
 
   const [quizExams, setQuizExams] = useState<any[]>([]);
   const [codingExams, setCodingExams] = useState<any[]>([]);
+  const [attemptedSubjects, setAttemptedSubjects] = useState<Set<string>>(new Set());
   const [loadingExams, setLoadingExams] = useState(true);
   const [startingExam, setStartingExam] = useState<number | null>(null);
   const [showAttemptedDialog, setShowAttemptedDialog] = useState(false);
@@ -39,15 +40,28 @@ export default function AvailableExams() {
   const fetchExams = async () => {
     setLoadingExams(true);
     try {
-      const [quizList, codingList] = await Promise.all([
+      const rollNo = student?.rollNumber || student?.roll_number || '';
+      const [quizList, codingList, previousScores] = await Promise.all([
         studentAuthAPI.getAvailableExams(),
         studentAuthAPI.getAvailableCodingExams(),
+        rollNo ? studentAPI.getPreviousScores(rollNo).catch(() => []) : Promise.resolve([]),
       ]);
       setQuizExams(Array.isArray(quizList) ? quizList.map(e => ({ ...e, type: 'quiz' })) : []);
       setCodingExams(Array.isArray(codingList) ? codingList.map(e => ({ ...e, type: 'coding' })) : []);
+
+      const attempted = new Set<string>();
+      if (Array.isArray(previousScores)) {
+        previousScores.forEach((score: any) => {
+          if (score.subject) {
+            attempted.add(score.subject.trim().toLowerCase());
+          }
+        });
+      }
+      setAttemptedSubjects(attempted);
     } catch {
       setQuizExams([]);
       setCodingExams([]);
+      setAttemptedSubjects(new Set());
     } finally {
       setLoadingExams(false);
     }
@@ -327,7 +341,7 @@ export default function AvailableExams() {
                   <Typography variant="body2" sx={{ color: 'text.secondary', mb: 3, fontWeight: 600 }}>
                     Scheduled: <span style={{ color: '#6366f1', fontWeight: 800 }}>{exam.exam_date ? format(new Date(exam.exam_date), 'dd MMM yyyy') : 'TBD'}</span>
                   </Typography>
-                  <Stack direction="row" spacing={1.5}>
+                  <Stack direction="row" spacing={1.5} flexWrap="wrap" gap={1}>
                     <Chip 
                       label={`${exam.time_limit} MINS`} 
                       sx={{ bgcolor: 'rgba(99, 102, 241, 0.1)', color: 'primary.main', fontWeight: 900, fontSize: '0.65rem', border: '1px solid rgba(99, 102, 241, 0.2)' }} 
@@ -338,6 +352,13 @@ export default function AvailableExams() {
                       sx={{ bgcolor: 'rgba(0, 0, 0, 0.05)', color: 'text.primary', fontWeight: 900, fontSize: '0.65rem', border: '1px solid rgba(0, 0, 0, 0.1)' }} 
                       size="small" 
                     />
+                    {attemptedSubjects.has((exam.subject || '').trim().toLowerCase()) && (
+                      <Chip 
+                        label="ALREADY ATTEMPTED" 
+                        sx={{ bgcolor: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', fontWeight: 900, fontSize: '0.65rem', border: '1px solid rgba(239, 68, 68, 0.3)' }} 
+                        size="small" 
+                      />
+                    )}
                     {isMaster && (
                       <Chip 
                         label={exam.type === 'coding' ? 'CODING' : 'QUIZ'} 
@@ -354,18 +375,34 @@ export default function AvailableExams() {
                   </Stack>
                 </CardContent>
                 <Box sx={{ p: 3, pt: 0 }}>
-                  <button
-                    className="pill-btn-teal"
-                    style={{ width: '100%', padding: '14px', fontSize: '0.9rem' }}
-                    onClick={() => handleStartExam(exam)}
-                    disabled={startingExam === exam.id}
-                  >
-                    {startingExam === exam.id 
-                      ? 'INITIALIZING...' 
-                      : exam.type === 'coding' 
-                        ? 'START PROBLEM' 
-                        : 'START EXAMINATION'}
-                  </button>
+                  {(() => {
+                    const isAlreadyAttempted = !isMaster && attemptedSubjects.has((exam.subject || '').trim().toLowerCase());
+                    return (
+                      <button
+                        className="pill-btn-teal"
+                        style={{
+                          width: '100%',
+                          padding: '14px',
+                          fontSize: '0.9rem',
+                          backgroundColor: isAlreadyAttempted ? '#334155' : undefined,
+                          borderColor: isAlreadyAttempted ? '#475569' : undefined,
+                          color: isAlreadyAttempted ? '#94a3b8' : undefined,
+                          cursor: isAlreadyAttempted ? 'not-allowed' : 'pointer',
+                          opacity: isAlreadyAttempted ? 0.7 : 1,
+                        }}
+                        onClick={() => handleStartExam(exam)}
+                        disabled={startingExam === exam.id || isAlreadyAttempted}
+                      >
+                        {isAlreadyAttempted
+                          ? 'ALREADY ATTEMPTED'
+                          : startingExam === exam.id 
+                            ? 'INITIALIZING...' 
+                            : exam.type === 'coding' 
+                              ? 'START PROBLEM' 
+                              : 'START EXAMINATION'}
+                      </button>
+                    );
+                  })()}
                 </Box>
               </Card>
             </Grid>
