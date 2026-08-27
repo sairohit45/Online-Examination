@@ -322,12 +322,12 @@ export default function ExamPage() {
     const handleVisibilityChange = () => {
       if (document.hidden && !hasSubmitted && examStarted) {
         setTabSwitched(true);
+        localStorage.setItem('examTabSwitched', 'true');
         toast({
           title: 'Tab switch detected',
-          description: 'Your exam is being submitted automatically.',
+          description: 'Tab switch recorded. Please complete and submit your exam before time expires.',
           variant: 'destructive',
         });
-        submitExam('tab_switch');
       }
     };
 
@@ -335,7 +335,7 @@ export default function ExamPage() {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [hasSubmitted, examStarted, toast, submitExam]);
+  }, [hasSubmitted, examStarted, toast]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
