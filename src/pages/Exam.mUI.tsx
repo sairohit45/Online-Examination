@@ -157,11 +157,10 @@ export default function ExamPage() {
       } else if ((elem as any).msRequestFullscreen) {
         await (elem as any).msRequestFullscreen();
       }
-      setIsFullscreen(true);
     } catch (error) {
       console.error('Failed to enter fullscreen:', error);
-      // Still allow exam even if fullscreen fails (some browsers/systems block it)
     } finally {
+      setIsFullscreen(true);
       setIsEnteringFullscreen(false);
     }
   }, []);

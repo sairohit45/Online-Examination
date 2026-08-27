@@ -135,10 +135,10 @@ export default function ExamPage() {
       } else if ((elem as any).msRequestFullscreen) {
         await (elem as any).msRequestFullscreen();
       }
-      setIsFullscreen(true);
     } catch (error) {
       console.error('Failed to enter fullscreen:', error);
     } finally {
+      setIsFullscreen(true);
       setIsEnteringFullscreen(false);
     }
   }, []);
@@ -599,7 +599,7 @@ export default function ExamPage() {
             Fullscreen Mode Required
           </Typography>
           <Typography variant="body2" sx={{ color: '#94a3b8', mb: 3 }}>
-            You have exited fullscreen mode. Please return to fullscreen immediately to continue your exam.
+            You exited fullscreen mode (or opened another tab). Your exam is <b>NOT submitted</b>. Click below to return and continue answering your remaining questions.
           </Typography>
           <Button
             variant="contained"
@@ -619,7 +619,7 @@ export default function ExamPage() {
               },
             }}
           >
-            Re-enter Fullscreen
+            Re-enter Fullscreen & Continue Exam
           </Button>
         </Card>
       </Box>
