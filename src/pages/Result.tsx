@@ -10,19 +10,26 @@ export default function ResultPage() {
   const { examResult, resetExam } = useExam();
   const { isAuthenticated } = useStudentAuth();
 
-  useEffect(() => {
-    if (!examResult) navigate('/');
-  }, [examResult, navigate]);
+  const activeResult = examResult || (() => {
+    try {
+      const saved = localStorage.getItem('lastExamResult') || localStorage.getItem('examResult');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  })();
 
   useEffect(() => {
-    return () => { resetExam(); };
-  }, [resetExam]);
+    if (!activeResult) {
+      navigate('/student/dashboard');
+    }
+  }, [activeResult, navigate]);
 
-  if (!examResult) return null;
+  if (!activeResult) return null;
 
-  const correct = examResult.score;
-  const wrong = examResult.totalMarks - examResult.score;
-  const total = examResult.totalMarks;
+  const correct = activeResult.score !== undefined ? activeResult.score : 0;
+  const total = activeResult.totalMarks !== undefined ? activeResult.totalMarks : 0;
+  const wrong = Math.max(0, total - correct);
   const percentage = total > 0 ? Math.round((correct / total) * 100) : 0;
 
   return (
@@ -98,28 +105,28 @@ export default function ResultPage() {
                 <Box sx={{ p: 1, borderRadius: '10px', bgcolor: 'rgba(255,255,255,0.05)' }}><Person sx={{ fontSize: 18, color: '#94a3b8' }} /></Box>
                 <Box>
                   <Typography variant="caption" sx={{ color: '#64748b', display: 'block', lineHeight: 1 }}>Name</Typography>
-                  <Typography variant="body2" sx={{ color: '#e2e8f0', fontWeight: 600 }}>{examResult.name}</Typography>
+                  <Typography variant="body2" sx={{ color: '#e2e8f0', fontWeight: 600 }}>{activeResult.name}</Typography>
                 </Box>
               </Stack>
               <Stack direction="row" spacing={1.5} alignItems="center">
                 <Box sx={{ p: 1, borderRadius: '10px', bgcolor: 'rgba(255,255,255,0.05)' }}><Badge sx={{ fontSize: 18, color: '#94a3b8' }} /></Box>
                 <Box>
                   <Typography variant="caption" sx={{ color: '#64748b', display: 'block', lineHeight: 1 }}>Roll Number</Typography>
-                  <Typography variant="body2" sx={{ color: '#e2e8f0', fontWeight: 600 }}>{examResult.rollNumber}</Typography>
+                  <Typography variant="body2" sx={{ color: '#e2e8f0', fontWeight: 600 }}>{activeResult.rollNumber}</Typography>
                 </Box>
               </Stack>
               <Stack direction="row" spacing={1.5} alignItems="center">
                 <Box sx={{ p: 1, borderRadius: '10px', bgcolor: 'rgba(255,255,255,0.05)' }}><Business sx={{ fontSize: 18, color: '#94a3b8' }} /></Box>
                 <Box>
                   <Typography variant="caption" sx={{ color: '#64748b', display: 'block', lineHeight: 1 }}>Department</Typography>
-                  <Typography variant="body2" sx={{ color: '#e2e8f0', fontWeight: 600 }}>{examResult.department}</Typography>
+                  <Typography variant="body2" sx={{ color: '#e2e8f0', fontWeight: 600 }}>{activeResult.department}</Typography>
                 </Box>
               </Stack>
               <Stack direction="row" spacing={1.5} alignItems="center">
                 <Box sx={{ p: 1, borderRadius: '10px', bgcolor: 'rgba(255,255,255,0.05)' }}><Class sx={{ fontSize: 18, color: '#94a3b8' }} /></Box>
                 <Box>
                   <Typography variant="caption" sx={{ color: '#64748b', display: 'block', lineHeight: 1 }}>Section</Typography>
-                  <Typography variant="body2" sx={{ color: '#e2e8f0', fontWeight: 600 }}>{examResult.section}</Typography>
+                  <Typography variant="body2" sx={{ color: '#e2e8f0', fontWeight: 600 }}>{activeResult.section}</Typography>
                 </Box>
               </Stack>
             </Box>

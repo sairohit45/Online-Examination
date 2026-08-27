@@ -163,15 +163,14 @@ export default function ExamPage() {
   // ── SUBMIT EXAM ─────────────────────────────────────────────────────────────
   const submitExam = useCallback(
     async (reason: string = 'manual') => {
-      if (isSubmittingRef.current || hasSubmitted || localStorage.getItem('examHasSubmitted') === 'true') {
-        console.log('[submitExam] Submission already in progress or completed, skipping redundant trigger');
+      if (isSubmittingRef.current) {
+        console.log('[submitExam] Submission already in progress, skipping redundant trigger');
         return;
       }
 
       isSubmittingRef.current = true;
       setIsSubmitting(true);
       setHasSubmitted(true);
-      localStorage.setItem('examHasSubmitted', 'true');
       console.log('[submitExam] Starting exam submission, reason:', reason);
 
       if (document.fullscreenElement) {
@@ -271,33 +270,34 @@ export default function ExamPage() {
             localStorage.removeItem('examStarted');
             localStorage.removeItem('examAnswers');
             localStorage.removeItem('examEndTime');
-            localStorage.removeItem('examHasSubmitted');
             navigate('/student/dashboard');
             return;
           }
           throw new Error(result?.message || 'Failed to submit exam');
         }
 
-        setExamResult({
+        const calculatedResult = {
           name: finalName,
           rollNumber: finalRoll,
           department: normalizedDepartment,
           section: normalizedSection,
           score: result.score !== undefined ? result.score : 0,
           totalMarks: result.totalMarks !== undefined ? result.totalMarks : questions.length,
-        });
+        };
+
+        setExamResult(calculatedResult);
+        localStorage.setItem('examResult', JSON.stringify(calculatedResult));
+        localStorage.setItem('lastExamResult', JSON.stringify(calculatedResult));
 
         // Clean up exam localStorage state
         localStorage.removeItem('examStarted');
         localStorage.removeItem('examAnswers');
         localStorage.removeItem('examEndTime');
-        localStorage.removeItem('examHasSubmitted');
 
         navigate('/result');
       } catch (error) {
         console.error('[submitExam] Exception caught:', error);
         setHasSubmitted(false);
-        localStorage.removeItem('examHasSubmitted');
         toast({
           title: 'Submission Failed',
           description: error instanceof Error ? error.message : 'Failed to submit exam. Please try again.',
@@ -309,7 +309,7 @@ export default function ExamPage() {
         isExitingFullscreenForSubmitRef.current = false;
       }
     },
-    [studentDetails, answers, tabSwitched, hasSubmitted, setExamResult, navigate, toast, questions.length]
+    [studentDetails, answers, tabSwitched, setExamResult, navigate, toast, questions.length]
   );
 
   // ── TIMER COUNTDOWN ─────────────────────────────────────────────────────────

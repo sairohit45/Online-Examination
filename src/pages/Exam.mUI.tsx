@@ -269,14 +269,23 @@ export default function ExamPage() {
           throw new Error(result?.message || 'Failed to submit exam');
         }
 
-        setExamResult({
+        const calculatedResult = {
           name: rawName,
           rollNumber: rawRoll,
           department: normalizedDepartment,
           section: normalizedSection,
-          score: result.score,
-          totalMarks: result.totalMarks,
-        });
+          score: result.score !== undefined ? result.score : 0,
+          totalMarks: result.totalMarks !== undefined ? result.totalMarks : questions.length,
+        };
+
+        setExamResult(calculatedResult);
+        localStorage.setItem('examResult', JSON.stringify(calculatedResult));
+        localStorage.setItem('lastExamResult', JSON.stringify(calculatedResult));
+
+        // Clean up exam localStorage state
+        localStorage.removeItem('examStarted');
+        localStorage.removeItem('examAnswers');
+        localStorage.removeItem('examEndTime');
 
         navigate('/result');
       } catch (error) {
