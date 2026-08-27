@@ -37,6 +37,21 @@ export default function AvailableExams() {
     fetchExams();
   }, [isAuthenticated, navigate]);
 
+  const normalizeDateStr = (dateVal: any) => {
+    if (!dateVal) return '';
+    const str = String(dateVal).trim();
+    const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (match) return match[1];
+    const dt = new Date(str);
+    return isNaN(dt.getTime()) ? '' : dt.toISOString().slice(0, 10);
+  };
+
+  const getExamKey = (subject: string, examDate: string) => {
+    const normSub = (subject || '').trim().toLowerCase();
+    const normD = normalizeDateStr(examDate);
+    return normD ? `${normSub}__${normD}` : normSub;
+  };
+
   const fetchExams = async () => {
     setLoadingExams(true);
     try {
@@ -52,7 +67,9 @@ export default function AvailableExams() {
       if (Array.isArray(previousScores)) {
         previousScores.forEach((score: any) => {
           if (score.subject) {
-            attempted.add(score.subject.trim().toLowerCase());
+            const scoreDate = score.exam_date || score.submitted_at || '';
+            const key = getExamKey(score.subject, scoreDate);
+            attempted.add(key);
           }
         });
       }
@@ -351,7 +368,7 @@ export default function AvailableExams() {
                       sx={{ bgcolor: 'rgba(0, 0, 0, 0.05)', color: 'text.primary', fontWeight: 900, fontSize: '0.65rem', border: '1px solid rgba(0, 0, 0, 0.1)' }} 
                       size="small" 
                     />
-                    {attemptedSubjects.has((exam.subject || '').trim().toLowerCase()) && (
+                    {attemptedSubjects.has(getExamKey(exam.subject, exam.exam_date)) && (
                       <Chip 
                         label="ALREADY ATTEMPTED" 
                         sx={{ bgcolor: 'rgba(239, 68, 68, 0.15)', color: '#ef4444', fontWeight: 900, fontSize: '0.65rem', border: '1px solid rgba(239, 68, 68, 0.3)' }} 
@@ -375,7 +392,7 @@ export default function AvailableExams() {
                 </CardContent>
                 <Box sx={{ p: 3, pt: 0 }}>
                   {(() => {
-                    const isAlreadyAttempted = !isMaster && attemptedSubjects.has((exam.subject || '').trim().toLowerCase());
+                    const isAlreadyAttempted = !isMaster && attemptedSubjects.has(getExamKey(exam.subject, exam.exam_date));
                     return (
                       <button
                         className="pill-btn-teal"
