@@ -848,7 +848,7 @@ export default function ExamPage() {
                     variant="contained"
                     size="large"
                     endIcon={<SendIcon />}
-                    onClick={handlePreSubmit}
+                    onClick={() => submitExam('manual')}
                     disabled={isSubmitting}
                     sx={{
                       borderRadius: '50px',
