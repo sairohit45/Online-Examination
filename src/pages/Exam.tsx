@@ -1318,6 +1318,7 @@ export default function ExamPage() {
       <Dialog
         open={showSubmitModal}
         onClose={() => setShowSubmitModal(false)}
+        disablePortal
         maxWidth="xs"
         fullWidth
         PaperProps={{ sx: { borderRadius: 2.5, p: 1, bgcolor: '#0f172a', border: '1px solid #1e293b' } }}

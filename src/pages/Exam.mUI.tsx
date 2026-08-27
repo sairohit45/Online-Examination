@@ -893,7 +893,7 @@ export default function ExamPage() {
       </Container>
 
       {/* SUBMISSION VERIFICATION MODAL */}
-      <Dialog open={showSubmitModal} onClose={() => setShowSubmitModal(false)} maxWidth="sm" fullWidth>
+      <Dialog open={showSubmitModal} onClose={() => setShowSubmitModal(false)} disablePortal maxWidth="sm" fullWidth>
           <DialogTitle sx={{ borderBottom: 1, borderColor: 'divider', pb: 2 }}>
               <Typography variant="h6" sx={{ fontWeight: 700, color: 'primary.main', display: 'flex', alignItems: 'center' }}>
                   <WarningIcon sx={{ mr: 1, color: 'warning.main' }} /> Confirm Submission
