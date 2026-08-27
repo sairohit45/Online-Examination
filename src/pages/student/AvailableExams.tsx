@@ -40,11 +40,10 @@ export default function AvailableExams() {
   const fetchExams = async () => {
     setLoadingExams(true);
     try {
-      const rollNo = student?.rollNumber || student?.roll_number || '';
       const [quizList, codingList, previousScores] = await Promise.all([
-        studentAuthAPI.getAvailableExams(),
-        studentAuthAPI.getAvailableCodingExams(),
-        rollNo ? studentAPI.getPreviousScores(rollNo).catch(() => []) : Promise.resolve([]),
+        studentAuthAPI.getAvailableExams().catch(() => []),
+        studentAuthAPI.getAvailableCodingExams().catch(() => []),
+        studentAuthAPI.getPreviousScores().catch(() => []),
       ]);
       setQuizExams(Array.isArray(quizList) ? quizList.map(e => ({ ...e, type: 'quiz' })) : []);
       setCodingExams(Array.isArray(codingList) ? codingList.map(e => ({ ...e, type: 'coding' })) : []);
