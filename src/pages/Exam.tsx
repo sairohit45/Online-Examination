@@ -28,6 +28,8 @@ export default function ExamPage() {
   const { toast } = useToast();
   const { studentDetails, questions, timeLimit, setExamResult, resetExam } = useExam();
   const examContainerRef = useRef<HTMLDivElement>(null);
+  const isSubmittingRef = useRef(false);
+  const isExitingFullscreenForSubmitRef = useRef(false);
 
   // ── LOCAL STORAGE RECOVERY & GUARD ──────────────────────────────────────────
   const savedEndTimeRaw = localStorage.getItem('examEndTime');
@@ -161,15 +163,21 @@ export default function ExamPage() {
   // ── SUBMIT EXAM ─────────────────────────────────────────────────────────────
   const submitExam = useCallback(
     async (reason: string = 'manual') => {
-      if (isSubmitting) return;
+      if (isSubmittingRef.current) {
+        console.log('[submitExam] Submission already in progress, skipping redundant trigger');
+        return;
+      }
 
+      isSubmittingRef.current = true;
       setIsSubmitting(true);
+      console.log('[submitExam] Starting exam submission, reason:', reason);
 
       if (document.fullscreenElement) {
+        isExitingFullscreenForSubmitRef.current = true;
         try {
           await document.exitFullscreen();
         } catch {
-          console.log('Could not exit fullscreen');
+          console.log('[submitExam] Could not exit fullscreen');
         }
       }
 
@@ -227,6 +235,15 @@ export default function ExamPage() {
             ? 'B'
             : rawSec || 'A';
 
+        console.log('[submitExam] Payload details:', {
+          rollNumber: finalRoll,
+          name: finalName,
+          department: normalizedDepartment,
+          section: normalizedSection,
+          subject: studentObj.subject || '',
+          answersCount: Object.keys(answers).length,
+        });
+
         const result = await studentAPI.submitExam({
           rollNumber: finalRoll,
           name: finalName,
@@ -240,7 +257,21 @@ export default function ExamPage() {
           tabSwitched: tabSwitched || reason === 'tab_switch' || reason === 'fullscreen_exit',
         });
 
+        console.log('[submitExam] Backend result:', result);
+
         if (!result || result.message === 'Request failed' || (result.score === undefined && !result.success)) {
+          if (result?.message && (result.message.includes('already submitted') || result.message.includes('Only one attempt'))) {
+            toast({
+              title: 'Already Submitted',
+              description: result.message,
+              variant: 'destructive',
+            });
+            localStorage.removeItem('examStarted');
+            localStorage.removeItem('examAnswers');
+            localStorage.removeItem('examEndTime');
+            navigate('/student/dashboard');
+            return;
+          }
           throw new Error(result?.message || 'Failed to submit exam');
         }
 
@@ -261,18 +292,20 @@ export default function ExamPage() {
 
         navigate('/result');
       } catch (error) {
-        setIsSubmitting(false);
+        console.error('[submitExam] Exception caught:', error);
         setHasSubmitted(false);
         toast({
-          title: 'Submission Error',
+          title: 'Submission Failed',
           description: error instanceof Error ? error.message : 'Failed to submit exam. Please try again.',
           variant: 'destructive',
         });
       } finally {
+        isSubmittingRef.current = false;
         setIsSubmitting(false);
+        isExitingFullscreenForSubmitRef.current = false;
       }
     },
-    [studentDetails, answers, tabSwitched, isSubmitting, setExamResult, navigate, toast, questions.length]
+    [studentDetails, answers, tabSwitched, setExamResult, navigate, toast, questions.length]
   );
 
   // ── TIMER COUNTDOWN ─────────────────────────────────────────────────────────
@@ -303,7 +336,7 @@ export default function ExamPage() {
   // ── ANTI-CHEAT TAB SWITCH & FULLSCREEN DETECTOR (AUTO SUBMIT) ──────────────
   useEffect(() => {
     const handleVisibilityChange = () => {
-      if (document.hidden && !hasSubmitted && examStarted) {
+      if (document.hidden && !hasSubmitted && examStarted && !isSubmittingRef.current) {
         setTabSwitched(true);
         localStorage.setItem('examTabSwitched', 'true');
         toast({
@@ -324,9 +357,10 @@ export default function ExamPage() {
   // ── FULLSCREEN CHANGE DETECTOR ──────────────────────────────────────────────
   useEffect(() => {
     const handleFullscreenChange = () => {
+      if (isExitingFullscreenForSubmitRef.current) return;
       const isCurrentlyFullscreen = checkFullscreen();
       setIsFullscreen(isCurrentlyFullscreen);
-      if (!isCurrentlyFullscreen && !hasSubmitted && examStarted) {
+      if (!isCurrentlyFullscreen && !hasSubmitted && examStarted && !isSubmittingRef.current) {
         setTabSwitched(true);
         localStorage.setItem('examTabSwitched', 'true');
         toast({
@@ -434,6 +468,8 @@ export default function ExamPage() {
   };
 
   const handlePreSubmit = () => {
+    isSubmittingRef.current = false;
+    setIsSubmitting(false);
     setShowSubmitModal(true);
   };
 
