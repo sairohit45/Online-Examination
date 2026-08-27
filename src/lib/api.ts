@@ -87,7 +87,7 @@ console.log('[api] BASE_SERVER_URL =', BASE_SERVER_URL);
 
 // ==================== GENERIC FETCH ====================
 async function fetchAPI(endpoint: string, options: RequestInit = {}) {
-  const token = localStorage.getItem('adminToken');
+  const token = localStorage.getItem('studentToken') || localStorage.getItem('adminToken');
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
