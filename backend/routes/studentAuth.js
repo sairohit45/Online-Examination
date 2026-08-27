@@ -387,13 +387,13 @@ router.get('/available-coding-exams', studentAuth, async (req, res) => {
 router.get('/previous-scores', studentAuth, async (req, res) => {
   try {
     const [rows] = await db.query(
-      `SELECT r.id, r.subject, r.score, r.total_marks, r.tab_switched, r.submitted_at,
+      `SELECT r.id, r.subject, r.score, r.total_marks, r.tab_switched, r.submitted_at, r.exam_date,
               r.department, r.section, r.year, r.semester, 'mcq' as type
        FROM responses r
        WHERE r.roll_number = ?
        UNION ALL
        SELECT MIN(cs.id) as id, COALESCE(MAX(q.subject), 'Coding Assessment') as subject, ROUND(AVG(cs.score)) as score, 
-              100 as total_marks, MAX(cs.tab_switched) as tab_switched, MAX(cs.created_at) as submitted_at,
+              100 as total_marks, MAX(cs.tab_switched) as tab_switched, MAX(cs.created_at) as submitted_at, MAX(cs.created_at) as exam_date,
               COALESCE(s.department, 'ALL') as department, COALESCE(s.section, 'ALL') as section, 
               COALESCE(s.year, 'ALL') as year, COALESCE(s.semester, 'ALL') as semester, 'coding' as type
        FROM code_submissions cs

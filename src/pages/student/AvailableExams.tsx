@@ -68,8 +68,10 @@ export default function AvailableExams() {
         previousScores.forEach((score: any) => {
           if (score.subject) {
             const scoreDate = score.exam_date || score.submitted_at || '';
-            const key = getExamKey(score.subject, scoreDate);
-            attempted.add(key);
+            attempted.add(getExamKey(score.subject, scoreDate));
+            if (score.submitted_at) {
+              attempted.add(getExamKey(score.subject, score.submitted_at));
+            }
           }
         });
       }

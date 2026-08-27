@@ -47,15 +47,12 @@ router.get('/check-attempt', async (req, res) => {
        AND subject = ?`;
     const params = [rollNumber, normDept, normSection, year || '1', semester || '1', subject || ''];
 
-    const examDay = normDate(examDate);
-    if (examDay) {
-      // Block ONLY when this exact exam (same exam date) was already attempted.
-      // Legacy rows with NULL exam_date must not block a different-date exam.
-      sql += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
-      params.push(examDay);
-    } else {
-      sql += ` AND DATE(submitted_at) = CURDATE()`;
-    }
+    const examDay = normDate(examDate) || normDate(new Date());
+    sql += ` AND (
+      (exam_date IS NOT NULL AND DATE(exam_date) = ?)
+      OR (DATE(submitted_at) = ?)
+    )`;
+    params.push(examDay, examDay);
 
 
     const [rows] = await db.query(sql, params);
@@ -444,13 +441,12 @@ router.post('/submit-exam', async (req, res) => {
          AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
          AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
       const dupParams = [rollNumber, dupDept, dupSection, year || '1', semester || '1', subject || ''];
-      const dupDay = normDate(examDate);
-      if (dupDay) {
-        dupSql += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
-        dupParams.push(dupDay);
-      } else {
-        dupSql += ` AND DATE(submitted_at) = CURDATE()`;
-      }
+      const dupDay = normDate(examDate) || normDate(new Date());
+      dupSql += ` AND (
+        (exam_date IS NOT NULL AND DATE(exam_date) = ?)
+        OR (DATE(submitted_at) = ?)
+      )`;
+      dupParams.push(dupDay, dupDay);
 
       const [dupRows] = await db.query(dupSql, dupParams);
       if (dupRows.length > 0) {
@@ -473,9 +469,9 @@ router.post('/submit-exam', async (req, res) => {
       AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
     const qParams = [normalizedDept, normalizedSection, year || '1', semester || '1', subject || ''];
 
-    const examDay = normDate(examDate);
+    const examDay = normDate(examDate) || normDate(new Date());
     if (examDay) {
-      qQuery += ` AND DATE(exam_date) = ?`;
+      qQuery += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
       qParams.push(examDay);
     }
 
