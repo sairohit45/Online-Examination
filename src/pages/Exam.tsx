@@ -1048,7 +1048,6 @@ export default function ExamPage() {
                 onClick={handlePreSubmit}
                 variant="contained"
                 disableElevation
-                disabled={isSubmitting}
                 sx={{
                   background: '#2e7d32 !important',
                   backgroundColor: '#2e7d32 !important',

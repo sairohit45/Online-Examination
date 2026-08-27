@@ -853,7 +853,6 @@ export default function ExamPage() {
                     size="large"
                     endIcon={<SendIcon />}
                     onClick={handlePreSubmit}
-                    disabled={isSubmitting}
                     sx={{
                       borderRadius: '50px',
                       px: 5,
