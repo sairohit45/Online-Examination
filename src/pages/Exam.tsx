@@ -1041,7 +1041,7 @@ export default function ExamPage() {
 
               {/* Right Action Button: Submit Test */}
               <Button
-                onClick={() => submitExam('manual')}
+                onClick={handlePreSubmit}
                 variant="contained"
                 disableElevation
                 disabled={isSubmitting}
@@ -1403,7 +1403,7 @@ export default function ExamPage() {
               '&:hover': { background: '#256629 !important', backgroundColor: '#256629 !important' },
             }}
           >
-            {isSubmitting ? 'Submitting...' : 'Yes, Submit'}
+            {isSubmitting ? 'Submitting...' : 'Yes, Submit Exam'}
           </Button>
         </DialogActions>
       </Dialog>

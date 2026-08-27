@@ -172,6 +172,16 @@ export default function AvailableExams() {
         }
       }
 
+      // Clean up previous exam session data so new exam starts completely fresh
+      localStorage.removeItem('examStarted');
+      localStorage.removeItem('examEndTime');
+      localStorage.removeItem('examAnswers');
+      localStorage.removeItem('examCurrentQuestionIndex');
+      localStorage.removeItem('examVisitedQuestions');
+      localStorage.removeItem('examMarkedForReview');
+      localStorage.removeItem('examHasSubmitted');
+      localStorage.removeItem('examResult');
+
       setStudentDetails({
         rollNumber: student.rollNumber || student.roll_number || '',
         name: student.fullName || student.full_name || '',
