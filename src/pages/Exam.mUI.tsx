@@ -187,9 +187,11 @@ export default function ExamPage() {
 
   const submitExam = useCallback(
     async (reason: string = 'manual') => {
-      if (hasSubmitted || isSubmitting) return;
+      if (hasSubmitted || isSubmitting || localStorage.getItem('examHasSubmitted') === 'true') return;
 
       setIsSubmitting(true);
+      setHasSubmitted(true);
+      localStorage.setItem('examHasSubmitted', 'true');
 
       if (document.fullscreenElement) {
         try {
@@ -268,8 +270,8 @@ export default function ExamPage() {
         }
 
         setExamResult({
-          name: studentDetails.name,
-          rollNumber: studentDetails.rollNumber,
+          name: rawName,
+          rollNumber: rawRoll,
           department: normalizedDepartment,
           section: normalizedSection,
           score: result.score,
