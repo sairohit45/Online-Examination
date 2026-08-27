@@ -323,10 +323,11 @@ export default function ExamPage() {
         setTabSwitched(true);
         localStorage.setItem('examTabSwitched', 'true');
         toast({
-          title: 'Tab switch detected',
-          description: 'Tab switch recorded. Please complete and submit your exam before time expires.',
+          title: 'Tab switch detected!',
+          description: 'Opening another tab or switching windows is prohibited. Your exam is being submitted automatically.',
           variant: 'destructive',
         });
+        submitExam('tab_switch');
       }
     };
 
@@ -334,12 +335,22 @@ export default function ExamPage() {
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [hasSubmitted, examStarted, toast]);
+  }, [hasSubmitted, examStarted, toast, submitExam]);
 
   useEffect(() => {
     const handleFullscreenChange = () => {
       const isCurrentlyFullscreen = checkFullscreen();
       setIsFullscreen(isCurrentlyFullscreen);
+      if (!isCurrentlyFullscreen && !hasSubmitted && examStarted) {
+        setTabSwitched(true);
+        localStorage.setItem('examTabSwitched', 'true');
+        toast({
+          title: 'Exited Fullscreen!',
+          description: 'Exiting fullscreen mode is prohibited. Your exam is being submitted automatically.',
+          variant: 'destructive',
+        });
+        submitExam('fullscreen_exit');
+      }
     };
 
     document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -351,7 +362,7 @@ export default function ExamPage() {
       document.removeEventListener('webkitfullscreenchange', handleFullscreenChange);
       document.removeEventListener('msfullscreenchange', handleFullscreenChange);
     };
-  }, [checkFullscreen]);
+  }, [checkFullscreen, hasSubmitted, examStarted, toast, submitExam]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
