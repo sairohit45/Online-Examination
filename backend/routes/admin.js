@@ -614,7 +614,8 @@ router.get('/responses', authMiddleware, async (req, res) => {
 
     // SELECT responses without expensive correlated subqueries
     let query = `
-      SELECT r.* 
+      SELECT r.id, r.roll_number, r.name, r.department, r.section, r.subject, 
+             r.score, r.total_marks, r.tab_switched, r.submitted_at
       FROM responses r 
       WHERE 1=1
     `;

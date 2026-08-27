@@ -188,10 +188,9 @@ export default function ExamPage() {
 
   const submitExam = useCallback(
     async (reason: string = 'manual') => {
-      if (hasSubmitted || isSubmitting || !studentDetails) return;
+      if (hasSubmitted || isSubmitting) return;
 
       setIsSubmitting(true);
-      setHasSubmitted(true);
 
       if (document.fullscreenElement) {
         try {
@@ -202,26 +201,65 @@ export default function ExamPage() {
       }
 
       try {
-        const normalizedDepartment = studentDetails.department
+        const studentObj =
+          studentDetails ||
+          JSON.parse(localStorage.getItem('examStudentDetails') || '{}') ||
+          JSON.parse(localStorage.getItem('studentData') || '{}') ||
+          JSON.parse(sessionStorage.getItem('student') || '{}') ||
+          JSON.parse(sessionStorage.getItem('studentData') || '{}') ||
+          {};
+
+        const rawRoll =
+          (studentObj as any).rollNumber ||
+          (studentObj as any).roll_number ||
+          (studentObj as any).rollNo ||
+          (studentObj as any).username ||
+          localStorage.getItem('rollNumber') ||
+          sessionStorage.getItem('rollNumber') ||
+          'STUDENT';
+
+        const rawName =
+          (studentObj as any).name ||
+          (studentObj as any).fullName ||
+          (studentObj as any).full_name ||
+          localStorage.getItem('studentName') ||
+          sessionStorage.getItem('studentName') ||
+          'Student';
+
+        const rawDept =
+          (studentObj as any).department ||
+          (studentObj as any).dept ||
+          (studentObj as any).branch ||
+          localStorage.getItem('department') ||
+          'CSE';
+
+        const rawSec =
+          (studentObj as any).section ||
+          (studentObj as any).sec ||
+          localStorage.getItem('section') ||
+          'A';
+
+        const normalizedDepartment = (rawDept || 'CSE')
+          .toString()
           .replace(/\s+/g, '')
           .replace('&', '&');
 
         const normalizedSection =
-          studentDetails.section === 'Section A'
+          rawSec === 'Section A' || rawSec === 'A'
             ? 'A'
-            : studentDetails.section === 'Section B'
+            : rawSec === 'Section B' || rawSec === 'B'
             ? 'B'
-            : studentDetails.section;
+            : rawSec || 'A';
 
         const result = await studentAPI.submitExam({
-          rollNumber: studentDetails.rollNumber || (studentDetails as any).roll_number || '',
-          name: studentDetails.name || (studentDetails as any).fullName || (studentDetails as any).full_name || '',
+          rollNumber: rawRoll,
+          name: rawName,
           department: normalizedDepartment,
           section: normalizedSection,
-          year: studentDetails.year,
-          semester: studentDetails.semester,
-          subject: studentDetails.subject,
-          examDate: studentDetails.examDate,
+          year: (studentObj as any).year || '1',
+          semester: (studentObj as any).semester || '1',
+          subject: (studentObj as any).subject || '',
+          examDate: (studentObj as any).examDate || '',
           answers,
           tabSwitched: tabSwitched || reason === 'tab_switch' || reason === 'fullscreen_exit',
         });

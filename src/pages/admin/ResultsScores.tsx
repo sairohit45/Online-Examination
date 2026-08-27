@@ -43,7 +43,13 @@ export default function ResultsScores() {
   const { logout, isAuthenticated, department } = useAdmin();
   const lookup = useLookupData();
 
-  const [responses, setResponses] = useState<Response[]>([]);
+  const [responses, setResponses] = useState<Response[]>(() => {
+    try {
+      const cached = sessionStorage.getItem('results_responses_cache');
+      if (cached) return JSON.parse(cached);
+    } catch (_) {}
+    return [];
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [tabIndex, setTabIndex] = useState(0);
   const [hasApplied, setHasApplied] = useState(true);
@@ -125,7 +131,9 @@ export default function ResultsScores() {
 
 
   const handleApply = async () => {
-    setIsLoading(true);
+    if (responses.length === 0) {
+      setIsLoading(true);
+    }
     try {
       const [quizResult, codingResult] = await Promise.all([
         adminAPI.getResponses({
@@ -144,8 +152,8 @@ export default function ResultsScores() {
           year: filterYear || undefined,
           semester: filterSemester || undefined,
           subject: filterSubject || undefined,
-          limit: 2000
-        })
+          limit: 500
+        }).catch(() => ({ submissions: [] }))
       ]);
 
       const parsedQuiz = Array.isArray(quizResult) ? quizResult.map(r => ({ ...r, type: 'mcq' })) : [];
@@ -224,11 +232,14 @@ export default function ResultsScores() {
         };
       });
 
-      setResponses([...parsedQuiz, ...parsedCoding]);
+      const updatedData = [...parsedQuiz, ...parsedCoding];
+      setResponses(updatedData);
       setHasApplied(true);
+      try {
+        sessionStorage.setItem('results_responses_cache', JSON.stringify(updatedData));
+      } catch (_) {}
     } catch {
       toast({ title: 'Error', description: 'Failed to fetch responses.', variant: 'destructive' });
-      setResponses([]);
     } finally {
       setIsLoading(false);
     }

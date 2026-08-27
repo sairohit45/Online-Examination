@@ -171,17 +171,52 @@ export default function ExamPage() {
       }
 
       try {
-        const studentObj = studentDetails || JSON.parse(sessionStorage.getItem('student') || '{}') || {};
-        const rawRoll = studentObj.rollNumber || (studentObj as any).roll_number || (studentObj as any).rollNo || (studentObj as any).username || sessionStorage.getItem('rollNumber') || '';
-        const rawName = studentObj.name || (studentObj as any).fullName || (studentObj as any).full_name || (studentObj as any).name || sessionStorage.getItem('studentName') || '';
-        const rawDept = studentObj.department || (studentObj as any).dept || (studentObj as any).department || (studentObj as any).branch || '';
-        
-        const normalizedDepartment = (rawDept || '')
+        const studentObj =
+          studentDetails ||
+          JSON.parse(localStorage.getItem('examStudentDetails') || '{}') ||
+          JSON.parse(localStorage.getItem('studentData') || '{}') ||
+          JSON.parse(sessionStorage.getItem('student') || '{}') ||
+          JSON.parse(sessionStorage.getItem('studentData') || '{}') ||
+          {};
+
+        const rawRoll =
+          studentObj.rollNumber ||
+          (studentObj as any).roll_number ||
+          (studentObj as any).rollNo ||
+          (studentObj as any).username ||
+          localStorage.getItem('rollNumber') ||
+          sessionStorage.getItem('rollNumber') ||
+          '';
+
+        const rawName =
+          studentObj.name ||
+          (studentObj as any).fullName ||
+          (studentObj as any).full_name ||
+          localStorage.getItem('studentName') ||
+          sessionStorage.getItem('studentName') ||
+          '';
+
+        const rawDept =
+          studentObj.department ||
+          (studentObj as any).dept ||
+          (studentObj as any).branch ||
+          localStorage.getItem('department') ||
+          'CSE';
+
+        const rawSec =
+          studentObj.section ||
+          (studentObj as any).sec ||
+          localStorage.getItem('section') ||
+          'A';
+
+        const finalRoll = rawRoll || 'STUDENT';
+        const finalName = rawName || 'Student';
+
+        const normalizedDepartment = (rawDept || 'CSE')
           .toString()
           .replace(/\s+/g, '')
           .replace('&', '&');
 
-        const rawSec = studentObj.section || (studentObj as any).section || (studentObj as any).sec || 'A';
         const normalizedSection =
           rawSec === 'Section A' || rawSec === 'A'
             ? 'A'
@@ -190,8 +225,8 @@ export default function ExamPage() {
             : rawSec || 'A';
 
         const result = await studentAPI.submitExam({
-          rollNumber: rawRoll,
-          name: rawName,
+          rollNumber: finalRoll,
+          name: finalName,
           department: normalizedDepartment,
           section: normalizedSection,
           year: studentObj.year || '1',
@@ -208,20 +243,25 @@ export default function ExamPage() {
 
         setHasSubmitted(true);
         setExamResult({
-          name: rawName,
-          rollNumber: rawRoll,
+          name: finalName,
+          rollNumber: finalRoll,
           department: normalizedDepartment,
           section: normalizedSection,
           score: result.score !== undefined ? result.score : 0,
           totalMarks: result.totalMarks !== undefined ? result.totalMarks : questions.length,
         });
 
+        // Clean up exam localStorage state
+        localStorage.removeItem('examStarted');
+        localStorage.removeItem('examAnswers');
+        localStorage.removeItem('examEndTime');
+
         navigate('/result');
       } catch (error) {
         setIsSubmitting(false);
         setHasSubmitted(false);
         toast({
-          title: 'Submission Failed',
+          title: 'Submission Error',
           description: error instanceof Error ? error.message : 'Failed to submit exam. Please try again.',
           variant: 'destructive',
         });
