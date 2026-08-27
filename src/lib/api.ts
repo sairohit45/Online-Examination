@@ -55,7 +55,8 @@ export interface Response {
 // Two backends supported:
 //   1) College LAN server:  http://172.30.4.5:5000   (used when on intranet)
 //   2) Render (HTTPS):      VITE_RENDER_API env var  (used when on public web)
-const RENDER_API = (import.meta.env.VITE_RENDER_API as string | undefined)?.trim();
+const DEFAULT_CLOUD_API = 'https://sairohit45-examination-backend.hf.space';
+const RENDER_API = (import.meta.env.VITE_RENDER_API as string | undefined)?.trim() || DEFAULT_CLOUD_API;
 const LOCAL_API  = (import.meta.env.VITE_LOCAL_API  as string | undefined)?.trim() || 'http://172.30.4.5:5000';
 
 export const BASE_SERVER_URL = (() => {
@@ -72,18 +73,13 @@ export const BASE_SERVER_URL = (() => {
     return LOCAL_API;
   }
 
-  // 3. Public web (lovableproject.com, vercel.app, custom domain) MUST use HTTPS render
+  // 3. Public web (lovableproject.com, vercel.app, custom domain) MUST use HTTPS backend
   if (RENDER_API && /^https:\/\//i.test(RENDER_API)) {
     return RENDER_API.replace(/\/$/, '');
   }
 
-  // 4. Mixed-content safety: never return http:// when page is https
-  if (isHttps) {
-    console.error('[api] VITE_RENDER_API is not set to a valid https URL. Logins will fail from the public web. Set it in .env.production.');
-    return RENDER_API || LOCAL_API; // will fail, but at least logs the cause
-  }
-
-  return LOCAL_API;
+  // 4. Mixed-content safety: fallback to live HTTPS cloud backend
+  return DEFAULT_CLOUD_API;
 })();
 
 const API_BASE_URL = `${BASE_SERVER_URL}/api`;
