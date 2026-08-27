@@ -1045,7 +1045,7 @@ export default function ExamPage() {
 
               {/* Right Action Button: Submit Test */}
               <Button
-                onClick={() => submitExam('manual')}
+                onClick={handlePreSubmit}
                 variant="contained"
                 disableElevation
                 disabled={isSubmitting}
