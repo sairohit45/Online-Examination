@@ -388,14 +388,15 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
   try {
     const [rows] = await db.query(
       `SELECT r.id, r.subject, r.score, r.total_marks, r.tab_switched, r.submitted_at, r.exam_date,
-              r.department, r.section, r.year, r.semester, 'mcq' as type
+              r.department, r.section, r.year, r.semester, 'mcq' as type, NULL as question_ids
        FROM responses r
        WHERE r.roll_number = ?
        UNION ALL
        SELECT MIN(cs.id) as id, COALESCE(MAX(q.subject), 'Coding Assessment') as subject, ROUND(AVG(cs.score)) as score, 
               100 as total_marks, MAX(cs.tab_switched) as tab_switched, MAX(cs.created_at) as submitted_at, MAX(cs.created_at) as exam_date,
               COALESCE(s.department, 'ALL') as department, COALESCE(s.section, 'ALL') as section, 
-              COALESCE(s.year, 'ALL') as year, COALESCE(s.semester, 'ALL') as semester, 'coding' as type
+              COALESCE(s.year, 'ALL') as year, COALESCE(s.semester, 'ALL') as semester, 'coding' as type,
+              GROUP_CONCAT(DISTINCT cs.question_id) as question_ids
        FROM code_submissions cs
        LEFT JOIN students s ON s.id = cs.student_id
        LEFT JOIN questions q ON q.id = cs.question_id
@@ -405,7 +406,66 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
       [req.student.rollNumber, req.student.rollNumber, req.student.rollNumber]
     );
 
-    res.json(rows);
+    // ---- Respect the admin "Show Previous Score" toggle ----
+    const normKey = (v) => (v == null ? '' : v.toString().replace(/\s+/g, '').replace('(', '').replace(')', '').toLowerCase());
+    const normDate = (d) => {
+      if (!d) return null;
+      const s = d.toString().trim();
+      const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
+      if (m) return m[1];
+      const dt = new Date(s);
+      return isNaN(dt.getTime()) ? null : dt.toISOString().slice(0, 10);
+    };
+
+    const [configs] = await db.query(
+      `SELECT department, section, year, semester, subject, show_previous_scores, exam_date FROM exam_configs`
+    );
+
+    // Coding exams store the flag inside each question's JSON settings.
+    const codingQIds = [...new Set(
+      rows.filter(r => r.type === 'coding' && r.question_ids)
+        .flatMap(r => r.question_ids.split(',').map(x => parseInt(x, 10)).filter(n => !isNaN(n)))
+    )];
+    const codingShowPrev = new Map();
+    if (codingQIds.length > 0) {
+      const [cq] = await db.query(`SELECT id, question FROM questions WHERE id IN (?)`, [codingQIds]);
+      cq.forEach(q => {
+        let showPrev = true;
+        try {
+          const parsed = typeof q.question === 'string' ? JSON.parse(q.question) : q.question;
+          if (parsed && parsed.showPrev === false) showPrev = false;
+        } catch (e) { }
+        codingShowPrev.set(q.id, showPrev);
+      });
+    }
+
+    const filtered = rows.filter(row => {
+      if (row.type === 'coding') {
+        if (!row.question_ids) return true;
+        const ids = row.question_ids.split(',').map(x => parseInt(x, 10)).filter(n => !isNaN(n));
+        // Hide only when EVERY question of that coding exam has showPrev = false
+        return ids.some(id => codingShowPrev.get(id) !== false);
+      }
+      // Quiz (mcq) rows: match exam_configs on dept/section/year/semester/subject
+      const candidates = configs.filter(c =>
+        normKey(c.department) === normKey(row.department) &&
+        normKey(c.section) === normKey(row.section) &&
+        normKey(c.year) === normKey(row.year) &&
+        normKey(c.semester) === normKey(row.semester) &&
+        normKey(c.subject) === normKey(row.subject)
+      );
+      if (candidates.length === 0) return true; // no config for this exam → legacy, keep showing
+      const rowDate = normDate(row.exam_date);
+      const dateMatched = rowDate
+        ? candidates.filter(c => normDate(c.exam_date) === rowDate)
+        : [];
+      const pool = dateMatched.length > 0 ? dateMatched : candidates;
+      // Hide the score only when the matching config(s) turned the toggle OFF
+      return pool.some(c => Number(c.show_previous_scores) === 1);
+    });
+
+    filtered.forEach(r => { delete r.question_ids; });
+    res.json(filtered);
   } catch (error) {
     console.error('Previous scores error:', error);
     res.status(500).json({ message: 'Failed to fetch previous scores' });
