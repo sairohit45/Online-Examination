@@ -55,19 +55,10 @@ interface LoginLayoutProps {
 }
 
 const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
-  const videoRef = useRef<HTMLVideoElement>(null);
   const { mode } = useThemeContext();
   const isDark = mode === 'dark';
   const [contactOpen, setContactOpen] = useState(false);
   const { settings } = useBranding();
-
-  useEffect(() => {
-    const vid = videoRef.current;
-    if (!vid) return;
-    vid.muted = true;
-    vid.volume = 0;
-    vid.play().catch(() => {});
-  }, []);
 
   return (
     <Box
@@ -105,24 +96,7 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
           },
         }}
       >
-        <video
-          ref={videoRef}
-          autoPlay
-          muted
-          loop
-          playsInline
-          preload="auto"
-          style={{
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            filter: 'saturate(1.15) contrast(1.08) brightness(1.05)',
-            animation: 'kenBurns 30s ease-in-out infinite',
-            transformOrigin: 'center center',
-          }}
-        >
-          <source src="/platform-guide.mp4" type="video/mp4" />
-        </video>
+        {/* Ambient background is handled by the gradient orbs below */}
 
         {/* Animated gradient orbs */}
         <Box sx={{
