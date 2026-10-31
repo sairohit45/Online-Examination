@@ -51,6 +51,7 @@ const ALLOWED_ORIGINS = [
   'https://csmcsdexam.vercel.app',
   'https://gnitsquizexams.vercel.app',
   'https://gnitsexam-sai-rohiths-projects-8e0f4003.vercel.app',
+  'https://online-examination.sairohit4531.workers.dev',
   process.env.FRONTEND_URL,
 ].filter(Boolean);
 
