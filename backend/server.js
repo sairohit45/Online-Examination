@@ -69,7 +69,9 @@ const corsOptions = {
       origin.endsWith('.vercel.app') ||
       origin.endsWith('.onrender.com') ||
       origin.endsWith('.lovable.app') ||
-      origin.endsWith('.hf.space')
+      origin.endsWith('.hf.space') ||
+      origin.endsWith('.workers.dev') ||
+      origin.endsWith('.pages.dev')
     ) {
       return callback(null, true);
     }
