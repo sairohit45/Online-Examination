@@ -342,7 +342,7 @@ function AdminForm({ isDark }: { isDark: boolean }) {
   );
 }
 
-export default function StudentLogin() {
+export function PortalLoginCard() {
   const navigate = useNavigate();
   const { toast } = useToast();
   const { mode } = useThemeContext();
@@ -399,7 +399,7 @@ export default function StudentLogin() {
   };
 
   return (
-    <LoginLayout>
+    <>
       {/* Glass Card */}
       <Box
         sx={{
@@ -585,6 +585,14 @@ export default function StudentLogin() {
           )}
         </DialogActions>
       </Dialog>
+    </>
+  );
+}
+
+export default function StudentLogin() {
+  return (
+    <LoginLayout>
+      <PortalLoginCard />
     </LoginLayout>
   );
 }

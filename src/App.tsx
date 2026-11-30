@@ -57,6 +57,7 @@ import { getTheme } from "./theme/theme";
 import { BrandingProvider } from '@/context/BrandingContext';
 
 /* AdSense Required Pages */
+import Home from "./pages/Home";
 import PrivacyPolicy from "./pages/PrivacyPolicy";
 import About from "./pages/About";
 import Contact from "./pages/Contact";
@@ -89,7 +90,7 @@ const App = () => (
                   <Sonner />
                   <Routes>
                     {/* Student Auth Routes */}
-                    <Route path="/" element={<StudentLogin />} />
+                    <Route path="/" element={<Home />} />
                     <Route path="/student/register" element={<StudentRegister />} />
                     <Route path="/student/login" element={<StudentLogin />} />
                     <Route path="/student/dashboard" element={<StudentProtectedRoute><StudentDashboard /></StudentProtectedRoute>} />

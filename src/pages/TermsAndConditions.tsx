@@ -1,5 +1,6 @@
 import React from 'react';
 import { Box, Container, Typography, Paper } from '@mui/material';
+import PublicPageLayout from '@/components/PublicPageLayout';
 import { useThemeContext } from '@/context/ThemeContext';
 
 const TermsAndConditions: React.FC = () => {
@@ -7,13 +8,8 @@ const TermsAndConditions: React.FC = () => {
   const isDark = mode === 'dark';
 
   return (
-    <Box sx={{ 
-      minHeight: '100vh', 
-      bgcolor: isDark ? '#0B1220' : '#f8fafc',
-      pt: 12,
-      pb: 8
-    }}>
-      <Container maxWidth="md">
+    <PublicPageLayout maxWidth="md">
+      <Container maxWidth="md" disableGutters>
         <Paper sx={{ 
           p: { xs: 4, md: 6 },
           borderRadius: '24px',
@@ -21,7 +17,7 @@ const TermsAndConditions: React.FC = () => {
           border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'}`,
           boxShadow: isDark ? '0 4px 20px rgba(0,0,0,0.4)' : '0 10px 30px rgba(0,0,0,0.05)'
         }}>
-          <Typography variant="h3" sx={{ 
+          <Typography variant="h3" component="h1" sx={{ 
             fontWeight: 900, 
             mb: 4, 
             color: isDark ? '#fff' : '#0f172a',
@@ -30,7 +26,7 @@ const TermsAndConditions: React.FC = () => {
             Terms and Conditions
           </Typography>
           
-          <Box sx={{ color: isDark ? 'rgba(255,255,255,0.7)' : 'rgba(0,0,0,0.7)', lineHeight: 1.8 }}>
+          <Box sx={{ color: isDark ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.75)', lineHeight: 1.8 }}>
             <Typography variant="h6" sx={{ color: isDark ? '#3B82F6' : '#2563EB', mt: 4, mb: 2, fontWeight: 700 }}>
               1. Acceptance of Terms
             </Typography>
@@ -72,7 +68,7 @@ const TermsAndConditions: React.FC = () => {
           </Box>
         </Paper>
       </Container>
-    </Box>
+    </PublicPageLayout>
   );
 };
 

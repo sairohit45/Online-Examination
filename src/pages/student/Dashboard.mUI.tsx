@@ -26,6 +26,7 @@ import {
 } from '@mui/icons-material';
 import { useStudentAuth } from '@/context/StudentAuthContext';
 import StudentLayout from '@/components/layouts/StudentLayout';
+import AdBanner from '@/components/AdBanner';
 
 const quickActions = [
   {
@@ -369,6 +370,8 @@ export default function StudentDashboard() {
           </Grid>
         ))}
       </Grid>
+
+      <AdBanner />
 
     </StudentLayout>
   );

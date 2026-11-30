@@ -4,12 +4,15 @@
     <loc>https://online-examination-iota.vercel.app/</loc>
   </url>
   <url>
-    <loc>https://online-examination-iota.vercel.app/privacy-policy</loc>
-  </url>
-  <url>
     <loc>https://online-examination-iota.vercel.app/about</loc>
   </url>
   <url>
     <loc>https://online-examination-iota.vercel.app/contact</loc>
+  </url>
+  <url>
+    <loc>https://online-examination-iota.vercel.app/privacy-policy</loc>
+  </url>
+  <url>
+    <loc>https://online-examination-iota.vercel.app/terms-and-conditions</loc>
   </url>
 </urlset>
