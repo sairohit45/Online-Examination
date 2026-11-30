@@ -41,51 +41,57 @@ export default function PrivacyPolicy() {
             variant="body2"
             sx={{ mb: 4, color: isDark ? 'rgba(255,255,255,0.55)' : 'rgba(0,0,0,0.55)' }}
           >
-            Last updated: November 2026
+            Last updated: December 2026
           </Typography>
 
           <Box sx={{ color: isDark ? 'rgba(255,255,255,0.78)' : 'rgba(0,0,0,0.75)', lineHeight: 1.8 }}>
             <Typography variant="body1" paragraph>
-              Welcome to the Online Examination Portal. Your privacy is important to us. This
-              Privacy Policy explains what information we collect, how we use it to operate online
-              examinations and practice modules, and how third-party advertising services such as
-              Google AdSense work on public pages.
+              Welcome to the Online Examination Portal (https://gnitsquizexams.vercel.app). Your
+              privacy is important to us. This Privacy Policy explains what information we collect
+              to run online examinations and study modules, and how third-party advertising
+              services such as Google AdSense may operate when enabled on eligible public pages.
             </Typography>
 
             <Typography variant="h6" sx={headingSx}>
               1. Information We Collect
             </Typography>
             <Typography variant="body1" paragraph>
-              When you register or sign in as a student or administrator, we may collect account
+              When you register or sign in as a student or administrator, we collect the account
               details you voluntarily provide, including your full name, roll number or staff ID,
-              department, academic year/semester, email address, and exam or coding assessment
-              submissions. Standard technical logs (such as browser type and request timestamps) may
-              also be processed to maintain platform security and prevent unauthorized access.
+              department, academic year and semester, email address, and your quiz or coding
+              assessment submissions. Standard technical request metadata (such as IP address for
+              rate limiting and error logs) may also be processed to protect platform availability
+              and security.
             </Typography>
 
             <Typography variant="h6" sx={headingSx}>
               2. How We Use Information
             </Typography>
             <Typography variant="body1" paragraph>
-              Collected information is used strictly to authenticate users, deliver scheduled quizzes
-              and coding exams, calculate and display performance analytics and previous scores,
-              send password-reset verification OTPs when requested, and respond to support
+              We use collected information strictly to authenticate students and administrators,
+              deliver scheduled quizzes and coding examinations, score responses and display
+              previous results, deliver OTP emails for password resets, and respond to support
               inquiries.
             </Typography>
 
             <Typography variant="h6" sx={headingSx}>
-              3. Google AdSense &amp; Advertising Cookies
+              3. Google AdSense &amp; Third-Party Advertising
             </Typography>
             <Typography variant="body1" paragraph>
-              We use third-party advertising services, including Google AdSense, to display ads on
-              eligible public sections of this website. Third-party vendors, including Google, use
-              cookies to serve ads based on your prior visits to this website or other websites on
-              the Internet.
+              Eligible public educational pages on this website are configured for Google AdSense
+              advertising (once reviewed and approved by Google). When ads are active, third-party
+              vendors, including Google, use cookies or similar technologies to serve ads based on
+              your prior visits to this website or other websites on the Internet.
             </Typography>
             <Typography variant="body1" paragraph>
               Google&apos;s use of advertising cookies enables it and its partners to serve ads to
-              users based on their visit to this site and/or other sites on the Internet. Users may
-              opt out of personalized advertising by visiting{' '}
+              users based on their visit to this site and/or other sites on the Internet. Where
+              applicable, personalized advertising and non-essential advertising cookies depend on
+              regional consent requirements and your privacy preferences. Advertisements are not
+              displayed on active examination, coding-exam, login, or administrative pages.
+            </Typography>
+            <Typography variant="body1" paragraph>
+              You may opt out of personalized advertising by visiting{' '}
               <Box
                 component="a"
                 href="https://adssettings.google.com"
@@ -95,7 +101,7 @@ export default function PrivacyPolicy() {
               >
                 Google Ads Settings
               </Box>{' '}
-              or by visiting{' '}
+              or learn more about third-party advertising choices at{' '}
               <Box
                 component="a"
                 href="https://www.aboutads.info/choices/"
@@ -109,23 +115,25 @@ export default function PrivacyPolicy() {
             </Typography>
 
             <Typography variant="h6" sx={headingSx}>
-              4. Cookies &amp; Local Storage
+              4. Cookies &amp; Browser Storage
             </Typography>
             <Typography variant="body1" paragraph>
-              In addition to third-party advertising cookies, our application uses browser storage
-              (such as localStorage) to remember your light/dark theme preference, keep your
-              authenticated session active, and safeguard active exam progress against accidental
-              page refreshes. You can control or clear cookies and browser storage through your
-              browser settings at any time.
+              Our application also uses browser localStorage and session storage to remember your
+              light/dark theme preference, maintain your authenticated session token, and preserve
+              active exam state against accidental refreshes. You can inspect, block, or clear
+              cookies and site storage through your browser settings at any time; note that
+              disabling localStorage may prevent login sessions or exam recovery from working as
+              intended.
             </Typography>
 
             <Typography variant="h6" sx={headingSx}>
               5. Data Protection &amp; Contact
             </Typography>
             <Typography variant="body1" paragraph>
-              We apply reasonable technical safeguards to protect account credentials and exam
-              records. If you have questions regarding this Privacy Policy or wish to request
-              updates or deletion of your account information, please contact us at{' '}
+              We apply technical access controls, JWT authentication, and restricted API CORS
+              policies to protect student and exam records. If you have questions about this Privacy
+              Policy or wish to request updates or deletion of your account information, please
+              contact us at{' '}
               <Box
                 component="a"
                 href="mailto:sairohit4531@gmail.com"

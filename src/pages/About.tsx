@@ -12,7 +12,7 @@ const HIGHLIGHTS = [
     icon: BookOpen,
   },
   {
-    title: 'Coding Practice & Live Labs',
+    title: 'Java, Python, C & C++ Labs',
     body: 'Practice structured problem sets from basic programming and arrays to recursion, data structures, and dynamic programming.',
     icon: Code2,
   },
@@ -22,8 +22,8 @@ const HIGHLIGHTS = [
     icon: Trophy,
   },
   {
-    title: 'Fair & Secure Assessments',
-    body: 'Built with role-separated Student, Admin, and IT Admin portals, fullscreen exam safeguards, and verified institutional workflows.',
+    title: 'Role-Separated Portals',
+    body: 'Built with dedicated Student, Admin, and IT Admin workflows, fullscreen exam safeguards, and department-scoped exam management.',
     icon: ShieldCheck,
   },
 ];
@@ -60,18 +60,18 @@ export default function About() {
           paragraph
           sx={{ color: isDark ? 'rgba(255,255,255,0.78)' : 'rgba(0,0,0,0.75)', lineHeight: 1.8 }}
         >
-          The Online Examination Portal is an educational assessment and coding practice platform
-          designed to help students prepare for academic exams, technical interviews, and scheduled
-          institutional evaluations.
+          The Online Examination Portal (gnitsquizexams.vercel.app) is an academic assessment and
+          programming practice platform designed to help students prepare for Computer Science
+          examinations, coding labs, and scheduled departmental evaluations.
         </Typography>
         <Typography
           variant="body1"
           paragraph
           sx={{ color: isDark ? 'rgba(255,255,255,0.78)' : 'rgba(0,0,0,0.75)', lineHeight: 1.8, mb: 4 }}
         >
-          Our goal is to make exam preparation organized, accessible, and transparent by uniting
-          objective quizzes, coding practice modules, downloadable PDF question banks, and
-          performance analytics in one fast web portal.
+          Our goal is to make exam preparation organized, accessible, and transparent by combining
+          objective quizzes, coding practice modules in C, C++, Java, Python, and JavaScript,
+          downloadable PDF question banks, and real-time score reviews in a unified web portal.
         </Typography>
 
         <Grid container spacing={2.5} sx={{ mb: 4 }}>

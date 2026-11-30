@@ -4,6 +4,9 @@
   "installCommand": "npm install",
   "outputDirectory": "dist",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/" }
+    {
+      "source": "/((?!ads\\.txt|sitemap\\.xml|robots\\.txt|favicon\\.png|assets/|api/).*)",
+      "destination": "/index.html"
+    }
   ]
 }

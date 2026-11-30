@@ -47,36 +47,55 @@ const mlExecLimiter = rateLimit({
 });
 
 // Middleware
-const ALLOWED_ORIGINS = [
-  'https://csmcsdexam.vercel.app',
-  'https://gnitsquizexams.vercel.app',
-  'https://gnitsexam-sai-rohiths-projects-8e0f4003.vercel.app',
-  'https://online-examination.sairohit4531.workers.dev',
-  process.env.FRONTEND_URL,
-].filter(Boolean);
+const normalizeOrigin = (value) => String(value || '').trim().replace(/\/+$/, '');
+
+const ALLOWED_ORIGINS = new Set(
+  [
+    // Primary production frontend
+    'https://gnitsquizexams.vercel.app',
+    // Active deployment aliases retained explicitly (remove once decommissioned)
+    'https://gnitsexam-sai-rohiths-projects-8e0f4003.vercel.app',
+    'https://online-examination.sairohit4531.workers.dev',
+    'https://csmcsdexam.vercel.app',
+    ...(process.env.FRONTEND_URL ? process.env.FRONTEND_URL.split(',') : []),
+    ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(',') : []),
+  ]
+    .map(normalizeOrigin)
+    .filter(Boolean)
+);
+
+const isDevOrLanOrigin = (origin) => {
+  try {
+    const { protocol, hostname } = new URL(origin);
+    if (protocol !== 'http:' && protocol !== 'https:') return false;
+    if (hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]') {
+      return true;
+    }
+    // RFC1918 private LAN IPv4 ranges for college intranet and local testing
+    if (/^192\.168\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+    if (/^10\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+    if (/^172\.(1[6-9]|2\d|3[0-1])\.\d{1,3}\.\d{1,3}$/.test(hostname)) return true;
+    return false;
+  } catch {
+    return false;
+  }
+};
+
+const isOriginAllowed = (origin) => {
+  // Allow requests with no origin (server-to-server, curl, health checks)
+  if (!origin) return true;
+  const normalized = normalizeOrigin(origin);
+  return ALLOWED_ORIGINS.has(normalized) || isDevOrLanOrigin(normalized);
+};
 
 const corsOptions = {
   origin: (origin, callback) => {
-    // Allow requests with no origin (like server-to-server, curl, Postman)
-    if (!origin) return callback(null, true);
-    
-    // Check if origin matches allowed domains / localhost / LAN / Lovable
-    if (
-      ALLOWED_ORIGINS.includes(origin) ||
-      origin.includes('localhost') ||
-      origin.includes('127.0.0.1') ||
-      origin.includes('192.168.') ||
-      origin.includes('172.') ||
-      origin.endsWith('.vercel.app') ||
-      origin.endsWith('.onrender.com') ||
-      origin.endsWith('.lovable.app') ||
-      origin.endsWith('.hf.space') ||
-      origin.endsWith('.workers.dev') ||
-      origin.endsWith('.pages.dev')
-    ) {
+    if (isOriginAllowed(origin)) {
       return callback(null, true);
     }
-    return callback(new Error(`CORS: origin not allowed — ${origin}`));
+    const err = new Error(`CORS: origin not allowed — ${origin}`);
+    err.statusCode = 403;
+    return callback(err);
   },
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
@@ -154,13 +173,16 @@ app.get('/health', (req, res) => {
   res.json({ status: 'OK', timestamp: new Date().toISOString() });
 });
 
-// Global error handler — always set CORS headers even on crashes
+// Global error handler — set CORS headers only for allowed origins
 app.use((err, req, res, next) => {
   const origin = req.headers.origin;
-  if (origin) res.setHeader('Access-Control-Allow-Origin', origin);
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
-  log.error('Unhandled error', { path: req.path, error: err.message });
-  res.status(500).json({ error: true, message: err.message || 'Internal Server Error' });
+  if (origin && isOriginAllowed(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
+  const status = err.statusCode || 500;
+  log.error('Unhandled error', { path: req.path, status, error: err.message });
+  res.status(status).json({ error: true, message: err.message || 'Internal Server Error' });
 });
 
 // Graceful shutdown: cleanup any lingering containers

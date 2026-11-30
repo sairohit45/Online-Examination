@@ -14,10 +14,13 @@ import {
   BookOpen,
   CheckCircle2,
   Code2,
+  Cpu,
   FileCheck2,
   GraduationCap,
   HelpCircle,
+  Layers,
   ShieldCheck,
+  Terminal,
   TrendingUp,
 } from 'lucide-react';
 import PublicPageLayout from '@/components/PublicPageLayout';
@@ -30,30 +33,86 @@ const PLATFORM_FEATURES = [
   {
     title: 'Scheduled Online Quizzes',
     description:
-      'Attempt timed department-wise and subject-wise objective assessments with instant scoring, question review, and submission tracking.',
+      'Attempt timed department-wise and subject-wise objective assessments (MCQ and fill-in-the-blank) with instant scoring and detailed question reviews.',
     icon: FileCheck2,
     accent: '#2affff',
   },
   {
     title: 'Interactive Coding Labs',
     description:
-      'Write, compile, and test programming solutions directly in the browser across curated modules and live coding examinations.',
+      'Write, compile, and test programming solutions directly in the browser across C, C++, Java, Python, and JavaScript with automated test-case checks.',
     icon: Code2,
     accent: '#818cf8',
   },
   {
     title: 'Question Banks & Study PDFs',
     description:
-      'Browse organized academic question banks filtered by department, year, semester, and subject for focused exam preparation.',
+      'Browse academic question banks organized by department, year, semester, and subject for structured pre-exam revision.',
     icon: BookOpen,
     accent: '#f472b6',
   },
   {
-    title: 'Performance & Leaderboards',
+    title: 'Performance & Analytics',
     description:
-      'Review previous scores, inspect question-level accuracy, and monitor steady improvement across quizzes and coding challenges.',
+      'Review previous scores, inspect question-level accuracy, and monitor improvement across quizzes, coding practice, and lab evaluations.',
     icon: TrendingUp,
     accent: '#34d399',
+  },
+];
+
+const LANGUAGE_TRACKS = [
+  {
+    title: 'Java Learning Track',
+    badge: 'Object-Oriented & DSA',
+    icon: Layers,
+    summary:
+      'Master core Java concepts used in university assessments and technical coding rounds, including OOP principles, standard input handling, and collection utilities.',
+    topics: [
+      'Data types, loops, arrays, and String / StringBuilder manipulation',
+      'Classes, inheritance, interfaces, polymorphism, and exception handling',
+      'Collections Framework (ArrayList, HashMap, HashSet, Stack, Queue)',
+      'Standard stdin/stdout coding with Scanner and BufferedReader in lab exams',
+    ],
+  },
+  {
+    title: 'Python Learning Track',
+    badge: 'Problem Solving & ML Labs',
+    icon: Terminal,
+    summary:
+      'Build clean, readable Python solutions for algorithmic problem solving as well as scientific and machine-learning lab evaluations.',
+    topics: [
+      'Control flow, functions, list comprehensions, and string slicing',
+      'Built-in structures: lists, tuples, dictionaries, and sets',
+      'Recursion, sorting, searching, and dynamic programming patterns',
+      'Standard input parsing (input(), sys.stdin) and quantitative data-science workflows',
+    ],
+  },
+];
+
+const CS_SUBJECTS = [
+  {
+    title: 'Programming in C & C++',
+    detail: 'Pointers, memory concepts, structures, STL containers, and algorithmic complexity.',
+  },
+  {
+    title: 'Data Structures & Algorithms',
+    detail: 'Linked lists, stacks, queues, trees, recursion, greedy methods, and dynamic programming.',
+  },
+  {
+    title: 'Database Management Systems',
+    detail: 'Relational schemas, SQL queries, joins, indexing, normalization, and transactions.',
+  },
+  {
+    title: 'Operating Systems & Networks',
+    detail: 'Process scheduling, deadlocks, memory management, TCP/IP, HTTP, and DNS fundamentals.',
+  },
+  {
+    title: 'Object-Oriented Design',
+    detail: 'Encapsulation, abstraction, inheritance, interfaces, and modular software structure.',
+  },
+  {
+    title: 'Machine Learning & AI Labs',
+    detail: 'Supervised/unsupervised workflows, evaluation metrics, and practical lab coding tasks.',
   },
 ];
 
@@ -93,15 +152,15 @@ const CODING_MODULES = [
 ];
 
 const PREP_TIPS = [
-  'Check your registered roll number and browser compatibility before starting a timed quiz or coding exam.',
-  'Use Question Banks and Coding Practice modules ahead of scheduled tests to get comfortable with the editor and timer.',
-  'Keep a stable internet connection and avoid switching browser tabs or exiting fullscreen during active proctored exams.',
-  'Review Previous Scores after each assessment to identify weak topics and strengthen accuracy before your next test.',
+  'Verify your registered roll number, department, year, and semester before starting a scheduled quiz or coding assessment.',
+  'Practice with Question Banks and Modules 1–8 beforehand to get comfortable with the code editor, test-case format, and time limits.',
+  'Maintain a stable network connection and keep your exam window in fullscreen mode without switching tabs during proctored assessments.',
+  'Review Previous Scores after evaluations to inspect correct answers and target specific Computer Science topics for revision.',
 ];
 
 const FAQS = [
   {
-    question: 'How do students create an account or log in?',
+    question: 'How do students create an account or sign in?',
     answer:
       'Students can sign in using their registered roll number and password in the portal login card, or register a new student account via the Register page.',
   },
@@ -111,9 +170,9 @@ const FAQS = [
       'Click "Forgot password?" on the Student Login form, enter your registered email address to receive an OTP, and set a new password.',
   },
   {
-    question: 'What types of assessments are available on the platform?',
+    question: 'Which programming languages are supported in coding practice and exams?',
     answer:
-      'The portal supports MCQ/objective quizzes, live coding examinations, topic-wise coding practice modules, downloadable question banks, and academic workshop/FDP registrations.',
+      'The coding environment supports Python, Java, C, C++, and JavaScript, along with structured visible and hidden test-case evaluation.',
   },
   {
     question: 'How can I contact support or report an exam issue?',
@@ -136,7 +195,7 @@ export default function Home() {
 
   return (
     <PublicPageLayout maxWidth="lg">
-      {/* Hero + Direct Portal Access */}
+      {/* Hero + Direct Student & Admin Login Access */}
       <Grid container spacing={4} alignItems="center" sx={{ mb: 7 }}>
         <Grid item xs={12} md={6}>
           <Chip
@@ -187,9 +246,9 @@ export default function Home() {
               fontSize: '1.03rem',
             }}
           >
-            A unified academic assessment platform built for students and faculty to conduct secure
-            online quizzes, practice structured programming modules, browse curated question banks,
-            and track exam performance in real time.
+            An academic examination and technical learning portal designed for Computer Science
+            students and faculty. Conduct timed quizzes, practice Java, Python, C, and C++ coding
+            problems, explore question banks, and review performance analytics in one place.
           </Typography>
 
           <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 3 }}>
@@ -249,12 +308,12 @@ export default function Home() {
                 color: isDark ? '#e2e8f0' : '#0f172a',
               }}
             >
-              Explore Platform Guide
+              About the Platform
             </Button>
           </Stack>
 
           <Stack direction="row" spacing={2.5} flexWrap="wrap" useFlexGap>
-            {['Instant Quiz Scoring', '8 Coding Modules', 'PDF Question Banks'].map((item) => (
+            {['Instant Quiz Scoring', 'Java & Python Labs', 'PDF Question Banks'].map((item) => (
               <Stack key={item} direction="row" spacing={0.8} alignItems="center">
                 <CheckCircle2 size={16} color={isDark ? '#2affff' : '#2563eb'} />
                 <Typography
@@ -278,20 +337,17 @@ export default function Home() {
         </Grid>
       </Grid>
 
-      {/* Optional AdSense Display Slot (renders when VITE_ADSENSE_BANNER_SLOT is set) */}
-      <AdBanner />
-
-      {/* Core Platform Features */}
+      {/* Core Platform Facilities */}
       <Box component="section" sx={{ mb: 7 }}>
         <Box sx={{ mb: 3.5 }}>
           <Typography variant="h4" component="h2" sx={{ fontWeight: 900, mb: 1 }}>
-            Everything You Need for Online Assessments
+            Quiz, Practice &amp; Assessment Facilities
           </Typography>
           <Typography
             variant="body1"
             sx={{ color: isDark ? 'rgba(255,255,255,0.68)' : 'rgba(15,23,42,0.68)' }}
           >
-            Designed to streamline academic examinations, technical coding labs, and self-paced exam preparation.
+            Built to support structured academic quizzes, hands-on programming tests, and self-paced revision.
           </Typography>
         </Box>
 
@@ -335,6 +391,124 @@ export default function Home() {
               </Grid>
             );
           })}
+        </Grid>
+      </Box>
+
+      {/* Approved & Configured Ad Placement (hidden until VITE_ADSENSE_APPROVED=true) */}
+      <AdBanner />
+
+      {/* Java & Python Learning Tracks */}
+      <Box component="section" sx={{ mb: 7 }}>
+        <Box sx={{ mb: 3.5 }}>
+          <Typography variant="h4" component="h2" sx={{ fontWeight: 900, mb: 1 }}>
+            Java &amp; Python Learning Guides
+          </Typography>
+          <Typography
+            variant="body1"
+            sx={{ color: isDark ? 'rgba(255,255,255,0.68)' : 'rgba(15,23,42,0.68)' }}
+          >
+            Core programming concepts practiced in the portal&apos;s interactive coding modules and lab exams.
+          </Typography>
+        </Box>
+
+        <Grid container spacing={3}>
+          {LANGUAGE_TRACKS.map((track) => {
+            const Icon = track.icon;
+            return (
+              <Grid item xs={12} md={6} key={track.title}>
+                <Paper sx={{ ...cardSurface, p: 3.5, height: '100%' }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 2 }}>
+                    <Stack direction="row" spacing={1.2} alignItems="center">
+                      <Icon size={22} color={isDark ? '#2affff' : '#2563eb'} />
+                      <Typography variant="h6" sx={{ fontWeight: 800 }}>
+                        {track.title}
+                      </Typography>
+                    </Stack>
+                    <Chip
+                      label={track.badge}
+                      size="small"
+                      sx={{
+                        fontWeight: 700,
+                        fontSize: '0.72rem',
+                        bgcolor: isDark ? 'rgba(99,102,241,0.16)' : 'rgba(37,99,235,0.08)',
+                        color: isDark ? '#a5b4fc' : '#2563eb',
+                      }}
+                    />
+                  </Stack>
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      color: isDark ? 'rgba(255,255,255,0.72)' : 'rgba(15,23,42,0.72)',
+                      lineHeight: 1.7,
+                      mb: 2,
+                    }}
+                  >
+                    {track.summary}
+                  </Typography>
+                  <Stack spacing={1}>
+                    {track.topics.map((topic) => (
+                      <Stack key={topic} direction="row" spacing={1} alignItems="flex-start">
+                        <CheckCircle2
+                          size={15}
+                          color={isDark ? '#34d399' : '#16a34a'}
+                          style={{ marginTop: 3, flexShrink: 0 }}
+                        />
+                        <Typography
+                          variant="body2"
+                          sx={{
+                            color: isDark ? 'rgba(255,255,255,0.68)' : 'rgba(15,23,42,0.7)',
+                            lineHeight: 1.55,
+                          }}
+                        >
+                          {topic}
+                        </Typography>
+                      </Stack>
+                    ))}
+                  </Stack>
+                </Paper>
+              </Grid>
+            );
+          })}
+        </Grid>
+      </Box>
+
+      {/* Computer Science Subjects Overview */}
+      <Box component="section" sx={{ mb: 7 }}>
+        <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 1 }}>
+          <Cpu size={24} color={isDark ? '#2affff' : '#2563eb'} />
+          <Typography variant="h4" component="h2" sx={{ fontWeight: 900 }}>
+            Computer Science Subject Areas
+          </Typography>
+        </Stack>
+        <Typography
+          variant="body1"
+          sx={{ color: isDark ? 'rgba(255,255,255,0.68)' : 'rgba(15,23,42,0.68)', mb: 3.5 }}
+        >
+          Key subject domains covered across departmental quizzes, coding evaluations, and downloadable question banks.
+        </Typography>
+
+        <Grid container spacing={2}>
+          {CS_SUBJECTS.map((subj) => (
+            <Grid item xs={12} sm={6} md={4} key={subj.title}>
+              <Paper sx={{ ...cardSurface, p: 2.5, height: '100%' }}>
+                <Typography
+                  variant="subtitle1"
+                  sx={{ fontWeight: 800, mb: 0.8, color: isDark ? '#fff' : '#0f172a' }}
+                >
+                  {subj.title}
+                </Typography>
+                <Typography
+                  variant="body2"
+                  sx={{
+                    color: isDark ? 'rgba(255,255,255,0.68)' : 'rgba(15,23,42,0.7)',
+                    lineHeight: 1.65,
+                  }}
+                >
+                  {subj.detail}
+                </Typography>
+              </Paper>
+            </Grid>
+          ))}
         </Grid>
       </Box>
 
@@ -388,7 +562,7 @@ export default function Home() {
           <Stack direction="row" spacing={1.5} alignItems="center" sx={{ mb: 2.5 }}>
             <ShieldCheck size={24} color={isDark ? '#2affff' : '#2563eb'} />
             <Typography variant="h5" component="h2" sx={{ fontWeight: 900 }}>
-              Student Exam Guidelines & Best Practices
+              Examination Preparation Guidelines
             </Typography>
           </Stack>
           <Grid container spacing={2}>

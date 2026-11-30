@@ -1,7 +1,13 @@
 import { useEffect, useRef } from 'react';
+import { useLocation } from 'react-router-dom';
 import { Box, Typography } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material';
 import { useThemeContext } from '@/context/ThemeContext';
+import {
+  ADSENSE_BANNER_SLOT,
+  ADSENSE_CLIENT_ID,
+  canRenderManualAds,
+} from '@/config/adsConfig';
 
 declare global {
   interface Window {
@@ -24,15 +30,17 @@ export interface AdBannerProps {
   sx?: SxProps<Theme>;
 }
 
-const DEFAULT_CLIENT = 'ca-pub-5986260898884554';
-
 /**
- * Renders a responsive Google AdSense unit when an ad slot ID is configured.
- * Returns null when no slot ID is set so unconfigured builds do not emit invalid AdSense requests.
+ * Renders a responsive Google AdSense display unit only when:
+ *  - Site approval is enabled (VITE_ADSENSE_APPROVED=true)
+ *  - Current route is permitted by the centralized route restriction policy
+ *  - A valid ad slot ID is provided
+ *
+ * Returns null without mounting an <ins> node when any check fails.
  */
 export default function AdBanner({
   slot,
-  client = DEFAULT_CLIENT,
+  client = ADSENSE_CLIENT_ID,
   format = 'auto',
   fullWidthResponsive = true,
   label = 'Advertisement',
@@ -40,26 +48,30 @@ export default function AdBanner({
 }: AdBannerProps) {
   const { mode } = useThemeContext();
   const isDark = mode === 'dark';
+  const { pathname } = useLocation();
   const insRef = useRef<HTMLModElement>(null);
 
-  const resolvedSlot = (slot ?? import.meta.env.VITE_ADSENSE_BANNER_SLOT ?? '').trim();
+  const resolvedSlot = (slot ?? ADSENSE_BANNER_SLOT).trim();
+  const allowed = canRenderManualAds(pathname, resolvedSlot);
 
   useEffect(() => {
-    if (!resolvedSlot || !insRef.current) return;
-    // Guard against React StrictMode double-invocation on the same <ins> node.
-    if (insRef.current.dataset.adsbygoogleStatus || insRef.current.dataset.adInitialized) {
+    if (!allowed || !resolvedSlot || !insRef.current) return;
+
+    // Guard against React 18 StrictMode double invocation and duplicate pushes on the same node.
+    const el = insRef.current;
+    if (el.dataset.adsbygoogleStatus || el.dataset.adInitialized) {
       return;
     }
-    insRef.current.dataset.adInitialized = 'true';
+    el.dataset.adInitialized = 'true';
 
     try {
       (window.adsbygoogle = window.adsbygoogle || []).push({});
     } catch {
-      // Ignore AdSense initialization errors when blocked by ad blockers or offline mode.
+      // Fail silently when ads are blocked by browser extensions or network rules.
     }
-  }, [resolvedSlot]);
+  }, [allowed, resolvedSlot, pathname]);
 
-  if (!resolvedSlot) {
+  if (!allowed) {
     return null;
   }
 
@@ -96,7 +108,7 @@ export default function AdBanner({
         </Typography>
       )}
       <ins
-        key={resolvedSlot}
+        key={`${pathname}:${resolvedSlot}`}
         ref={insRef}
         className="adsbygoogle"
         style={{ display: 'block', width: '100%', minHeight: 90 }}
