@@ -42,3 +42,4 @@ backend/executions/
 archive_duplicate/
 
 .vercel
+.env*
