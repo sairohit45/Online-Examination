@@ -11,6 +11,7 @@ import { adminLoginSchema, AdminLogin } from '@/lib/validation';
 import { itAdminAPI } from '@/lib/itadmin-api';
 import { Loader2, Settings, User, Lock } from 'lucide-react';
 import gnitsLogo from '@/assets/gnits-logo.webp';
+import collegeVideo from '@/assets/college-login-background.mp4.asset.json';
 
 export default function ITAdminLoginPage() {
   const navigate = useNavigate();
@@ -52,8 +53,20 @@ export default function ITAdminLoginPage() {
   };
 
   return (
-    <div className="min-h-screen gradient-hero flex items-center justify-center p-4">
-      <div className="w-full max-w-md animate-slide-up">
+    <div className="relative isolate min-h-screen overflow-hidden flex items-center justify-center p-4">
+      <video
+        className="absolute inset-0 z-0 h-full w-full object-cover"
+        src={collegeVideo.url}
+        autoPlay
+        muted
+        loop
+        playsInline
+        preload="metadata"
+        aria-hidden="true"
+        tabIndex={-1}
+      />
+      <div aria-hidden="true" className="absolute inset-0 z-0 bg-background/55" />
+      <div className="relative z-10 w-full max-w-md animate-slide-up">
         <div className="bg-card rounded-2xl shadow-xl p-8">
           <div className="text-center mb-8">
             <div className="mx-auto mb-4 flex h-20 w-20 items-center justify-center rounded-full bg-muted">

@@ -7,6 +7,7 @@ import { useThemeContext } from '@/context/ThemeContext';
 import { useBranding } from '@/context/BrandingContext';
 import ContactDialog from '@/components/ContactDialog';
 import { workshopStore, fdpStore } from '@/lib/events-store';
+import collegeVideo from '@/assets/college-login-background.mp4.asset.json';
 
 // ── Events Marquee ─────────────────────────────────────────────────────────────
 function EventsMarqueeBar() {
@@ -73,7 +74,7 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
         justifyContent: 'space-between',
       }}
     >
-      {/* ── Background Video / Gradient (HD Ken Burns) ── */}
+      {/* ── GNITS campus video background ── */}
       <Box
         sx={{
           position: 'fixed',
@@ -85,43 +86,31 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
             position: 'absolute',
             inset: 0,
             background: isDark
-              ? 'linear-gradient(135deg, rgba(5,10,30,0.55) 0%, rgba(15,20,50,0.65) 100%)'
-              : 'linear-gradient(135deg, rgba(230,240,255,0.45) 0%, rgba(210,230,255,0.55) 100%)',
+              ? 'rgba(5,10,30,0.54)'
+              : 'rgba(230,240,255,0.42)',
             zIndex: 1,
-          },
-          '@keyframes kenBurns': {
-            '0%':   { transform: 'scale(1.08) translate(0%, 0%)' },
-            '50%':  { transform: 'scale(1.18) translate(-2%, -1.5%)' },
-            '100%': { transform: 'scale(1.08) translate(0%, 0%)' },
           },
         }}
       >
-        {/* Ambient background is handled by the gradient orbs below */}
-
-        {/* Animated gradient orbs */}
-        <Box sx={{
-          position: 'absolute', inset: 0, zIndex: 0,
-          background: isDark
-            ? `
-              radial-gradient(ellipse 600px 500px at 10% 20%, rgba(42, 255, 255, 0.06) 0%, transparent 70%),
-              radial-gradient(ellipse 700px 600px at 90% 80%, rgba(99, 102, 241, 0.08) 0%, transparent 70%),
-              radial-gradient(ellipse 500px 400px at 50% 50%, rgba(42, 255, 255, 0.03) 0%, transparent 70%)
-            `
-            : `
-              radial-gradient(ellipse 600px 500px at 10% 20%, rgba(42, 180, 255, 0.12) 0%, transparent 70%),
-              radial-gradient(ellipse 700px 600px at 90% 80%, rgba(99, 102, 241, 0.1) 0%, transparent 70%)
-            `,
-        }} />
-
-        {/* Grid / circuit lines overlay */}
-        <Box sx={{
-          position: 'absolute', inset: 0, zIndex: 0, opacity: isDark ? 0.03 : 0.04,
-          backgroundImage: `
-            linear-gradient(rgba(255,255,255,0.6) 1px, transparent 1px),
-            linear-gradient(90deg, rgba(255,255,255,0.6) 1px, transparent 1px)
-          `,
-          backgroundSize: '60px 60px',
-        }} />
+        <Box
+          component="video"
+          src={collegeVideo.url}
+          autoPlay
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          aria-hidden="true"
+          tabIndex={-1}
+          sx={{
+            position: 'absolute',
+            inset: 0,
+            width: '100%',
+            height: '100%',
+            objectFit: 'cover',
+            objectPosition: 'center',
+          }}
+        />
       </Box>
 
       {/* ── Top Bar: Logo + Theme Toggle ── */}
