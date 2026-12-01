@@ -3,8 +3,11 @@ import { Link, useLocation } from 'react-router-dom';
 import { Box, Container, Typography, Stack, Button } from '@mui/material';
 import gnitsLogo from '@/assets/gnits-logo.webp';
 import { ThemeToggle } from '@/components/ThemeToggle';
+import CookieConsentBanner from '@/components/CookieConsentBanner';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useBranding } from '@/context/BrandingContext';
+import { useCookieConsent } from '@/context/CookieConsentContext';
+import { SITE_NAME } from '@/config/siteConfig';
 
 interface PublicPageLayoutProps {
   children: React.ReactNode;
@@ -13,32 +16,37 @@ interface PublicPageLayoutProps {
 
 const NAV_LINKS = [
   { label: 'Home', path: '/' },
+  { label: 'Learn', path: '/learn' },
+  { label: 'Programming', path: '/programming' },
+  { label: 'Computer Science', path: '/computer-science' },
+  { label: 'Coding Practice', path: '/coding-practice' },
+  { label: 'Study Resources', path: '/resources' },
   { label: 'About', path: '/about' },
   { label: 'Contact', path: '/contact' },
-  { label: 'Privacy Policy', path: '/privacy-policy' },
-  { label: 'Terms', path: '/terms-and-conditions' },
 ];
 
-const FOOTER_LINKS = [
+const FOOTER_LEGAL_LINKS = [
   { label: 'About', path: '/about' },
   { label: 'Contact', path: '/contact' },
   { label: 'Privacy Policy', path: '/privacy-policy' },
   { label: 'Terms & Conditions', path: '/terms-and-conditions' },
+  { label: 'Disclaimer', path: '/disclaimer' },
 ];
 
 /**
- * Shared responsive shell for public landing, informational, and legal pages.
- * Provides consistent branding, theme toggle, navigation links, and footer.
+ * Shared responsive shell for public educational, informational, and legal pages.
+ * Maintains the dark navy and cyan visual identity, full navigation, and cookie banner.
  */
 export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPageLayoutProps) {
   const { mode } = useThemeContext();
   const isDark = mode === 'dark';
   const location = useLocation();
   const { settings } = useBranding();
+  const { openPreferences } = useCookieConsent();
   const isHome = location.pathname === '/';
 
-  const brandTitle = settings.login_header_title || 'GNITS Portal';
-  const brandSubtitle = settings.login_header_subtitle || 'EXAMINATION SYSTEM';
+  const brandTitle = settings.login_header_title || SITE_NAME;
+  const brandSubtitle = settings.login_header_subtitle || 'ONLINE EXAMINATION SYSTEM';
 
   return (
     <Box
@@ -81,17 +89,17 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
           zIndex: 30,
           backdropFilter: 'blur(16px)',
           WebkitBackdropFilter: 'blur(16px)',
-          bgcolor: isDark ? 'rgba(11, 18, 32, 0.85)' : 'rgba(248, 250, 252, 0.88)',
+          bgcolor: isDark ? 'rgba(11, 18, 32, 0.88)' : 'rgba(248, 250, 252, 0.9)',
           borderBottom: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'}`,
         }}
       >
-        <Container maxWidth="lg">
+        <Container maxWidth="xl">
           <Stack
             direction="row"
             alignItems="center"
             justifyContent="space-between"
-            spacing={2}
-            sx={{ py: 1.5 }}
+            spacing={1.5}
+            sx={{ py: 1.4 }}
           >
             {/* Brand */}
             <Box
@@ -100,7 +108,7 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
               sx={{
                 display: 'flex',
                 alignItems: 'center',
-                gap: 1.5,
+                gap: 1.25,
                 textDecoration: 'none',
                 color: 'inherit',
                 flexShrink: 0,
@@ -108,8 +116,8 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
             >
               <Box
                 sx={{
-                  width: 44,
-                  height: 44,
+                  width: 42,
+                  height: 42,
                   borderRadius: '50%',
                   background: '#ffffff',
                   border: `2px solid ${isDark ? 'rgba(42,255,255,0.4)' : 'rgba(59,130,246,0.35)'}`,
@@ -123,7 +131,7 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                 <Box
                   component="img"
                   src={settings.login_logo || gnitsLogo}
-                  alt={brandTitle}
+                  alt={`${brandTitle} logo`}
                   sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 />
               </Box>
@@ -131,7 +139,7 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                 <Typography
                   sx={{
                     fontWeight: 900,
-                    fontSize: '0.98rem',
+                    fontSize: '0.96rem',
                     letterSpacing: '-0.02em',
                     color: isDark ? '#fff' : '#0f172a',
                     lineHeight: 1.15,
@@ -141,10 +149,10 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                 </Typography>
                 <Typography
                   sx={{
-                    fontSize: '0.62rem',
+                    fontSize: '0.6rem',
                     fontWeight: 700,
                     color: isDark ? 'rgba(255,255,255,0.45)' : 'rgba(0,0,0,0.45)',
-                    letterSpacing: 1.4,
+                    letterSpacing: 1.2,
                   }}
                 >
                   {brandSubtitle}
@@ -154,13 +162,19 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
 
             {/* Desktop Nav Links */}
             <Stack
+              component="nav"
+              aria-label="Primary navigation"
               direction="row"
-              spacing={1}
+              spacing={0.4}
               alignItems="center"
-              sx={{ display: { xs: 'none', md: 'flex' } }}
+              sx={{ display: { xs: 'none', lg: 'flex' } }}
             >
               {NAV_LINKS.map((item) => {
-                const active = location.pathname === item.path;
+                const active =
+                  item.path === '/'
+                    ? location.pathname === '/'
+                    : location.pathname === item.path ||
+                      location.pathname.startsWith(`${item.path}/`);
                 return (
                   <Button
                     key={item.path}
@@ -170,12 +184,15 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                     sx={{
                       textTransform: 'none',
                       fontWeight: active ? 800 : 600,
-                      fontSize: '0.85rem',
-                      px: 1.5,
+                      fontSize: '0.82rem',
+                      px: 1.1,
+                      py: 0.7,
+                      minWidth: 'auto',
+                      whiteSpace: 'nowrap',
                       borderRadius: '10px',
                       color: active
                         ? (isDark ? '#2affff' : '#2563eb')
-                        : (isDark ? 'rgba(255,255,255,0.72)' : 'rgba(15,23,42,0.72)'),
+                        : (isDark ? 'rgba(255,255,255,0.75)' : 'rgba(15,23,42,0.75)'),
                       bgcolor: active
                         ? (isDark ? 'rgba(42,255,255,0.08)' : 'rgba(37,99,235,0.08)')
                         : 'transparent',
@@ -191,8 +208,8 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
               })}
             </Stack>
 
-            {/* Actions: show Sign In link only on subpages since Home already embeds the login card */}
-            <Stack direction="row" spacing={1.2} alignItems="center">
+            {/* Actions */}
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
               {!isHome && (
                 <Button
                   component={Link}
@@ -204,6 +221,7 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                     borderRadius: '10px',
                     textTransform: 'none',
                     fontWeight: 700,
+                    whiteSpace: 'nowrap',
                     borderColor: isDark ? 'rgba(42,255,255,0.35)' : 'rgba(37,99,235,0.35)',
                     color: isDark ? '#2affff' : '#2563eb',
                     '&:hover': {
@@ -212,26 +230,32 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                     },
                   }}
                 >
-                  Sign In
+                  Portal Login
                 </Button>
               )}
               <ThemeToggle variant="default" />
             </Stack>
           </Stack>
 
-          {/* Mobile Quick Nav */}
+          {/* Compact Nav for tablet & mobile */}
           <Stack
+            component="nav"
+            aria-label="Mobile navigation"
             direction="row"
-            spacing={1}
+            spacing={0.8}
             sx={{
-              display: { xs: 'flex', md: 'none' },
+              display: { xs: 'flex', lg: 'none' },
               pb: 1.2,
               overflowX: 'auto',
               '&::-webkit-scrollbar': { display: 'none' },
             }}
           >
             {NAV_LINKS.map((item) => {
-              const active = location.pathname === item.path;
+              const active =
+                item.path === '/'
+                  ? location.pathname === '/'
+                  : location.pathname === item.path ||
+                    location.pathname.startsWith(`${item.path}/`);
               return (
                 <Button
                   key={item.path}
@@ -243,11 +267,11 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                     textTransform: 'none',
                     fontWeight: active ? 800 : 600,
                     fontSize: '0.78rem',
-                    px: 1.2,
+                    px: 1.1,
                     borderRadius: '8px',
                     color: active
                       ? (isDark ? '#2affff' : '#2563eb')
-                      : (isDark ? 'rgba(255,255,255,0.7)' : 'rgba(15,23,42,0.7)'),
+                      : (isDark ? 'rgba(255,255,255,0.72)' : 'rgba(15,23,42,0.72)'),
                   }}
                 >
                   {item.label}
@@ -270,12 +294,12 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
           position: 'relative',
           zIndex: 1,
           borderTop: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'}`,
-          bgcolor: isDark ? 'rgba(11, 18, 32, 0.7)' : 'rgba(255, 255, 255, 0.7)',
+          bgcolor: isDark ? 'rgba(11, 18, 32, 0.75)' : 'rgba(255, 255, 255, 0.75)',
           py: 4,
           mt: 'auto',
         }}
       >
-        <Container maxWidth="lg">
+        <Container maxWidth="xl">
           <Stack
             direction={{ xs: 'column', md: 'row' }}
             justifyContent="space-between"
@@ -284,12 +308,12 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
           >
             <Typography
               variant="body2"
-              sx={{ color: isDark ? 'rgba(255,255,255,0.55)' : 'rgba(0,0,0,0.55)', fontWeight: 600 }}
+              sx={{ color: isDark ? 'rgba(255,255,255,0.58)' : 'rgba(0,0,0,0.6)', fontWeight: 600 }}
             >
-              {settings.login_footer_text || `© ${new Date().getFullYear()} ${brandTitle}`}
+              {settings.login_footer_text || `© ${new Date().getFullYear()} ${brandTitle} — Educational & Examination Platform`}
             </Typography>
-            <Stack direction="row" spacing={2.5} flexWrap="wrap" justifyContent="center" useFlexGap>
-              {FOOTER_LINKS.map((link) => (
+            <Stack direction="row" spacing={2.5} flexWrap="wrap" justifyContent="center" alignItems="center" useFlexGap>
+              {FOOTER_LEGAL_LINKS.map((link) => (
                 <Typography
                   key={link.path}
                   component={Link}
@@ -300,17 +324,38 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                     fontWeight: 700,
                     letterSpacing: '0.06em',
                     textTransform: 'uppercase',
-                    color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.55)',
+                    color: isDark ? 'rgba(255,255,255,0.52)' : 'rgba(0,0,0,0.58)',
                     '&:hover': { color: isDark ? '#2affff' : '#2563eb' },
                   }}
                 >
                   {link.label}
                 </Typography>
               ))}
+              <Typography
+                component="button"
+                type="button"
+                onClick={openPreferences}
+                variant="caption"
+                sx={{
+                  background: 'none',
+                  border: 'none',
+                  p: 0,
+                  cursor: 'pointer',
+                  fontWeight: 700,
+                  letterSpacing: '0.06em',
+                  textTransform: 'uppercase',
+                  color: isDark ? 'rgba(255,255,255,0.52)' : 'rgba(0,0,0,0.58)',
+                  '&:hover': { color: isDark ? '#2affff' : '#2563eb' },
+                }}
+              >
+                Cookie Preferences
+              </Typography>
             </Stack>
           </Stack>
         </Container>
       </Box>
+
+      <CookieConsentBanner />
     </Box>
   );
 }

@@ -3,6 +3,7 @@ import { useLocation } from 'react-router-dom';
 import { Box, Typography } from '@mui/material';
 import type { SxProps, Theme } from '@mui/material';
 import { useThemeContext } from '@/context/ThemeContext';
+import { useCookieConsent } from '@/context/CookieConsentContext';
 import {
   ADSENSE_BANNER_SLOT,
   ADSENSE_CLIENT_ID,
@@ -18,7 +19,7 @@ declare global {
 export interface AdBannerProps {
   /** AdSense ad unit slot ID (data-ad-slot). Falls back to VITE_ADSENSE_BANNER_SLOT. */
   slot?: string;
-  /** AdSense publisher client ID. Defaults to ca-pub-5986260898884554. */
+  /** AdSense publisher client ID. */
   client?: string;
   /** AdSense format attribute. Defaults to "auto". */
   format?: 'auto' | 'fluid' | 'rectangle' | 'horizontal' | 'vertical';
@@ -33,7 +34,8 @@ export interface AdBannerProps {
 /**
  * Renders a responsive Google AdSense display unit only when:
  *  - Site approval is enabled (VITE_ADSENSE_APPROVED=true)
- *  - Current route is permitted by the centralized route restriction policy
+ *  - User has consented to advertising cookies
+ *  - Current route is an eligible public educational page
  *  - A valid ad slot ID is provided
  *
  * Returns null without mounting an <ins> node when any check fails.
@@ -49,15 +51,15 @@ export default function AdBanner({
   const { mode } = useThemeContext();
   const isDark = mode === 'dark';
   const { pathname } = useLocation();
+  const { consent } = useCookieConsent();
   const insRef = useRef<HTMLModElement>(null);
 
   const resolvedSlot = (slot ?? ADSENSE_BANNER_SLOT).trim();
-  const allowed = canRenderManualAds(pathname, resolvedSlot);
+  const allowed = canRenderManualAds(pathname, resolvedSlot, consent.advertising);
 
   useEffect(() => {
     if (!allowed || !resolvedSlot || !insRef.current) return;
 
-    // Guard against React 18 StrictMode double invocation and duplicate pushes on the same node.
     const el = insRef.current;
     if (el.dataset.adsbygoogleStatus || el.dataset.adInitialized) {
       return;
@@ -67,7 +69,7 @@ export default function AdBanner({
     try {
       (window.adsbygoogle = window.adsbygoogle || []).push({});
     } catch {
-      // Fail silently when ads are blocked by browser extensions or network rules.
+      // Fail silently when blocked by extensions or network rules.
     }
   }, [allowed, resolvedSlot, pathname]);
 
@@ -81,10 +83,10 @@ export default function AdBanner({
       sx={{
         width: '100%',
         minWidth: 250,
-        my: 3,
-        p: 1.5,
+        my: 4,
+        p: 2,
         borderRadius: '16px',
-        bgcolor: isDark ? 'rgba(15, 23, 42, 0.5)' : 'rgba(255, 255, 255, 0.8)',
+        bgcolor: isDark ? 'rgba(15, 23, 42, 0.5)' : 'rgba(255, 255, 255, 0.85)',
         border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)'}`,
         textAlign: 'center',
         overflow: 'hidden',

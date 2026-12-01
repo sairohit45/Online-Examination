@@ -1,14 +1,37 @@
 User-agent: Googlebot
 Allow: /
+Disallow: /admin
+Disallow: /it-admin
+Disallow: /student/
+Disallow: /exam
+Disallow: /direct-exam
+Disallow: /result
+Disallow: /events/
+Disallow: /api/
 
 User-agent: Bingbot
 Allow: /
+Disallow: /admin
+Disallow: /it-admin
+Disallow: /student/
+Disallow: /exam
+Disallow: /direct-exam
+Disallow: /result
+Disallow: /events/
+Disallow: /api/
 
-User-agent: Twitterbot
-Allow: /
-
-User-agent: facebookexternalhit
+User-agent: Mediapartners-Google
 Allow: /
 
 User-agent: *
 Allow: /
+Disallow: /admin
+Disallow: /it-admin
+Disallow: /student/
+Disallow: /exam
+Disallow: /direct-exam
+Disallow: /result
+Disallow: /events/
+Disallow: /api/
+
+Sitemap: https://gnitsquizexams.in/sitemap.xml

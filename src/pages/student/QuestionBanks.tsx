@@ -9,7 +9,6 @@ import { useStudentAuth } from '@/context/StudentAuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { useLookupData, useLookupSubjectsForFilter } from '@/hooks/use-lookup-data';
 import StudentLayout from '@/components/layouts/StudentLayout';
-import AdBanner from '@/components/AdBanner';
 
 interface PDFMeta {
   id: number;
@@ -291,8 +290,6 @@ export default function QuestionBanks() {
           ))}
         </Grid>
       )}
-
-      <AdBanner />
     </StudentLayout>
   );
 }

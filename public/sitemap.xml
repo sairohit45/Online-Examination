@@ -1,18 +1,123 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <!-- Core Public Educational & Portal Pages -->
   <url>
-    <loc>https://gnitsquizexams.vercel.app/</loc>
+    <loc>https://gnitsquizexams.in/</loc>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.vercel.app/about</loc>
+    <loc>https://gnitsquizexams.in/learn</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.vercel.app/contact</loc>
+    <loc>https://gnitsquizexams.in/programming</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.vercel.app/privacy-policy</loc>
+    <loc>https://gnitsquizexams.in/computer-science</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.vercel.app/terms-and-conditions</loc>
+    <loc>https://gnitsquizexams.in/coding-practice</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/resources</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+
+  <!-- Computer Science & Programming Learning Articles -->
+  <url>
+    <loc>https://gnitsquizexams.in/learn/c-pointers-and-memory-fundamentals</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/cpp-stl-containers-and-references</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/java-collections-and-oop-fundamentals</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/python-data-structures-and-comprehensions</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/time-complexity-and-sliding-window-dsa</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/sql-joins-and-database-normalization</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/os-process-scheduling-and-deadlocks</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/tcp-ip-http-and-computer-networks</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/object-oriented-programming-four-pillars</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/machine-learning-train-test-evaluation</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/artificial-intelligence-search-algorithms</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/learn/modern-web-development-rest-and-spa</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.8</priority>
+  </url>
+
+  <!-- Legal & Trust Information Pages -->
+  <url>
+    <loc>https://gnitsquizexams.in/about</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/contact</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/privacy-policy</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/terms-and-conditions</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+  <url>
+    <loc>https://gnitsquizexams.in/disclaimer</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
   </url>
 </urlset>

@@ -1,75 +1,159 @@
-import React from 'react';
-import { Box, Container, Typography, Paper } from '@mui/material';
+import { Box, Typography, Paper, Stack, Chip } from '@mui/material';
+import { Link } from 'react-router-dom';
+import { FileText } from 'lucide-react';
 import PublicPageLayout from '@/components/PublicPageLayout';
+import PublicBreadcrumbs from '@/components/PublicBreadcrumbs';
+import SeoHead from '@/components/SeoHead';
 import { useThemeContext } from '@/context/ThemeContext';
+import { SITE_NAME, SUPPORT_EMAIL } from '@/config/siteConfig';
 
-const TermsAndConditions: React.FC = () => {
+export default function TermsAndConditions() {
   const { mode } = useThemeContext();
   const isDark = mode === 'dark';
 
+  const cardSx = {
+    p: { xs: 3, md: 5 },
+    borderRadius: '20px',
+    bgcolor: isDark ? 'rgba(15, 23, 42, 0.72)' : '#ffffff',
+    border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}`,
+    boxShadow: isDark ? '0 10px 30px rgba(0,0,0,0.35)' : '0 10px 30px rgba(15,23,42,0.05)',
+  };
+
+  const headingSx = {
+    fontWeight: 800,
+    fontSize: '1.22rem',
+    color: isDark ? '#ffffff' : '#0f172a',
+    mb: 1.25,
+  };
+
+  const textSx = {
+    color: isDark ? 'rgba(255,255,255,0.76)' : 'rgba(15,23,42,0.78)',
+    lineHeight: 1.8,
+  };
+
   return (
     <PublicPageLayout maxWidth="md">
-      <Container maxWidth="md" disableGutters>
-        <Paper sx={{ 
-          p: { xs: 4, md: 6 },
-          borderRadius: '24px',
-          bgcolor: isDark ? '#1F2937' : '#ffffff',
-          border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.05)'}`,
-          boxShadow: isDark ? '0 4px 20px rgba(0,0,0,0.4)' : '0 10px 30px rgba(0,0,0,0.05)'
-        }}>
-          <Typography variant="h3" component="h1" sx={{ 
-            fontWeight: 900, 
-            mb: 4, 
-            color: isDark ? '#fff' : '#0f172a',
-            letterSpacing: '-0.02em'
-          }}>
-            Terms and Conditions
-          </Typography>
-          
-          <Box sx={{ color: isDark ? 'rgba(255,255,255,0.75)' : 'rgba(0,0,0,0.75)', lineHeight: 1.8 }}>
-            <Typography variant="h6" sx={{ color: isDark ? '#3B82F6' : '#2563EB', mt: 4, mb: 2, fontWeight: 700 }}>
-              1. Acceptance of Terms
-            </Typography>
-            <Typography variant="body1" paragraph>
-              By accessing and using this examination portal, you agree to be bound by these Terms and Conditions and all applicable laws and regulations. If you do not agree with any of these terms, you are prohibited from using or accessing this site.
-            </Typography>
+      <SeoHead
+        title="Terms and Conditions"
+        description="Terms and Conditions for GNITS Portal covering website usage, student/admin account responsibilities, online examination rules, intellectual property, acceptable use, and liability."
+        path="/terms-and-conditions"
+      />
 
-            <Typography variant="h6" sx={{ color: isDark ? '#3B82F6' : '#2563EB', mt: 4, mb: 2, fontWeight: 700 }}>
-              2. Use License
-            </Typography>
-            <Typography variant="body1" paragraph>
-              Permission is granted to temporarily use the materials (information or software) on the GNITS Examination System for personal, non-commercial transitory viewing only.
-            </Typography>
+      <PublicBreadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Terms & Conditions' }]} />
 
-            <Typography variant="h6" sx={{ color: isDark ? '#3B82F6' : '#2563EB', mt: 4, mb: 2, fontWeight: 700 }}>
-              3. Disclaimer
+      <Paper sx={cardSx}>
+        <Stack spacing={4}>
+          <Box>
+            <Chip
+              icon={<FileText size={14} />}
+              label="Terms of Service"
+              size="small"
+              sx={{
+                mb: 2,
+                fontWeight: 700,
+                bgcolor: isDark ? 'rgba(42,255,255,0.1)' : 'rgba(37,99,235,0.1)',
+                color: isDark ? '#2affff' : '#2563eb',
+              }}
+            />
+            <Typography variant="h1" sx={{ fontSize: { xs: '2rem', md: '2.5rem' }, fontWeight: 900, mb: 1 }}>
+              Terms and Conditions
             </Typography>
-            <Typography variant="body1" paragraph>
-              The materials on this website are provided on an 'as is' basis. GNITS makes no warranties, expressed or implied, and hereby disclaims and negates all other warranties including, without limitation, implied warranties or conditions of merchantability.
-            </Typography>
-
-            <Typography variant="h6" sx={{ color: isDark ? '#3B82F6' : '#2563EB', mt: 4, mb: 2, fontWeight: 700 }}>
-              4. Limitations
-            </Typography>
-            <Typography variant="body1" paragraph>
-              In no event shall GNITS or its suppliers be liable for any damages (including, without limitation, damages for loss of data or profit, or due to business interruption) arising out of the use or inability to use the materials on the portal.
-            </Typography>
-
-            <Typography variant="h6" sx={{ color: isDark ? '#3B82F6' : '#2563EB', mt: 4, mb: 2, fontWeight: 700 }}>
-              5. Governing Law
-            </Typography>
-            <Typography variant="body1" paragraph>
-              These terms and conditions are governed by and construed in accordance with the laws of India and you irrevocably submit to the exclusive jurisdiction of the courts in that State or location.
-            </Typography>
-
-            <Typography variant="body2" sx={{ mt: 6, fontStyle: 'italic', opacity: 0.6 }}>
-              Last updated: March 25, 2026
+            <Typography variant="body2" sx={{ color: isDark ? 'rgba(255,255,255,0.55)' : 'rgba(15,23,42,0.55)' }}>
+              Last Updated: December 2026 &bull; Governing access to {SITE_NAME}
             </Typography>
           </Box>
-        </Paper>
-      </Container>
+
+          <Box>
+            <Typography variant="h2" sx={headingSx}>
+              1. Acceptance and Website Usage
+            </Typography>
+            <Typography sx={textSx}>
+              By accessing public educational content or logging into the student/administrator portals of {SITE_NAME}, you agree
+              to follow these Terms and Conditions and applicable institutional guidelines. You are granted a limited,
+              non-exclusive, non-transferable license to view public Computer Science articles and study materials for personal,
+              non-commercial academic preparation.
+            </Typography>
+          </Box>
+
+          <Box>
+            <Typography variant="h2" sx={headingSx}>
+              2. Account Responsibilities
+            </Typography>
+            <Typography sx={textSx}>
+              Students and faculty granted access to private portals must provide accurate registration details (including valid
+              institutional roll numbers and email addresses) and safeguard login credentials. Sharing accounts, impersonating
+              another candidate, or permitting unauthorized users to submit assessments on your behalf is strictly prohibited.
+              Report suspected credential compromise immediately to{' '}
+              <a href={`mailto:${SUPPORT_EMAIL}`} style={{ color: isDark ? '#2affff' : '#2563eb', fontWeight: 700 }}>
+                {SUPPORT_EMAIL}
+              </a>
+              .
+            </Typography>
+          </Box>
+
+          <Box>
+            <Typography variant="h2" sx={headingSx}>
+              3. Examination Rules and Academic Integrity
+            </Typography>
+            <Typography sx={textSx}>
+              During scheduled quizzes and coding examinations on {SITE_NAME}, candidates must comply with all proctoring,
+              browser-window, and timing constraints communicated by faculty coordinators. Copying exam questions, seeking
+              external assistance, automating answers, tampering with timers or API requests, or bypassing submission rules may
+              result in automated disqualification, score invalidation, and institutional disciplinary action.
+            </Typography>
+          </Box>
+
+          <Box>
+            <Typography variant="h2" sx={headingSx}>
+              4. Intellectual Property Rights
+            </Typography>
+            <Typography sx={textSx}>
+              Platform design, branding, original Computer Science educational articles, study guides, structured question banks,
+              and assessment software belong to {SITE_NAME} and respective academic authors. Small code examples published inside
+              public tutorials may be practiced freely for individual study, but bulk republishing, mirror scraping, or
+              commercial resale of site content is not permitted.
+            </Typography>
+          </Box>
+
+          <Box>
+            <Typography variant="h2" sx={headingSx}>
+              5. Acceptable Use and Security Conduct
+            </Typography>
+            <Typography sx={textSx}>
+              Users must not attempt to probe, overload, inject malicious payloads into coding sandboxes, scrape site routes with
+              automated bots against `robots.txt` policies, interfere with legitimate student assessments, or generate fraudulent
+              interactions or invalid clicks on advertisements when present.
+            </Typography>
+          </Box>
+
+          <Box>
+            <Typography variant="h2" sx={headingSx}>
+              6. Limitation of Liability
+            </Typography>
+            <Typography sx={textSx}>
+              {SITE_NAME} provides educational materials and assessment software on an &ldquo;as is&rdquo; and &ldquo;as
+              available&rdquo; basis. To the fullest extent permitted by law, {SITE_NAME} and its maintainers shall not be liable
+              for indirect, incidental, or consequential damages arising from temporary hosting outages, local internet failures,
+              or third-party code execution delays. Please also review our{' '}
+              <Link to="/disclaimer" style={{ color: isDark ? '#2affff' : '#2563eb', fontWeight: 700 }}>
+                Platform Disclaimer
+              </Link>
+              .
+            </Typography>
+          </Box>
+
+          <Box>
+            <Typography variant="h2" sx={headingSx}>
+              7. Changes to Terms
+            </Typography>
+            <Typography sx={textSx}>
+              We may revise these Terms and Conditions as new academic modules, security controls, or regulatory requirements are
+              introduced. Updated terms become effective upon posting on this page with a revised &ldquo;Last Updated&rdquo; date.
+              Continued use of the website following updates constitutes acceptance of the revised terms.
+            </Typography>
+          </Box>
+        </Stack>
+      </Paper>
     </PublicPageLayout>
   );
-};
-
-export default TermsAndConditions;
+}

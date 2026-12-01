@@ -51,7 +51,9 @@ const normalizeOrigin = (value) => String(value || '').trim().replace(/\/+$/, ''
 
 const ALLOWED_ORIGINS = new Set(
   [
-    // Primary production frontend
+    // Primary production frontend (custom domain + Vercel deployment)
+    'https://gnitsquizexams.in',
+    'https://www.gnitsquizexams.in',
     'https://gnitsquizexams.vercel.app',
     // Active deployment aliases retained explicitly (remove once decommissioned)
     'https://gnitsexam-sai-rohiths-projects-8e0f4003.vercel.app',
@@ -117,6 +119,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-XSS-Protection', '1; mode=block');
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   next();
 });
 

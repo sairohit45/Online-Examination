@@ -11,7 +11,6 @@ import {
   Storage, Memory, AccountTree, FolderZip, DeviceUnknown, ReportProblem
 } from '@mui/icons-material';
 import StudentLayout from '@/components/layouts/StudentLayout';
-import AdBanner from '@/components/AdBanner';
 import { useStudentAuth } from '@/context/StudentAuthContext';
 import { codingAPI } from '@/lib/api';
 
@@ -313,8 +312,6 @@ export default function CodingPracticeSetup() {
             )}
           </Box>
         </Paper>
-
-        <AdBanner />
 
       </Container>
     </StudentLayout>
