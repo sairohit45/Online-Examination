@@ -1,6 +1,6 @@
 import React from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Box, Container, Typography, Stack, Button, Divider } from '@mui/material';
+import { Box, Container, Typography, Stack, Button } from '@mui/material';
 import gnitsLogo from '@/assets/gnits-logo.webp';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import { useThemeContext } from '@/context/ThemeContext';
@@ -19,6 +19,13 @@ const NAV_LINKS = [
   { label: 'Terms', path: '/terms-and-conditions' },
 ];
 
+const FOOTER_LINKS = [
+  { label: 'About', path: '/about' },
+  { label: 'Contact', path: '/contact' },
+  { label: 'Privacy Policy', path: '/privacy-policy' },
+  { label: 'Terms & Conditions', path: '/terms-and-conditions' },
+];
+
 /**
  * Shared responsive shell for public landing, informational, and legal pages.
  * Provides consistent branding, theme toggle, navigation links, and footer.
@@ -28,6 +35,10 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
   const isDark = mode === 'dark';
   const location = useLocation();
   const { settings } = useBranding();
+  const isHome = location.pathname === '/';
+
+  const brandTitle = settings.login_header_title || 'GNITS Portal';
+  const brandSubtitle = settings.login_header_subtitle || 'EXAMINATION SYSTEM';
 
   return (
     <Box
@@ -112,7 +123,7 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                 <Box
                   component="img"
                   src={settings.login_logo || gnitsLogo}
-                  alt="Online Examination Logo"
+                  alt={brandTitle}
                   sx={{ width: '100%', height: '100%', objectFit: 'contain' }}
                 />
               </Box>
@@ -126,7 +137,7 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                     lineHeight: 1.15,
                   }}
                 >
-                  {settings.login_header_title || 'GNITS Portal'}
+                  {brandTitle}
                 </Typography>
                 <Typography
                   sx={{
@@ -136,7 +147,7 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
                     letterSpacing: 1.4,
                   }}
                 >
-                  {settings.login_header_subtitle || 'EXAMINATION SYSTEM'}
+                  {brandSubtitle}
                 </Typography>
               </Box>
             </Box>
@@ -180,28 +191,30 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
               })}
             </Stack>
 
-            {/* Actions */}
+            {/* Actions: show Sign In link only on subpages since Home already embeds the login card */}
             <Stack direction="row" spacing={1.2} alignItems="center">
-              <Button
-                component={Link}
-                to="/student/login"
-                variant="outlined"
-                size="small"
-                sx={{
-                  display: { xs: 'none', sm: 'inline-flex' },
-                  borderRadius: '10px',
-                  textTransform: 'none',
-                  fontWeight: 700,
-                  borderColor: isDark ? 'rgba(42,255,255,0.35)' : 'rgba(37,99,235,0.35)',
-                  color: isDark ? '#2affff' : '#2563eb',
-                  '&:hover': {
-                    borderColor: isDark ? '#2affff' : '#2563eb',
-                    bgcolor: isDark ? 'rgba(42,255,255,0.08)' : 'rgba(37,99,235,0.06)',
-                  },
-                }}
-              >
-                Portal Login
-              </Button>
+              {!isHome && (
+                <Button
+                  component={Link}
+                  to="/student/login"
+                  variant="outlined"
+                  size="small"
+                  sx={{
+                    display: { xs: 'none', sm: 'inline-flex' },
+                    borderRadius: '10px',
+                    textTransform: 'none',
+                    fontWeight: 700,
+                    borderColor: isDark ? 'rgba(42,255,255,0.35)' : 'rgba(37,99,235,0.35)',
+                    color: isDark ? '#2affff' : '#2563eb',
+                    '&:hover': {
+                      borderColor: isDark ? '#2affff' : '#2563eb',
+                      bgcolor: isDark ? 'rgba(42,255,255,0.08)' : 'rgba(37,99,235,0.06)',
+                    },
+                  }}
+                >
+                  Sign In
+                </Button>
+              )}
               <ThemeToggle variant="default" />
             </Stack>
           </Stack>
@@ -269,15 +282,14 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
             alignItems="center"
             spacing={2}
           >
-            <Typography variant="body2" sx={{ color: isDark ? 'rgba(255,255,255,0.55)' : 'rgba(0,0,0,0.55)', fontWeight: 600 }}>
-              {settings.login_footer_text || 'Online Examination & Coding Practice Portal'}
+            <Typography
+              variant="body2"
+              sx={{ color: isDark ? 'rgba(255,255,255,0.55)' : 'rgba(0,0,0,0.55)', fontWeight: 600 }}
+            >
+              {settings.login_footer_text || `© ${new Date().getFullYear()} ${brandTitle}`}
             </Typography>
             <Stack direction="row" spacing={2.5} flexWrap="wrap" justifyContent="center" useFlexGap>
-              {[
-                ...NAV_LINKS,
-                { label: 'Student Login', path: '/student/login' },
-                { label: 'Register', path: '/student/register' },
-              ].map((link) => (
+              {FOOTER_LINKS.map((link) => (
                 <Typography
                   key={link.path}
                   component={Link}
@@ -297,17 +309,6 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
               ))}
             </Stack>
           </Stack>
-          <Divider sx={{ my: 2, borderColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)' }} />
-          <Typography
-            variant="caption"
-            sx={{
-              display: 'block',
-              textAlign: 'center',
-              color: isDark ? 'rgba(255,255,255,0.35)' : 'rgba(0,0,0,0.45)',
-            }}
-          >
-            © {new Date().getFullYear()} Online Examination Portal. For academic practice, quizzes, and coding assessments.
-          </Typography>
         </Container>
       </Box>
     </Box>
