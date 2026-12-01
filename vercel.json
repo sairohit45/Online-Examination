@@ -25,7 +25,7 @@
       ]
     },
     {
-      "source": "/(admin|it-admin|exam|direct-exam|result)",
+      "source": "/(admin|it-admin|exam|direct-exam|result|search|progress)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]

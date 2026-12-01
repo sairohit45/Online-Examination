@@ -9,6 +9,7 @@ import { ExamProvider } from '@/context/ExamContext';
 import { AdminProvider } from '@/context/AdminContext';
 import { ITAdminProvider } from '@/context/ITAdminContext';
 import { StudentAuthProvider } from '@/context/StudentAuthContext';
+import { LearningProgressProvider } from '@/context/LearningProgressContext';
 import { CookieConsentProvider } from '@/context/CookieConsentContext';
 import { ThemeContextProvider, useThemeContext } from '@/context/ThemeContext';
 import { BrandingProvider } from '@/context/BrandingContext';
@@ -24,8 +25,10 @@ import LearnHub from './pages/public/LearnHub';
 import ArticleDetail from './pages/public/ArticleDetail';
 import ProgrammingGuide from './pages/public/ProgrammingGuide';
 import ComputerScienceHub from './pages/public/ComputerScienceHub';
+import SubjectDetail from './pages/public/SubjectDetail';
 import CodingPracticeGuide from './pages/public/CodingPracticeGuide';
 import StudyResources from './pages/public/StudyResources';
+import InterviewPreparation from './pages/public/InterviewPreparation';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import About from './pages/About';
 import Contact from './pages/Contact';
@@ -78,6 +81,12 @@ const ITAdminDashboard = lazy(() => import('./pages/it-admin/Dashboard'));
 const WorkshopRegister = lazy(() => import('./pages/public/WorkshopRegister'));
 const FDPRegister = lazy(() => import('./pages/public/FDPRegister'));
 
+/* Lazy-loaded Phase D Interactive Practice & Utility Pages */
+const McqPractice = lazy(() => import('./pages/public/McqPractice'));
+const CodingPlayground = lazy(() => import('./pages/public/CodingPlayground'));
+const SearchPage = lazy(() => import('./pages/public/SearchPage'));
+const LearningProgressPage = lazy(() => import('./pages/public/LearningProgressPage'));
+
 const PageLoader = () => (
   <Box
     sx={{
@@ -112,7 +121,8 @@ const App = () => (
               <AdminProvider>
                 <ITAdminProvider>
                   <StudentAuthProvider>
-                    <ExamProvider>
+                    <LearningProgressProvider>
+                      <ExamProvider>
                       <Toaster />
                       <Sonner />
                       <PrivateRouteSeoGuard />
@@ -124,8 +134,16 @@ const App = () => (
                           <Route path="/learn/:slug" element={<ArticleDetail />} />
                           <Route path="/programming" element={<ProgrammingGuide />} />
                           <Route path="/computer-science" element={<ComputerScienceHub />} />
+                          <Route path="/subjects" element={<ComputerScienceHub />} />
+                          <Route path="/subjects/:subjectId" element={<SubjectDetail />} />
                           <Route path="/coding-practice" element={<CodingPracticeGuide />} />
                           <Route path="/resources" element={<StudyResources />} />
+                          <Route path="/interview-preparation" element={<InterviewPreparation />} />
+                          <Route path="/mcq-practice" element={<McqPractice />} />
+                          <Route path="/playground" element={<CodingPlayground />} />
+                          <Route path="/daily-challenge" element={<CodingPlayground />} />
+                          <Route path="/search" element={<SearchPage />} />
+                          <Route path="/progress" element={<LearningProgressPage />} />
 
                           {/* Public Legal & Policy Pages */}
                           <Route path="/privacy-policy" element={<PrivacyPolicy />} />
@@ -196,6 +214,7 @@ const App = () => (
                         </Routes>
                       </Suspense>
                     </ExamProvider>
+                    </LearningProgressProvider>
                   </StudentAuthProvider>
                 </ITAdminProvider>
               </AdminProvider>

@@ -3,17 +3,19 @@
  */
 
 export const SITE_NAME = 'GNITS Portal';
-export const SITE_FULL_NAME = 'GNITS Portal – Online Examination & Learning System';
+export const SITE_FULL_NAME = 'GNITS Portal – Online Examination & Learning Platform';
 
 /**
- * Preferred canonical production domain (custom domain).
- * Can be overridden via VITE_SITE_URL when staging locally.
+ * Primary production canonical domain.
+ * Secondary apex domain (https://gnitsquizexams.in) and Vercel URL remain supported
+ * for redirects and CORS without duplicating SEO canonicals.
  */
 export const CANONICAL_ORIGIN = (
   (import.meta.env.VITE_SITE_URL as string | undefined)?.trim() ||
-  'https://gnitsquizexams.in'
+  'https://www.gnitsquizexams.in'
 ).replace(/\/+$/, '');
 
+export const SECONDARY_ORIGIN = 'https://gnitsquizexams.in';
 export const VERCEL_ORIGIN = 'https://gnitsquizexams.vercel.app';
 
 export const SUPPORT_EMAIL = 'sairohit4531@gmail.com';

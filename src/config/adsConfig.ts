@@ -34,8 +34,10 @@ export const AD_ALLOWED_ROUTES: readonly string[] = [
   '/learn',
   '/programming',
   '/computer-science',
+  '/subjects',
   '/coding-practice',
   '/resources',
+  '/interview-preparation',
   '/about',
 ];
 
@@ -50,6 +52,11 @@ export const AD_BLOCKED_PREFIXES: readonly string[] = [
   '/admin',
   '/it-admin',
   '/events',
+  '/mcq-practice',
+  '/playground',
+  '/daily-challenge',
+  '/search',
+  '/progress',
   '/privacy-policy',
   '/terms-and-conditions',
   '/disclaimer',
@@ -69,6 +76,11 @@ export const AUTO_ADS_EXCLUDED_PATHS: readonly string[] = [
   '/admin*',
   '/it-admin*',
   '/events*',
+  '/mcq-practice*',
+  '/playground*',
+  '/daily-challenge*',
+  '/search*',
+  '/progress*',
   '/privacy-policy*',
   '/terms-and-conditions*',
   '/disclaimer*',
@@ -96,6 +108,10 @@ export function isAdAllowedOnRoute(pathname: string): boolean {
   }
 
   if (path.startsWith('/learn/') && path.length > '/learn/'.length) {
+    return true;
+  }
+
+  if (path.startsWith('/subjects/') && path.length > '/subjects/'.length) {
     return true;
   }
 

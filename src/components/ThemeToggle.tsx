@@ -10,14 +10,17 @@ export function ThemeToggle({ variant = 'header' }: { variant?: 'header' | 'defa
 
   return (
     <Tooltip title={title}>
-      <IconButton 
-        onClick={toggleTheme} 
+      <IconButton
+        onClick={toggleTheme}
+        aria-label={title}
         sx={variant === 'header' ? {
           bgcolor: 'rgba(255,255,255,0.12)',
           color: '#ffffff',
           borderRadius: '12px',
+          minWidth: 44,
+          minHeight: 44,
           p: '8px',
-          '&:hover': { 
+          '&:hover': {
             bgcolor: 'rgba(255,255,255,0.22)',
             transform: 'rotate(12deg)',
           },
@@ -27,8 +30,10 @@ export function ThemeToggle({ variant = 'header' }: { variant?: 'header' | 'defa
           bgcolor: 'var(--background)',
           color: 'var(--text-primary)',
           borderRadius: '12px',
+          minWidth: 44,
+          minHeight: 44,
           p: '8px',
-          '&:hover': { 
+          '&:hover': {
             bgcolor: 'var(--border-subtle)',
             transform: 'rotate(12deg)',
           },

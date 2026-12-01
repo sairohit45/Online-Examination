@@ -1,5 +1,6 @@
 const express = require('express');
 const router = express.Router();
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const db = require('../config/db');
@@ -8,10 +9,32 @@ const {
   MASTER_ROLL_NUMBER,
   MASTER_PASSWORD,
   MASTER_PROFILE,
+  isMasterConfigured,
   isMasterRoll,
 } = require('../utils/masterStudent');
 
 const otpStore = {}; // Temporary memory store for OTPs
+const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
+const isSuperDept = (d) =>
+  !!d && SUPER_DEPTS.includes(String(d).replace(/[\s()._-]/g, '').toUpperCase());
+
+// Middleware: verify either IT Admin or Department Admin token
+const requireAdminOrITAdmin = (req, res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith('Bearer ')) {
+    return res.status(401).json({ message: 'No token provided' });
+  }
+  try {
+    const decoded = jwt.verify(authHeader.split(' ')[1], process.env.JWT_SECRET);
+    if (decoded.role !== 'itadmin' && decoded.role !== 'admin') {
+      return res.status(403).json({ message: 'Access denied' });
+    }
+    req.actor = decoded;
+    next();
+  } catch {
+    return res.status(401).json({ message: 'Invalid or expired token' });
+  }
+};
 
 // ==================== STUDENT AUTH ====================
 
@@ -133,14 +156,18 @@ router.post('/forgot-password', async (req, res) => {
     if (!email) return res.status(400).json({ message: 'Email is required' });
     email = email.trim().toLowerCase();
 
-    // Bypass for Test Mode
-    if (email !== 'test@test.com') {
-      const [rows] = await db.query('SELECT * FROM students WHERE email = ?', [email]);
+    const testBypassEnabled =
+      email === 'test@test.com' &&
+      process.env.NODE_ENV !== 'production' &&
+      process.env.ALLOW_TEST_OTP_BYPASS === 'true';
+
+    if (!testBypassEnabled) {
+      const [rows] = await db.query('SELECT id FROM students WHERE email = ?', [email]);
       if (rows.length === 0) return res.status(404).json({ message: 'User not found with this email' });
     }
 
-    const otp = (email === 'test@test.com') ? '123456' : Math.floor(100000 + Math.random() * 900000).toString();
-    otpStore[email] = { otp, expires: Date.now() + 10 * 60 * 1000 };
+    const otp = testBypassEnabled ? '123456' : crypto.randomInt(100000, 1000000).toString();
+    otpStore[email] = { otp, expires: Date.now() + 10 * 60 * 1000, attempts: 0 };
 
     // Wait for the email to be sent, and return clear details if it fails.
     const result = await sendOTP(email, otp);
@@ -166,14 +193,27 @@ router.post('/reset-password', async (req, res) => {
     email = email.trim().toLowerCase();
 
     const record = otpStore[email];
-    if (!record || record.otp !== otp || record.expires < Date.now()) {
+    if (!record || record.expires < Date.now()) {
+      delete otpStore[email];
+      return res.status(400).json({ message: 'Invalid or expired OTP' });
+    }
+
+    if (record.otp !== String(otp).trim()) {
+      record.attempts = (record.attempts || 0) + 1;
+      if (record.attempts >= 5) {
+        delete otpStore[email];
+        return res.status(429).json({ message: 'Too many invalid OTP attempts. Please request a new OTP.' });
+      }
       return res.status(400).json({ message: 'Invalid or expired OTP' });
     }
     
     delete otpStore[email];
 
-    // Bypass for Test Mode
-    if (email === 'test@test.com') {
+    if (
+      email === 'test@test.com' &&
+      process.env.NODE_ENV !== 'production' &&
+      process.env.ALLOW_TEST_OTP_BYPASS === 'true'
+    ) {
       return res.json({ message: 'Password reset successfully (TEST MODE)' });
     }
 
@@ -472,8 +512,8 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
   }
 });
 
-// Debug submissions helper endpoint
-router.get('/debug-submissions', async (req, res) => {
+// Debug submissions helper endpoint (Admin / IT Admin only)
+router.get('/debug-submissions', requireAdminOrITAdmin, async (req, res) => {
   try {
     const [rows] = await db.query('SELECT id, student_id, question_id, exam_id, score, status, created_at FROM code_submissions ORDER BY created_at DESC LIMIT 50');
     res.json(rows);
@@ -667,13 +707,24 @@ router.post('/update-email', studentAuth, async (req, res) => {
   }
 });
 
-// ==================== IT ADMIN: MANAGE STUDENTS ====================
+// ==================== IT ADMIN & ADMIN: MANAGE STUDENTS ====================
 
-// Get all students (for IT Admin)
-router.get('/all', async (req, res) => {
+// Get all students (Requires IT Admin or Admin token; only IT Admin receives plain_password)
+router.get('/all', requireAdminOrITAdmin, async (req, res) => {
   try {
-    const { department, year, semester, section } = req.query;
-    let query = 'SELECT id, roll_number, plain_password, full_name, department, section, year, semester, created_at FROM students WHERE 1=1';
+    let { department, year, semester, section } = req.query;
+    const isITAdmin = req.actor.role === 'itadmin';
+
+    // Department-scoped admins can only inspect students in their own department
+    if (!isITAdmin && req.actor.department && !isSuperDept(req.actor.department)) {
+      department = req.actor.department;
+    }
+
+    const columns = isITAdmin
+      ? 'id, roll_number, plain_password, full_name, department, section, year, semester, created_at'
+      : 'id, roll_number, full_name, department, section, year, semester, created_at';
+
+    let query = `SELECT ${columns} FROM students WHERE 1=1`;
     const params = [];
     if (department) { query += ' AND department = ?'; params.push(department); }
     if (year) { query += ' AND year = ?'; params.push(year); }
@@ -687,9 +738,20 @@ router.get('/all', async (req, res) => {
   }
 });
 
-// Delete student (for IT Admin)
-router.delete('/:id', async (req, res) => {
+// Delete student (Requires IT Admin or authorized Admin token)
+router.delete('/:id', requireAdminOrITAdmin, async (req, res) => {
   try {
+    const isITAdmin = req.actor.role === 'itadmin';
+    if (!isITAdmin && req.actor.department && !isSuperDept(req.actor.department)) {
+      const [rows] = await db.query('SELECT department FROM students WHERE id = ?', [req.params.id]);
+      if (rows.length === 0) return res.status(404).json({ message: 'Student not found' });
+      const adminDept = req.actor.department.replace(/[\s()]/g, '').toUpperCase();
+      const stuDept = String(rows[0].department || '').replace(/[\s()]/g, '').toUpperCase();
+      if (adminDept !== stuDept) {
+        return res.status(403).json({ message: 'Forbidden: Cannot delete students outside your department' });
+      }
+    }
+
     await db.query('DELETE FROM students WHERE id = ?', [req.params.id]);
     res.json({ message: 'Student deleted' });
   } catch (error) {
@@ -697,22 +759,26 @@ router.delete('/:id', async (req, res) => {
   }
 });
 
-// Promote students (for IT Admin)
-router.post('/promote', async (req, res) => {
+// Promote students (Requires IT Admin or authorized Admin token)
+router.post('/promote', requireAdminOrITAdmin, async (req, res) => {
   try {
-    const { department, fromYear, fromSem, toYear, toSem } = req.body;
+    let { department, fromYear, fromSem, toYear, toSem } = req.body;
     if (!fromYear || !fromSem || !toYear || !toSem) {
       return res.status(400).json({ message: 'From and To Year/Semester are required' });
     }
-    
+
+    if (req.actor.role !== 'itadmin' && req.actor.department && !isSuperDept(req.actor.department)) {
+      department = req.actor.department;
+    }
+
     let query = 'UPDATE students SET year = ?, semester = ? WHERE year = ? AND semester = ?';
     const params = [toYear, toSem, fromYear, fromSem];
-    
+
     if (department && department !== 'ALL') {
       query += ' AND department = ?';
       params.push(department);
     }
-    
+
     const [result] = await db.query(query, params);
     res.json({ message: `Successfully promoted ${result.affectedRows} students` });
   } catch (error) {

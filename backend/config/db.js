@@ -41,7 +41,7 @@ const pool = mysql.createPool({
   keepAliveInitialDelay: 10000,
   ssl: process.env.DB_SSL === 'true' ? {
     ca: caCert,
-    rejectUnauthorized: false
+    rejectUnauthorized: process.env.DB_SSL_STRICT === 'true'
   } : undefined
 });
 

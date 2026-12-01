@@ -2,121 +2,198 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <!-- Core Public Educational & Portal Pages -->
   <url>
-    <loc>https://gnitsquizexams.in/</loc>
+    <loc>https://www.gnitsquizexams.in/</loc>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn</loc>
+    <loc>https://www.gnitsquizexams.in/learn</loc>
     <changefreq>weekly</changefreq>
     <priority>0.9</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/programming</loc>
+    <loc>https://www.gnitsquizexams.in/programming</loc>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/computer-science</loc>
+    <loc>https://www.gnitsquizexams.in/computer-science</loc>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/coding-practice</loc>
+    <loc>https://www.gnitsquizexams.in/coding-practice</loc>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/resources</loc>
+    <loc>https://www.gnitsquizexams.in/resources</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/interview-preparation</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/mcq-practice</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/playground</loc>
+    <changefreq>weekly</changefreq>
+    <priority>0.85</priority>
+  </url>
+
+  <!-- 12 Dedicated Computer Science Subject Pages -->
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/c-programming</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/cpp-programming</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/java-programming</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/python-programming</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/dsa</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/dbms</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/operating-systems</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/computer-networks</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/oop</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/machine-learning</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/artificial-intelligence</loc>
+    <changefreq>monthly</changefreq>
+    <priority>0.85</priority>
+  </url>
+  <url>
+    <loc>https://www.gnitsquizexams.in/subjects/web-development</loc>
     <changefreq>monthly</changefreq>
     <priority>0.85</priority>
   </url>
 
   <!-- Computer Science & Programming Learning Articles -->
   <url>
-    <loc>https://gnitsquizexams.in/learn/c-pointers-and-memory-fundamentals</loc>
+    <loc>https://www.gnitsquizexams.in/learn/c-pointers-and-memory-fundamentals</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/cpp-stl-containers-and-references</loc>
+    <loc>https://www.gnitsquizexams.in/learn/cpp-stl-containers-and-references</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/java-collections-and-oop-fundamentals</loc>
+    <loc>https://www.gnitsquizexams.in/learn/java-collections-and-oop-fundamentals</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/python-data-structures-and-comprehensions</loc>
+    <loc>https://www.gnitsquizexams.in/learn/python-data-structures-and-comprehensions</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/time-complexity-and-sliding-window-dsa</loc>
+    <loc>https://www.gnitsquizexams.in/learn/time-complexity-and-sliding-window-dsa</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/sql-joins-and-database-normalization</loc>
+    <loc>https://www.gnitsquizexams.in/learn/sql-joins-and-database-normalization</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/os-process-scheduling-and-deadlocks</loc>
+    <loc>https://www.gnitsquizexams.in/learn/os-process-scheduling-and-deadlocks</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/tcp-ip-http-and-computer-networks</loc>
+    <loc>https://www.gnitsquizexams.in/learn/tcp-ip-http-and-computer-networks</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/object-oriented-programming-four-pillars</loc>
+    <loc>https://www.gnitsquizexams.in/learn/object-oriented-programming-four-pillars</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/machine-learning-train-test-evaluation</loc>
+    <loc>https://www.gnitsquizexams.in/learn/machine-learning-train-test-evaluation</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/artificial-intelligence-search-algorithms</loc>
+    <loc>https://www.gnitsquizexams.in/learn/artificial-intelligence-search-algorithms</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/learn/modern-web-development-rest-and-spa</loc>
+    <loc>https://www.gnitsquizexams.in/learn/modern-web-development-rest-and-spa</loc>
     <changefreq>monthly</changefreq>
     <priority>0.8</priority>
   </url>
 
   <!-- Legal & Trust Information Pages -->
   <url>
-    <loc>https://gnitsquizexams.in/about</loc>
+    <loc>https://www.gnitsquizexams.in/about</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/contact</loc>
+    <loc>https://www.gnitsquizexams.in/contact</loc>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/privacy-policy</loc>
+    <loc>https://www.gnitsquizexams.in/privacy-policy</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/terms-and-conditions</loc>
+    <loc>https://www.gnitsquizexams.in/terms-and-conditions</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>
   <url>
-    <loc>https://gnitsquizexams.in/disclaimer</loc>
+    <loc>https://www.gnitsquizexams.in/disclaimer</loc>
     <changefreq>monthly</changefreq>
     <priority>0.6</priority>
   </url>

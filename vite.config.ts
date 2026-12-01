@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type PluginOption } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
 
@@ -63,7 +63,7 @@ export default defineConfig(({ mode }) => {
     plugins: ([
       react(),
       mode === "development" && componentTagger ? componentTagger() : null,
-    ].filter(Boolean) as any),
+    ].filter(Boolean) as PluginOption[]),
     resolve: {
       alias: {
         "@": path.resolve(__dirname, "./src"),

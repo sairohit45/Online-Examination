@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
   Box,
@@ -5,6 +6,7 @@ import {
   Chip,
   Divider,
   Grid,
+  LinearProgress,
   Paper,
   Stack,
   Typography,
@@ -13,26 +15,75 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Bookmark,
+  BookmarkCheck,
+  Check,
   CheckCircle2,
   Clock,
   Code2,
   Compass,
+  Copy,
   HelpCircle,
   Lightbulb,
+  Printer,
+  Share2,
+  Terminal,
 } from 'lucide-react';
 import PublicPageLayout from '@/components/PublicPageLayout';
 import PublicBreadcrumbs from '@/components/PublicBreadcrumbs';
 import SeoHead from '@/components/SeoHead';
 import AdBanner from '@/components/AdBanner';
-import { getArticleBySlug, getRelatedArticles } from '@/data/learningContent';
+import { LEARNING_ARTICLES, getArticleBySlug, getRelatedArticles } from '@/data/learningContent';
+import { getSubjectPageById } from '@/data/subjectCatalog';
+import { useLearningProgress } from '@/context/LearningProgressContext';
 import { CANONICAL_ORIGIN, SITE_NAME } from '@/config/siteConfig';
+import { getSurfaceTokens } from '@/theme/designTokens';
 import { useThemeContext } from '@/context/ThemeContext';
+
+const TOC_ITEMS = [
+  { id: 'overview', label: 'Introduction & Objectives' },
+  { id: 'explanation', label: 'Detailed Explanation' },
+  { id: 'concepts', label: 'Important Concepts' },
+  { id: 'code-walkthrough', label: 'Code & Expected Output' },
+  { id: 'applications', label: 'Applications & Mistakes' },
+  { id: 'faqs', label: 'FAQs & Key Takeaways' },
+];
 
 export default function ArticleDetail() {
   const { slug } = useParams<{ slug: string }>();
   const { mode } = useThemeContext();
-  const isDark = mode === 'dark';
+  const tokens = getSurfaceTokens(mode);
+  const {
+    progress,
+    toggleBookmarkArticle,
+    toggleCompleteArticle,
+    setLastVisited,
+  } = useLearningProgress();
+
   const article = getArticleBySlug(slug);
+  const [scrollPct, setScrollPct] = useState(0);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  useEffect(() => {
+    if (!article) return;
+    setLastVisited(`/learn/${article.slug}`, article.title);
+  }, [article, setLastVisited]);
+
+  useEffect(() => {
+    const onScroll = () => {
+      const doc = document.documentElement;
+      const total = doc.scrollHeight - doc.clientHeight;
+      if (total <= 0) {
+        setScrollPct(100);
+        return;
+      }
+      setScrollPct(Math.min(100, Math.max(0, Math.round((window.scrollY / total) * 100))));
+    };
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [slug]);
 
   if (!article) {
     return (
@@ -42,15 +93,14 @@ export default function ArticleDetail() {
           description="The requested educational guide could not be found."
           noIndex
         />
-        <Paper sx={{ p: 5, borderRadius: '24px', textAlign: 'center' }}>
-          <Typography variant="h4" sx={{ fontWeight: 900, mb: 1.5 }}>
+        <Paper sx={{ ...tokens.cardSx, p: 5, textAlign: 'center' }}>
+          <Typography variant="h4" component="h1" sx={{ fontWeight: 900, mb: 1.5 }}>
             Article Not Found
           </Typography>
-          <Typography variant="body1" sx={{ mb: 3, opacity: 0.75 }}>
-            The requested tutorial could not be found. Browse all available Computer Science guides
-            in our Learning Hub.
+          <Typography variant="body1" sx={{ mb: 3, color: tokens.textSecondary }}>
+            The requested tutorial could not be found. Browse all available Computer Science guides in our Learning Hub.
           </Typography>
-          <Button component={Link} to="/learn" variant="contained">
+          <Button component={Link} to="/learn" variant="contained" sx={{ borderRadius: '12px', textTransform: 'none', fontWeight: 700 }}>
             Browse Learning Hub
           </Button>
         </Paper>
@@ -59,13 +109,23 @@ export default function ArticleDetail() {
   }
 
   const related = getRelatedArticles(article);
+  const subject = getSubjectPageById(article.subjectId);
+  const currentIdx = LEARNING_ARTICLES.findIndex((a) => a.slug === article.slug);
+  const prevArticle = currentIdx > 0 ? LEARNING_ARTICLES[currentIdx - 1] : null;
+  const nextArticle = currentIdx >= 0 && currentIdx < LEARNING_ARTICLES.length - 1 ? LEARNING_ARTICLES[currentIdx + 1] : null;
 
-  const cardSx = {
-    borderRadius: '20px',
-    bgcolor: isDark ? 'rgba(15, 23, 42, 0.72)' : '#ffffff',
-    border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}`,
-    boxShadow: isDark ? '0 10px 30px rgba(0,0,0,0.35)' : '0 10px 30px rgba(15,23,42,0.05)',
+  const isBookmarked = progress.bookmarkedArticles.includes(article.slug);
+  const isCompleted = progress.completedArticles.includes(article.slug);
+
+  const playgroundLangMap: Record<string, string> = {
+    c: 'c',
+    cpp: 'cpp',
+    java: 'java',
+    python: 'python',
+    javascript: 'js',
+    js: 'js',
   };
+  const playgroundLang = playgroundLangMap[article.codeExample.language.toLowerCase()];
 
   const jsonLd = [
     {
@@ -75,6 +135,10 @@ export default function ArticleDetail() {
       description: article.meaningAndIntro,
       articleSection: article.category,
       mainEntityOfPage: `${CANONICAL_ORIGIN}/learn/${article.slug}`,
+      author: {
+        '@type': 'Organization',
+        name: `${SITE_NAME} Educational Content Team`,
+      },
       publisher: {
         '@type': 'Organization',
         name: SITE_NAME,
@@ -87,15 +151,39 @@ export default function ArticleDetail() {
       itemListElement: [
         { '@type': 'ListItem', position: 1, name: 'Home', item: `${CANONICAL_ORIGIN}/` },
         { '@type': 'ListItem', position: 2, name: 'Learn', item: `${CANONICAL_ORIGIN}/learn` },
-        {
-          '@type': 'ListItem',
-          position: 3,
-          name: article.title,
-          item: `${CANONICAL_ORIGIN}/learn/${article.slug}`,
-        },
+        { '@type': 'ListItem', position: 3, name: article.title, item: `${CANONICAL_ORIGIN}/learn/${article.slug}` },
       ],
     },
   ];
+
+  const handleShare = async () => {
+    const shareUrl = `${CANONICAL_ORIGIN}/learn/${article.slug}`;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: article.title, url: shareUrl });
+        return;
+      } catch {
+        // Fall through to clipboard copy if user cancels
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedLink(true);
+      setTimeout(() => setCopiedLink(false), 2000);
+    } catch {
+      setCopiedLink(false);
+    }
+  };
+
+  const handleCopyCode = async () => {
+    try {
+      await navigator.clipboard.writeText(article.codeExample.code);
+      setCopiedCode(true);
+      setTimeout(() => setCopiedCode(false), 1800);
+    } catch {
+      setCopiedCode(false);
+    }
+  };
 
   return (
     <PublicPageLayout maxWidth="md">
@@ -107,6 +195,25 @@ export default function ArticleDetail() {
         structuredData={jsonLd}
       />
 
+      {/* Reading Progress Indicator */}
+      <Box
+        className="no-print"
+        sx={{ position: 'fixed', top: 0, left: 0, right: 0, zIndex: 50, pointerEvents: 'none' }}
+      >
+        <LinearProgress
+          variant="determinate"
+          value={scrollPct}
+          aria-label="Article reading progress"
+          sx={{
+            height: 3,
+            bgcolor: 'transparent',
+            '& .MuiLinearProgress-bar': {
+              bgcolor: tokens.accent,
+            },
+          }}
+        />
+      </Box>
+
       <PublicBreadcrumbs
         items={[
           { label: 'Home', to: '/' },
@@ -116,28 +223,73 @@ export default function ArticleDetail() {
       />
 
       <Box component="article">
-        <Paper sx={{ ...cardSx, p: { xs: 3, md: 5 }, mb: 4 }}>
-          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" sx={{ mb: 2 }}>
-            <Chip
-              label={article.category}
-              size="small"
-              sx={{
-                fontWeight: 800,
-                bgcolor: isDark ? 'rgba(42,255,255,0.12)' : 'rgba(37,99,235,0.1)',
-                color: isDark ? '#2affff' : '#2563eb',
-              }}
-            />
-            <Stack direction="row" spacing={0.6} alignItems="center">
-              <Clock size={15} opacity={0.7} />
-              <Typography variant="caption" sx={{ fontWeight: 600, opacity: 0.75 }}>
-                {article.readingTime}
+        <Paper sx={{ ...tokens.cardSx, p: { xs: 3, md: 5 }, mb: 4 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1.5} sx={{ mb: 2 }}>
+            <Stack direction="row" spacing={1.2} alignItems="center" flexWrap="wrap">
+              <Chip
+                label={article.category}
+                size="small"
+                sx={{
+                  fontWeight: 800,
+                  bgcolor: tokens.isDark ? 'rgba(42,255,255,0.12)' : 'rgba(37,99,235,0.1)',
+                  color: tokens.accent,
+                }}
+              />
+              <Stack direction="row" spacing={0.6} alignItems="center">
+                <Clock size={15} opacity={0.75} />
+                <Typography variant="caption" sx={{ fontWeight: 700, color: tokens.textMuted }}>
+                  {article.readingTime}
+                </Typography>
+              </Stack>
+              <Typography variant="caption" sx={{ color: tokens.textMuted, fontWeight: 600 }}>
+                &bull; Prepared by {SITE_NAME} Editorial Team
               </Typography>
+            </Stack>
+
+            {/* Interactive Article Actions */}
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap className="no-print">
+              <Button
+                size="small"
+                variant={isBookmarked ? 'contained' : 'outlined'}
+                onClick={() => toggleBookmarkArticle(article.slug)}
+                startIcon={isBookmarked ? <BookmarkCheck size={15} /> : <Bookmark size={15} />}
+                sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+              >
+                {isBookmarked ? 'Bookmarked' : 'Bookmark'}
+              </Button>
+              <Button
+                size="small"
+                variant={isCompleted ? 'contained' : 'outlined'}
+                color={isCompleted ? 'success' : 'primary'}
+                onClick={() => toggleCompleteArticle(article.slug)}
+                startIcon={<CheckCircle2 size={15} />}
+                sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+              >
+                {isCompleted ? 'Completed' : 'Mark Complete'}
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={handleShare}
+                startIcon={copiedLink ? <Check size={15} /> : <Share2 size={15} />}
+                sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+              >
+                {copiedLink ? 'Link Copied' : 'Share'}
+              </Button>
+              <Button
+                size="small"
+                variant="outlined"
+                onClick={() => window.print()}
+                startIcon={<Printer size={15} />}
+                sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+              >
+                Print
+              </Button>
             </Stack>
           </Stack>
 
           <Typography
-            variant="h3"
-            component="h1"
+            variant="h1"
             sx={{
               fontWeight: 900,
               lineHeight: 1.2,
@@ -149,41 +301,102 @@ export default function ArticleDetail() {
             {article.title}
           </Typography>
 
-          {/* Meaning & Introduction */}
-          <Box component="section" sx={{ mb: 4 }}>
-            <Typography variant="h5" component="h2" sx={{ fontWeight: 800, mb: 1.2 }}>
-              Meaning and Introduction
+          {/* Table of Contents */}
+          <Box
+            component="nav"
+            aria-label="Table of contents"
+            className="no-print"
+            sx={{
+              p: 2.25,
+              mb: 4,
+              borderRadius: '14px',
+              bgcolor: tokens.surfaceSubtle,
+              border: tokens.border,
+            }}
+          >
+            <Typography variant="caption" sx={{ display: 'block', fontWeight: 800, color: tokens.accent, mb: 1 }}>
+              ON THIS PAGE
             </Typography>
-            <Typography
-              variant="body1"
-              sx={{
-                lineHeight: 1.8,
-                color: isDark ? 'rgba(255,255,255,0.82)' : 'rgba(15,23,42,0.8)',
-              }}
-            >
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+              {TOC_ITEMS.map((item, idx) => (
+                <Typography
+                  key={item.id}
+                  component="a"
+                  href={`#${item.id}`}
+                  variant="caption"
+                  sx={{
+                    textDecoration: 'none',
+                    fontWeight: 700,
+                    color: tokens.textSecondary,
+                    '&:hover': { color: tokens.accent, textDecoration: 'underline' },
+                  }}
+                >
+                  {idx + 1}. {item.label}
+                </Typography>
+              ))}
+            </Stack>
+          </Box>
+
+          {/* Meaning & Introduction + Learning Objectives */}
+          <Box component="section" id="overview" sx={{ mb: 4, scrollMarginTop: 90 }}>
+            <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 800, mb: 1.2 }}>
+              Meaning, Introduction &amp; Learning Objectives
+            </Typography>
+            <Typography variant="body1" sx={{ lineHeight: 1.8, color: tokens.textSecondary, mb: 2 }}>
               {article.meaningAndIntro}
             </Typography>
+            {subject && (
+              <Grid container spacing={2}>
+                <Grid item xs={12} sm={7}>
+                  <Box sx={{ p: 2, borderRadius: '12px', bgcolor: tokens.surfaceSubtle, border: tokens.border, height: '100%' }}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 0.8 }}>
+                      Learning Objectives
+                    </Typography>
+                    {subject.learningObjectives.slice(0, 3).map((obj) => (
+                      <Typography key={obj} variant="body2" sx={{ color: tokens.textSecondary, mb: 0.5 }}>
+                        &bull; {obj}
+                      </Typography>
+                    ))}
+                  </Box>
+                </Grid>
+                <Grid item xs={12} sm={5}>
+                  <Box sx={{ p: 2, borderRadius: '12px', bgcolor: tokens.surfaceSubtle, border: tokens.border, height: '100%' }}>
+                    <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 0.8 }}>
+                      Prerequisites
+                    </Typography>
+                    {subject.prerequisites.map((pre) => (
+                      <Typography key={pre} variant="body2" sx={{ color: tokens.textSecondary, mb: 0.8 }}>
+                        {pre}
+                      </Typography>
+                    ))}
+                    <Button
+                      component={Link}
+                      to={`/subjects/${subject.slug}`}
+                      size="small"
+                      endIcon={<ArrowRight size={14} />}
+                      sx={{ p: 0, textTransform: 'none', fontWeight: 800 }}
+                    >
+                      Open {subject.shortTitle} Syllabus
+                    </Button>
+                  </Box>
+                </Grid>
+              </Grid>
+            )}
           </Box>
 
           {/* Detailed Explanation */}
-          <Box component="section" sx={{ mb: 4 }}>
-            <Typography variant="h5" component="h2" sx={{ fontWeight: 800, mb: 1.2 }}>
+          <Box component="section" id="explanation" sx={{ mb: 4, scrollMarginTop: 90 }}>
+            <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 800, mb: 1.2 }}>
               Detailed Explanation
             </Typography>
-            <Typography
-              variant="body1"
-              sx={{
-                lineHeight: 1.85,
-                color: isDark ? 'rgba(255,255,255,0.78)' : 'rgba(15,23,42,0.78)',
-              }}
-            >
+            <Typography variant="body1" sx={{ lineHeight: 1.85, color: tokens.textSecondary }}>
               {article.detailedExplanation}
             </Typography>
           </Box>
 
           {/* Important Concepts */}
-          <Box component="section" sx={{ mb: 4 }}>
-            <Typography variant="h5" component="h2" sx={{ fontWeight: 800, mb: 2 }}>
+          <Box component="section" id="concepts" sx={{ mb: 4, scrollMarginTop: 90 }}>
+            <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 800, mb: 2 }}>
               Important Concepts
             </Typography>
             <Grid container spacing={2}>
@@ -194,17 +407,14 @@ export default function ArticleDetail() {
                       p: 2.2,
                       height: '100%',
                       borderRadius: '14px',
-                      bgcolor: isDark ? 'rgba(255,255,255,0.03)' : '#f8fafc',
-                      border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}`,
+                      bgcolor: tokens.surfaceSubtle,
+                      border: tokens.border,
                     }}
                   >
-                    <Typography
-                      variant="subtitle2"
-                      sx={{ fontWeight: 800, mb: 0.6, color: isDark ? '#2affff' : '#2563eb' }}
-                    >
+                    <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 0.6, color: tokens.accent }}>
                       {concept.name}
                     </Typography>
-                    <Typography variant="body2" sx={{ lineHeight: 1.65, opacity: 0.85 }}>
+                    <Typography variant="body2" sx={{ lineHeight: 1.65, color: tokens.textSecondary }}>
                       {concept.description}
                     </Typography>
                   </Box>
@@ -214,41 +424,76 @@ export default function ArticleDetail() {
           </Box>
 
           {/* Practical & Code Example */}
-          <Box component="section" sx={{ mb: 4 }}>
-            <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.2 }}>
-              <Code2 size={22} color={isDark ? '#2affff' : '#2563eb'} />
-              <Typography variant="h5" component="h2" sx={{ fontWeight: 800 }}>
-                Practical Example &amp; Code Walkthrough
-              </Typography>
+          <Box component="section" id="code-walkthrough" sx={{ mb: 4, scrollMarginTop: 90 }}>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 1.2 }}>
+              <Stack direction="row" spacing={1} alignItems="center">
+                <Code2 size={22} color={tokens.accent} />
+                <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 800 }}>
+                  Practical Example &amp; Code Walkthrough
+                </Typography>
+              </Stack>
+              {playgroundLang && (
+                <Button
+                  component={Link}
+                  to={`/playground?lang=${playgroundLang}`}
+                  size="small"
+                  variant="outlined"
+                  startIcon={<Terminal size={14} />}
+                  className="no-print"
+                  sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+                >
+                  Open {playgroundLang.toUpperCase()} Playground
+                </Button>
+              )}
             </Stack>
-            <Typography variant="body1" sx={{ lineHeight: 1.75, mb: 2, opacity: 0.85 }}>
+
+            <Typography variant="body1" sx={{ lineHeight: 1.75, mb: 2, color: tokens.textSecondary }}>
               {article.practicalExample}
             </Typography>
 
-            <Box
-              component="pre"
-              sx={{
-                p: 2.5,
-                borderRadius: '14px',
-                overflowX: 'auto',
-                bgcolor: '#020617',
-                color: '#e2e8f0',
-                border: '1px solid rgba(42,255,255,0.18)',
-                fontFamily: "'JetBrains Mono', Consolas, monospace",
-                fontSize: '0.84rem',
-                lineHeight: 1.6,
-                mb: 2,
-              }}
-            >
-              <code>{article.codeExample.code}</code>
+            <Box sx={{ borderRadius: '14px', overflow: 'hidden', border: '1px solid rgba(42,255,255,0.18)', mb: 2 }}>
+              <Stack
+                direction="row"
+                justifyContent="space-between"
+                alignItems="center"
+                sx={{ px: 2, py: 1, bgcolor: '#0b1326', color: '#e2e8f0' }}
+              >
+                <Typography variant="caption" sx={{ fontFamily: 'monospace', fontWeight: 800 }}>
+                  {article.codeExample.language.toUpperCase()} Walkthrough
+                </Typography>
+                <Button
+                  size="small"
+                  onClick={handleCopyCode}
+                  className="no-print"
+                  startIcon={copiedCode ? <Check size={14} /> : <Copy size={14} />}
+                  sx={{ color: '#2affff', textTransform: 'none', fontWeight: 700, fontSize: '0.75rem' }}
+                >
+                  {copiedCode ? 'Copied' : 'Copy Code'}
+                </Button>
+              </Stack>
+              <Box
+                component="pre"
+                sx={{
+                  p: 2.5,
+                  m: 0,
+                  overflowX: 'auto',
+                  bgcolor: '#020617',
+                  color: '#e2e8f0',
+                  fontFamily: "'JetBrains Mono', Consolas, monospace",
+                  fontSize: '0.84rem',
+                  lineHeight: 1.6,
+                }}
+              >
+                <code>{article.codeExample.code}</code>
+              </Box>
             </Box>
 
             <Box
               sx={{
                 p: 2,
                 borderRadius: '14px',
-                bgcolor: isDark ? 'rgba(16,185,129,0.08)' : 'rgba(22,163,74,0.06)',
-                border: `1px solid ${isDark ? 'rgba(52,211,153,0.25)' : 'rgba(22,163,74,0.2)'}`,
+                bgcolor: tokens.isDark ? 'rgba(16,185,129,0.08)' : 'rgba(22,163,74,0.06)',
+                border: `1px solid ${tokens.isDark ? 'rgba(52,211,153,0.25)' : 'rgba(22,163,74,0.2)'}`,
                 mb: 1.5,
               }}
             >
@@ -269,7 +514,7 @@ export default function ArticleDetail() {
               </Box>
             </Box>
 
-            <Typography variant="body2" sx={{ lineHeight: 1.7, opacity: 0.85 }}>
+            <Typography variant="body2" sx={{ lineHeight: 1.7, color: tokens.textSecondary }}>
               <strong>Output explanation:</strong> {article.codeExample.outputExplanation}
             </Typography>
           </Box>
@@ -277,7 +522,7 @@ export default function ArticleDetail() {
           <AdBanner />
 
           {/* Real-world Applications & Common Mistakes */}
-          <Grid container spacing={2.5} sx={{ mb: 4 }}>
+          <Grid container spacing={2.5} id="applications" sx={{ mb: 4, scrollMarginTop: 90 }}>
             <Grid item xs={12} md={6}>
               <Box
                 component="section"
@@ -285,13 +530,13 @@ export default function ArticleDetail() {
                   p: 2.5,
                   height: '100%',
                   borderRadius: '16px',
-                  bgcolor: isDark ? 'rgba(255,255,255,0.03)' : '#f8fafc',
-                  border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}`,
+                  bgcolor: tokens.surfaceSubtle,
+                  border: tokens.border,
                 }}
               >
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
-                  <Compass size={18} color={isDark ? '#2affff' : '#2563eb'} />
-                  <Typography variant="h6" component="h2" sx={{ fontWeight: 800 }}>
+                  <Compass size={18} color={tokens.accent} />
+                  <Typography variant="h2" sx={{ fontSize: '1.15rem', fontWeight: 800 }}>
                     Real-World Applications
                   </Typography>
                 </Stack>
@@ -299,7 +544,7 @@ export default function ArticleDetail() {
                   {article.realWorldApplications.map((app) => (
                     <Stack key={app} direction="row" spacing={1} alignItems="flex-start">
                       <CheckCircle2 size={15} color="#22c55e" style={{ marginTop: 4, flexShrink: 0 }} />
-                      <Typography variant="body2" sx={{ lineHeight: 1.65 }}>
+                      <Typography variant="body2" sx={{ lineHeight: 1.65, color: tokens.textSecondary }}>
                         {app}
                       </Typography>
                     </Stack>
@@ -315,20 +560,20 @@ export default function ArticleDetail() {
                   p: 2.5,
                   height: '100%',
                   borderRadius: '16px',
-                  bgcolor: isDark ? 'rgba(245,158,11,0.06)' : 'rgba(245,158,11,0.06)',
+                  bgcolor: 'rgba(245,158,11,0.06)',
                   border: '1px solid rgba(245,158,11,0.22)',
                 }}
               >
                 <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.5 }}>
                   <AlertTriangle size={18} color="#f59e0b" />
-                  <Typography variant="h6" component="h2" sx={{ fontWeight: 800 }}>
+                  <Typography variant="h2" sx={{ fontSize: '1.15rem', fontWeight: 800 }}>
                     Common Mistakes
                   </Typography>
                 </Stack>
                 <Stack spacing={1}>
                   {article.commonMistakes.map((mistake) => (
-                    <Typography key={mistake} variant="body2" sx={{ lineHeight: 1.65 }}>
-                      • {mistake}
+                    <Typography key={mistake} variant="body2" sx={{ lineHeight: 1.65, color: tokens.textSecondary }}>
+                      &bull; {mistake}
                     </Typography>
                   ))}
                 </Stack>
@@ -337,10 +582,10 @@ export default function ArticleDetail() {
           </Grid>
 
           {/* FAQs */}
-          <Box component="section" sx={{ mb: 4 }}>
+          <Box component="section" id="faqs" sx={{ mb: 4, scrollMarginTop: 90 }}>
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 2 }}>
-              <HelpCircle size={20} color={isDark ? '#2affff' : '#2563eb'} />
-              <Typography variant="h5" component="h2" sx={{ fontWeight: 800 }}>
+              <HelpCircle size={20} color={tokens.accent} />
+              <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 800 }}>
                 Frequently Asked Questions
               </Typography>
             </Stack>
@@ -348,17 +593,12 @@ export default function ArticleDetail() {
               {article.faqs.map((faq) => (
                 <Box
                   key={faq.question}
-                  sx={{
-                    p: 2.2,
-                    borderRadius: '14px',
-                    bgcolor: isDark ? 'rgba(255,255,255,0.03)' : '#f8fafc',
-                    border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}`,
-                  }}
+                  sx={{ p: 2.2, borderRadius: '14px', bgcolor: tokens.surfaceSubtle, border: tokens.border }}
                 >
                   <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 0.6 }}>
                     {faq.question}
                   </Typography>
-                  <Typography variant="body2" sx={{ lineHeight: 1.65, opacity: 0.85 }}>
+                  <Typography variant="body2" sx={{ lineHeight: 1.65, color: tokens.textSecondary }}>
                     {faq.answer}
                   </Typography>
                 </Box>
@@ -369,32 +609,49 @@ export default function ArticleDetail() {
           {/* Key Takeaways */}
           <Box
             component="section"
+            id="takeaways"
             sx={{
               p: 2.5,
               borderRadius: '16px',
-              bgcolor: isDark ? 'rgba(42,255,255,0.06)' : 'rgba(37,99,235,0.05)',
-              border: `1px solid ${isDark ? 'rgba(42,255,255,0.2)' : 'rgba(37,99,235,0.16)'}`,
+              bgcolor: tokens.isDark ? 'rgba(42,255,255,0.06)' : 'rgba(37,99,235,0.05)',
+              border: tokens.accentBorder,
             }}
           >
             <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.2 }}>
-              <Lightbulb size={18} color={isDark ? '#2affff' : '#2563eb'} />
-              <Typography variant="h6" component="h2" sx={{ fontWeight: 800 }}>
-                Key Takeaways
+              <Lightbulb size={18} color={tokens.accent} />
+              <Typography variant="h2" sx={{ fontSize: '1.15rem', fontWeight: 800 }}>
+                Key Takeaways &amp; Practice Next Steps
               </Typography>
             </Stack>
-            <Stack spacing={0.8}>
+            <Stack spacing={0.8} sx={{ mb: 2 }}>
               {article.keyTakeaways.map((point) => (
                 <Stack key={point} direction="row" spacing={1} alignItems="flex-start">
-                  <CheckCircle2
-                    size={15}
-                    color={isDark ? '#2affff' : '#2563eb'}
-                    style={{ marginTop: 4, flexShrink: 0 }}
-                  />
+                  <CheckCircle2 size={15} color={tokens.accent} style={{ marginTop: 4, flexShrink: 0 }} />
                   <Typography variant="body2" sx={{ lineHeight: 1.65 }}>
                     {point}
                   </Typography>
                 </Stack>
               ))}
+            </Stack>
+            <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap className="no-print">
+              <Button
+                component={Link}
+                to={`/mcq-practice?subject=${article.subjectId}`}
+                variant="contained"
+                size="small"
+                sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 800, bgcolor: tokens.accent, color: tokens.accentTextOnFill }}
+              >
+                Practice MCQs on This Topic
+              </Button>
+              <Button
+                component={Link}
+                to="/interview-preparation"
+                variant="outlined"
+                size="small"
+                sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+              >
+                Interview Questions
+              </Button>
             </Stack>
           </Box>
 
@@ -403,7 +660,7 @@ export default function ArticleDetail() {
           {/* Related Learning Resources */}
           {related.length > 0 && (
             <Box component="section" sx={{ mb: 3 }}>
-              <Typography variant="h6" component="h2" sx={{ fontWeight: 800, mb: 2 }}>
+              <Typography variant="h2" sx={{ fontSize: '1.2rem', fontWeight: 800, mb: 2 }}>
                 Related Learning Resources
               </Typography>
               <Grid container spacing={2}>
@@ -419,14 +676,12 @@ export default function ArticleDetail() {
                         borderRadius: '14px',
                         textDecoration: 'none',
                         color: 'inherit',
-                        bgcolor: isDark ? 'rgba(255,255,255,0.03)' : '#f8fafc',
-                        border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}`,
-                        '&:hover': {
-                          borderColor: isDark ? '#2affff' : '#2563eb',
-                        },
+                        bgcolor: tokens.surfaceSubtle,
+                        border: tokens.border,
+                        '&:hover': { borderColor: tokens.accent },
                       }}
                     >
-                      <Typography variant="caption" sx={{ fontWeight: 700, color: isDark ? '#2affff' : '#2563eb' }}>
+                      <Typography variant="caption" sx={{ fontWeight: 700, color: tokens.accent }}>
                         {rel.category}
                       </Typography>
                       <Typography variant="subtitle2" sx={{ fontWeight: 800, mt: 0.5, mb: 1 }}>
@@ -445,14 +700,46 @@ export default function ArticleDetail() {
             </Box>
           )}
 
-          <Button
-            component={Link}
-            to="/learn"
-            startIcon={<ArrowLeft size={16} />}
-            sx={{ textTransform: 'none', fontWeight: 700 }}
+          {/* Previous / Next Article Navigation */}
+          <Stack
+            direction={{ xs: 'column', sm: 'row' }}
+            justifyContent="space-between"
+            alignItems={{ sm: 'center' }}
+            spacing={1.5}
+            className="no-print"
+            sx={{ pt: 2, borderTop: tokens.border }}
           >
-            Back to All Learning Articles
-          </Button>
+            {prevArticle ? (
+              <Button
+                component={Link}
+                to={`/learn/${prevArticle.slug}`}
+                startIcon={<ArrowLeft size={16} />}
+                sx={{ textTransform: 'none', fontWeight: 700, justifyContent: 'flex-start' }}
+              >
+                Prev: {prevArticle.category}
+              </Button>
+            ) : (
+              <Button
+                component={Link}
+                to="/learn"
+                startIcon={<ArrowLeft size={16} />}
+                sx={{ textTransform: 'none', fontWeight: 700 }}
+              >
+                All Learning Articles
+              </Button>
+            )}
+
+            {nextArticle && (
+              <Button
+                component={Link}
+                to={`/learn/${nextArticle.slug}`}
+                endIcon={<ArrowRight size={16} />}
+                sx={{ textTransform: 'none', fontWeight: 800, color: tokens.accent }}
+              >
+                Next: {nextArticle.category}
+              </Button>
+            )}
+          </Stack>
         </Paper>
       </Box>
     </PublicPageLayout>

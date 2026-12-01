@@ -19,14 +19,31 @@ try { require('./mysql/migrate_code_submissions').migrate(); } catch (e) { conso
 try { require('./mysql/migrate_responses_exam_date').migrate(); } catch (e) { console.error('[boot] responses_exam_date migration skipped:', e.message); }
 
 const app = express();
+app.disable('x-powered-by');
 const PORT = process.env.PORT || 5000;
 const rateLimit = require('express-rate-limit');
 
-// Rate limiting for high-traffic student endpoints
+// Rate limiting for high-traffic student, auth & playground endpoints
 const loginLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
   max: 100,
   message: { error: 'Too many login attempts, please try again in a minute.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const otpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 20,
+  message: { error: 'Too many verification requests, please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const playgroundLimiter = rateLimit({
+  windowMs: 1 * 60 * 1000,
+  max: 30,
+  message: { error: 'Code execution rate limit exceeded. Please wait before running again.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -120,6 +137,7 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   next();
 });
 
@@ -144,19 +162,24 @@ app.get('/api/test', (req, res) => {
 // Routes
 console.log("📦 Loading Routes...");
 
-// Primary endpoint for code execution
-app.post('/api/execute', runCodeHandler);
+// Apply route rate limiters BEFORE attaching route handlers
+app.use('/api/student-auth/login', loginLimiter);
+app.use('/api/admin/login', loginLimiter);
+app.use('/api/it-admin/login', loginLimiter);
+app.use('/api/student-auth/forgot-password', otpLimiter);
+app.use('/api/student-auth/reset-password', otpLimiter);
+app.use('/api/submit-exam', submissionLimiter);
+app.use('/api/coding/run-code', submissionLimiter);
+app.use('/api/coding/execute', playgroundLimiter);
+app.use('/api/ml-exec/run', mlExecLimiter);
+
+// Primary endpoint for code execution (isolated Judge0 sandbox + rate limit)
+app.post('/api/execute', playgroundLimiter, runCodeHandler);
 
 // Disable old /api/coding/run-code to force use of /api/execute
 app.post('/api/coding/run-code', (req, res) => {
   res.status(410).json({ error: 'Deprecated endpoint, use /api/execute' });
 });
-
-app.use('/api/student-auth/login', loginLimiter);
-app.use('/api/submit-exam', submissionLimiter);
-app.use('/api/coding/run-code', submissionLimiter);
-app.use('/api/execute', submissionLimiter);
-app.use('/api/ml-exec/run', mlExecLimiter);
 
 const path = require('path');
 app.use('/api', studentRoutes);
@@ -185,7 +208,9 @@ app.use((err, req, res, next) => {
   }
   const status = err.statusCode || 500;
   log.error('Unhandled error', { path: req.path, status, error: err.message });
-  res.status(status).json({ error: true, message: err.message || 'Internal Server Error' });
+  const isProd = process.env.NODE_ENV === 'production';
+  const publicMessage = status < 500 || !isProd ? (err.message || 'Internal Server Error') : 'Internal Server Error';
+  res.status(status).json({ error: true, message: publicMessage });
 });
 
 // Graceful shutdown: cleanup any lingering containers
@@ -381,17 +406,23 @@ app.listen(PORT, async () => {
           await db.query('ALTER TABLE departments ADD COLUMN admin_password VARCHAR(255) NULL');
         }
         
-        // Seed default logins for existing departments if empty
-        await db.query(`
-          UPDATE departments 
-          SET admin_username = 'gnitscse', admin_password = 'gnitscse@1234' 
-          WHERE value = 'CSE(AI&ML)' AND (admin_username IS NULL OR admin_username = '')
-        `);
-        await db.query(`
-          UPDATE departments 
-          SET admin_username = 'gnitsds', admin_password = 'gnitsds@1234' 
-          WHERE value = 'CSE(DataScience)' AND (admin_username IS NULL OR admin_username = '')
-        `);
+        // Optional seed logins when explicitly provided via environment variables
+        if (process.env.SEED_CSE_ADMIN_USER && process.env.SEED_CSE_ADMIN_PASS) {
+          await db.query(
+            `UPDATE departments
+             SET admin_username = ?, admin_password = ?
+             WHERE value = 'CSE(AI&ML)' AND (admin_username IS NULL OR admin_username = '')`,
+            [process.env.SEED_CSE_ADMIN_USER, process.env.SEED_CSE_ADMIN_PASS]
+          );
+        }
+        if (process.env.SEED_DS_ADMIN_USER && process.env.SEED_DS_ADMIN_PASS) {
+          await db.query(
+            `UPDATE departments
+             SET admin_username = ?, admin_password = ?
+             WHERE value = 'CSE(DataScience)' AND (admin_username IS NULL OR admin_username = '')`,
+            [process.env.SEED_DS_ADMIN_USER, process.env.SEED_DS_ADMIN_PASS]
+          );
+        }
       }
 
       // 4. Ensure students, responses, questions, and exam_configs table columns year and semester are VARCHAR(50)

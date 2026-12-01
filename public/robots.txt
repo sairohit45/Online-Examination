@@ -34,4 +34,4 @@ Disallow: /result
 Disallow: /events/
 Disallow: /api/
 
-Sitemap: https://gnitsquizexams.in/sitemap.xml
+Sitemap: https://www.gnitsquizexams.in/sitemap.xml

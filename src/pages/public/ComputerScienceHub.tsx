@@ -97,20 +97,36 @@ export default function ComputerScienceHub() {
                     </Stack>
                   ))}
                 </Stack>
-                <Button
-                  component={Link}
-                  to={`/learn/${subj.featuredArticleSlug}`}
-                  endIcon={<ArrowRight size={15} />}
-                  sx={{
-                    alignSelf: 'flex-start',
-                    px: 0,
-                    textTransform: 'none',
-                    fontWeight: 800,
-                    color: isDark ? '#2affff' : '#2563eb',
-                  }}
-                >
-                  Open Study Article
-                </Button>
+                <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+                  <Button
+                    component={Link}
+                    to={`/subjects/${subj.id}`}
+                    variant="contained"
+                    size="small"
+                    endIcon={<ArrowRight size={14} />}
+                    sx={{
+                      borderRadius: '10px',
+                      textTransform: 'none',
+                      fontWeight: 800,
+                      bgcolor: isDark ? '#2affff' : '#2563eb',
+                      color: isDark ? '#0B1220' : '#ffffff',
+                    }}
+                  >
+                    Open Subject Guide
+                  </Button>
+                  <Button
+                    component={Link}
+                    to={`/learn/${subj.featuredArticleSlug}`}
+                    size="small"
+                    sx={{
+                      textTransform: 'none',
+                      fontWeight: 700,
+                      color: isDark ? '#2affff' : '#2563eb',
+                    }}
+                  >
+                    Article &rarr;
+                  </Button>
+                </Stack>
               </CardContent>
             </Card>
           </Grid>

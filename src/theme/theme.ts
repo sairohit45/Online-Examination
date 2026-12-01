@@ -1,7 +1,11 @@
 import { createTheme } from '@mui/material/styles';
+import { BREAKPOINTS, COLORS, TYPOGRAPHY } from './designTokens';
 
 // Create a modern theme for the Online Examination Portal
 export const getTheme = (mode: 'light' | 'dark') => createTheme({
+  breakpoints: {
+    values: { ...BREAKPOINTS },
+  },
   palette: {
     mode,
     primary: {
@@ -11,43 +15,43 @@ export const getTheme = (mode: 'light' | 'dark') => createTheme({
       contrastText: '#fff',
     },
     secondary: {
-      main: '#22C55E', // Green accent
+      main: COLORS.semantic.success,
       light: '#4ADE80',
-      dark: '#16A34A',
+      dark: COLORS.semantic.successDark,
       contrastText: '#fff',
     },
     success: {
-      main: '#22C55E',
+      main: COLORS.semantic.success,
       light: '#4ADE80',
-      dark: '#16A34A',
+      dark: COLORS.semantic.successDark,
     },
     error: {
-      main: '#EF4444',
+      main: COLORS.semantic.error,
       light: '#F87171',
       dark: '#DC2626',
     },
     warning: {
-      main: '#F59E0B',
+      main: COLORS.semantic.warning,
       light: '#FB7185',
       dark: '#D97706',
     },
     info: {
-      main: '#3B82F6',
+      main: COLORS.semantic.info,
       light: '#60A5FA',
-      dark: '#2563EB',
+      dark: COLORS.brand.bluePrimary,
     },
     background: {
-      default: mode === 'light' ? '#F8FAFC' : '#0B1220',
-      paper:   mode === 'light' ? '#FFFFFF' : '#1F2937',
+      default: mode === 'light' ? COLORS.light.background : COLORS.dark.background,
+      paper: mode === 'light' ? COLORS.light.surface : COLORS.dark.surfaceElevated,
     },
     text: {
-      primary:   mode === 'light' ? '#0f172a' : '#E5E7EB',
+      primary: mode === 'light' ? COLORS.light.textPrimary : '#E5E7EB',
       secondary: mode === 'light' ? '#475569' : '#9CA3AF',
-      disabled:  mode === 'light' ? '#94a3b8'  : '#6B7280',
+      disabled: mode === 'light' ? '#94a3b8' : '#6B7280',
     },
   },
   typography: {
-    fontFamily: '"Inter", "Roboto", "Helvetica", "Arial", sans-serif',
+    fontFamily: TYPOGRAPHY.fontFamilySans,
     h1: {
       fontSize: '2.5rem',
       fontWeight: 800,

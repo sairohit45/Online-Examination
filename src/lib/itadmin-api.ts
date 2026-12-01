@@ -94,22 +94,37 @@ export const itAdminAPI = {
   deleteSubject: (id: number) =>
     fetchITAdmin(`/subjects/${id}`, { method: 'DELETE' }),
 
-  // Students (uses student-auth route)
+  // Students (uses authenticated student-auth admin/itadmin endpoints)
   getStudents: (department?: string, year?: string, semester?: string, section?: string) => {
     const params = new URLSearchParams();
     if (department) params.append('department', department);
     if (year) params.append('year', year);
     if (semester) params.append('semester', semester);
     if (section) params.append('section', section);
-    return fetch(`${API_BASE_URL}/student-auth/all?${params.toString()}`).then(r => r.json()).catch(() => []);
+    const token = localStorage.getItem('itAdminToken') || localStorage.getItem('adminToken') || '';
+    return fetch(`${API_BASE_URL}/student-auth/all?${params.toString()}`, {
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    }).then(r => (r.ok ? r.json() : [])).catch(() => []);
   },
   deleteStudent: (id: number) => {
-    return fetch(`${API_BASE_URL}/student-auth/${id}`, { method: 'DELETE' }).then(r => r.json());
+    const token = localStorage.getItem('itAdminToken') || localStorage.getItem('adminToken') || '';
+    return fetch(`${API_BASE_URL}/student-auth/${id}`, {
+      method: 'DELETE',
+      headers: {
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    }).then(r => r.json());
   },
   promoteStudents: (data: { department?: string, fromYear: string, fromSem: string, toYear: string, toSem: string }) => {
+    const token = localStorage.getItem('itAdminToken') || localStorage.getItem('adminToken') || '';
     return fetch(`${API_BASE_URL}/student-auth/promote`, { 
       method: 'POST', 
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: JSON.stringify(data)
     }).then(r => r.json());
   },

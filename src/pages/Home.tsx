@@ -16,10 +16,11 @@ import {
   Briefcase,
   CheckCircle2,
   Code2,
+  Compass,
   Cpu,
   FileText,
+  GraduationCap,
   HelpCircle,
-  Layers,
   Mail,
   Phone,
   ShieldCheck,
@@ -31,7 +32,10 @@ import AdBanner from '@/components/AdBanner';
 import { PortalLoginCard } from '@/pages/student/Login.mUI';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useStudentAuth } from '@/context/StudentAuthContext';
-import { CS_SUBJECTS, CODING_PRACTICE_SAMPLES, RESOURCE_GUIDES } from '@/data/subjectsData';
+import { getSurfaceTokens } from '@/theme/designTokens';
+import { PROGRAMMING_TRACKS } from '@/data/programmingCurriculum';
+import { SUBJECT_PAGES } from '@/data/subjectCatalog';
+import { CODING_PRACTICE_SAMPLES, RESOURCE_GUIDES } from '@/data/subjectsData';
 import { LEARNING_ARTICLES } from '@/data/learningContent';
 import {
   CANONICAL_ORIGIN,
@@ -43,68 +47,80 @@ import {
 const EXPLORE_CARDS = [
   {
     title: 'Learning Hub & Articles',
-    description: 'Deep-dive guides with code walkthroughs, sample outputs, and exam takeaways.',
+    description: 'Deep-dive guides with code walkthroughs, sample outputs, and key takeaways.',
     to: '/learn',
     icon: BookOpen,
   },
   {
     title: 'Programming Tutorials',
-    description: 'Structured tutorials in C, C++, Java, and Python for lab and exam mastery.',
+    description: '60 structured lessons across C, C++, Java, and Python for labs and interviews.',
     to: '/programming',
     icon: Code2,
   },
   {
     title: 'Computer Science Subjects',
-    description: 'Core concepts across DSA, DBMS, OS, Networks, OOP, ML, AI, and Web.',
+    description: '12 dedicated subject pages: DSA, DBMS, OS, Networks, OOP, ML, AI & Web.',
     to: '/computer-science',
     icon: Cpu,
   },
   {
-    title: 'Coding Practice & Prep',
-    description: 'Modules 1–8 sample problems, complexity analysis, and interview checklists.',
-    to: '/coding-practice',
-    icon: Terminal,
+    title: 'Interview Preparation',
+    description: 'Technical Q&A explanations, coding patterns, and campus placement checklists.',
+    to: '/interview-preparation',
+    icon: Briefcase,
+  },
+];
+
+const ROADMAPS = [
+  {
+    stage: 'Stage 1: Programming & Memory',
+    topics: ['C Programming & Pointers', 'C++ OOP & STL Containers', 'Complexity Fundamentals'],
+    to: '/subjects/c-programming',
+    cta: 'Start Stage 1',
+  },
+  {
+    stage: 'Stage 2: Core Computer Science',
+    topics: ['Java Collections & OOP', 'Data Structures & Algorithms', 'DBMS, SQL & Normalization'],
+    to: '/subjects/dsa',
+    cta: 'Explore Stage 2',
+  },
+  {
+    stage: 'Stage 3: Systems, AI & Career',
+    topics: ['Operating Systems & Networks', 'Python, ML & AI Foundations', 'Full-Stack Web & Interviews'],
+    to: '/subjects/operating-systems',
+    cta: 'Master Stage 3',
   },
 ];
 
 const HOME_FAQS = [
   {
-    question: 'Are the learning tutorials and CS subject articles free to read without login?',
+    question: 'Are the learning tutorials and 12 CS subject pages free without login?',
     answer:
-      'Yes. All public guides under Learn, Programming, Computer Science, Coding Practice, and Study Resources are open without requiring an account.',
+      'Yes. All public guides across Learn, Programming, Computer Science, Coding Practice, Interview Preparation, and Study Resources work cleanly without creating an account.',
   },
   {
-    question: 'How do students sign in for scheduled quizzes and coding assessments?',
+    question: 'How do registered students attend scheduled quizzes and coding assessments?',
     answer:
-      'Students use their registered roll number and password in the portal login card on this page (or on /student/login). Administrators can switch to the Admin Login tab.',
+      'Use your registered roll number and password in the Portal Login card on this homepage or at /student/login. Faculty coordinators can switch to the Admin Login tab.',
   },
   {
-    question: 'What happens if a student forgets their portal password?',
+    question: 'What if a student forgets their portal password?',
     answer:
-      'Select "Forgot password?" inside the Student Login card, verify your registered email address with the OTP code, and set a new password.',
+      'Select "Forgot password?" inside the Student Login card, verify your registered email address with the OTP code, and reset your password.',
   },
   {
-    question: 'Which programming languages are supported in coding labs and exams?',
+    question: 'Which languages are supported across tutorials and coding exams?',
     answer:
-      'The interactive coding workspace supports Python, Java, C, C++, and JavaScript with automated test-case evaluation.',
+      'The interactive workspace and language curricula cover Python, Java, C++, C, and JavaScript with automated output validation.',
   },
 ];
 
 export default function Home() {
   const { mode } = useThemeContext();
-  const isDark = mode === 'dark';
+  const tokens = getSurfaceTokens(mode);
   const { isAuthenticated, student } = useStudentAuth();
 
-  const cardSurface = {
-    borderRadius: '20px',
-    bgcolor: isDark ? 'rgba(15, 23, 42, 0.72)' : '#ffffff',
-    border: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}`,
-    boxShadow: isDark ? '0 10px 30px rgba(0,0,0,0.35)' : '0 10px 30px rgba(15,23,42,0.05)',
-  };
-
-  const programmingArticles = LEARNING_ARTICLES.slice(0, 4);
-  const javaArticle = LEARNING_ARTICLES.find((a) => a.slug === 'java-collections-and-oop-fundamentals');
-  const pythonArticle = LEARNING_ARTICLES.find((a) => a.slug === 'python-data-structures-and-comprehensions');
+  const popularArticles = LEARNING_ARTICLES.slice(0, 4);
   const interviewGuide = RESOURCE_GUIDES.find((g) => g.id === 'interview-prep');
 
   const structuredData = [
@@ -114,7 +130,7 @@ export default function Home() {
       name: SITE_NAME,
       url: `${CANONICAL_ORIGIN}/`,
       description:
-        'Educational Computer Science learning hub, programming tutorials, coding practice guides, and online examination portal.',
+        'Educational Computer Science learning ecosystem, programming tutorials, coding practice, interview prep, and online examination system.',
     },
     {
       '@context': 'https://schema.org',
@@ -128,124 +144,120 @@ export default function Home() {
   return (
     <PublicPageLayout maxWidth="lg">
       <SeoHead
-        title="GNITS Portal — Computer Science Learning Hub & Online Examinations"
-        description="Free Computer Science tutorials in C, C++, Java, Python, DSA, DBMS, OS, Networks, ML, and Web Development alongside the GNITS Online Examination portal."
+        title="GNITS Portal — Master Computer Science & Online Examinations"
+        description="Explore high-quality programming tutorials, Computer Science concepts, coding exercises, interview preparation and practical learning resources in one platform."
         path="/"
         structuredData={structuredData}
       />
 
-      {/* 1. Hero Section + Clearly Identifiable Portal Login Entry */}
+      {/* 1. Hero Section + Identifiable Portal Login Entry */}
       <Grid container spacing={4} alignItems="center" sx={{ mb: 8 }}>
         <Grid item xs={12} md={6}>
-          <Typography
-            variant="overline"
+          <Chip
+            label="Computer Science Education & Examination Ecosystem"
+            size="small"
             sx={{
-              display: 'block',
-              mb: 1.2,
+              mb: 1.75,
               fontWeight: 800,
-              letterSpacing: 2,
-              color: isDark ? '#2affff' : '#2563eb',
+              bgcolor: tokens.isDark ? 'rgba(42,255,255,0.12)' : 'rgba(37,99,235,0.1)',
+              color: tokens.accent,
             }}
-          >
-            Computer Science Education &amp; Assessment Hub
-          </Typography>
+          />
+
           <Typography
-            variant="h3"
-            component="h1"
+            variant="h1"
             sx={{
               fontWeight: 900,
               letterSpacing: '-0.03em',
               lineHeight: 1.12,
-              mb: 2.5,
-              fontSize: { xs: '2rem', md: '2.85rem' },
-              color: isDark ? '#ffffff' : '#0f172a',
+              mb: 2.25,
+              fontSize: { xs: '1.95rem', md: '2.75rem' },
+              color: tokens.textPrimary,
             }}
           >
-            Learn Core CS Concepts.{' '}
-            <Box
-              component="span"
-              sx={{
-                background: isDark
-                  ? 'linear-gradient(135deg, #2affff 0%, #818cf8 100%)'
-                  : 'linear-gradient(135deg, #2563eb 0%, #6366f1 100%)',
-                WebkitBackgroundClip: 'text',
-                WebkitTextFillColor: 'transparent',
-              }}
-            >
-              Succeed in Exams.
-            </Box>
+            Master Computer Science. Build Real Skills. Excel in Your Career.
           </Typography>
+
           <Typography
             variant="body1"
             sx={{
-              color: isDark ? 'rgba(255,255,255,0.74)' : 'rgba(15,23,42,0.74)',
+              color: tokens.textSecondary,
               lineHeight: 1.75,
-              mb: 3.5,
+              mb: 3.25,
               fontSize: '1.03rem',
             }}
           >
-            Explore original programming tutorials, Computer Science study guides, coding practice
-            walkthroughs, and interview preparation resources—paired with scheduled quizzes and
-            interactive lab assessments for students.
+            Explore high-quality programming tutorials, Computer Science concepts, coding exercises,
+            interview preparation and practical learning resources in one platform.
           </Typography>
 
-          <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 3 }}>
-            {isAuthenticated && student ? (
-              <Button
-                component={Link}
-                to={student.isMaster ? '/student/master-dashboard' : '/student/dashboard'}
-                variant="contained"
-                size="large"
-                endIcon={<ArrowRight size={17} />}
-                sx={{
-                  borderRadius: '14px',
-                  px: 3,
-                  py: 1.4,
-                  fontWeight: 800,
-                  textTransform: 'none',
-                  background: isDark
-                    ? 'linear-gradient(135deg, #2affff 0%, #00c8c8 100%)'
-                    : 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
-                  color: isDark ? '#0f172a' : '#fff',
-                }}
-              >
-                Open Dashboard ({student.fullName || student.rollNumber})
-              </Button>
-            ) : (
-              <Button
-                component={Link}
-                to="/learn"
-                variant="contained"
-                size="large"
-                endIcon={<ArrowRight size={17} />}
-                sx={{
-                  borderRadius: '14px',
-                  px: 3,
-                  py: 1.4,
-                  fontWeight: 800,
-                  textTransform: 'none',
-                  background: isDark
-                    ? 'linear-gradient(135deg, #2affff 0%, #00c8c8 100%)'
-                    : 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
-                  color: isDark ? '#0f172a' : '#fff',
-                }}
-              >
-                Start Learning Free
-              </Button>
-            )}
+          <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ mb: 3 }}>
+            <Button
+              component={Link}
+              to="/learn"
+              variant="contained"
+              size="large"
+              endIcon={<ArrowRight size={17} />}
+              sx={{
+                borderRadius: '14px',
+                px: 3,
+                py: 1.35,
+                fontWeight: 800,
+                textTransform: 'none',
+                bgcolor: tokens.accent,
+                color: tokens.accentTextOnFill,
+                '&:hover': { bgcolor: tokens.isDark ? '#00e5e5' : '#1d4ed8' },
+              }}
+            >
+              Start Learning Free
+            </Button>
+
+            <Button
+              component={Link}
+              to="/programming"
+              variant="outlined"
+              size="large"
+              sx={{
+                borderRadius: '14px',
+                px: 2.75,
+                py: 1.35,
+                fontWeight: 700,
+                textTransform: 'none',
+                borderColor: tokens.accent,
+                color: tokens.accent,
+              }}
+            >
+              Explore Tutorials
+            </Button>
+
+            <Button
+              component={Link}
+              to={
+                isAuthenticated && student
+                  ? (student.isMaster ? '/student/master-dashboard' : '/student/dashboard')
+                  : '/student/login'
+              }
+              variant="text"
+              size="large"
+              startIcon={<GraduationCap size={18} />}
+              sx={{
+                borderRadius: '14px',
+                px: 2,
+                py: 1.35,
+                fontWeight: 700,
+                textTransform: 'none',
+                color: tokens.textPrimary,
+              }}
+            >
+              Student Portal
+            </Button>
           </Stack>
 
           <Stack direction="row" spacing={2.5} flexWrap="wrap" useFlexGap>
-            {['12 Core CS Tracks', 'Code & Output Examples', 'Lab & Exam Prep'].map((item) => (
+            {['12 Subject Guides', '60 Programming Lessons', 'Verified Code & Outputs'].map((item) => (
               <Stack key={item} direction="row" spacing={0.8} alignItems="center">
-                <CheckCircle2 size={16} color={isDark ? '#2affff' : '#2563eb'} />
-                <Typography
-                  variant="caption"
-                  sx={{
-                    fontWeight: 700,
-                    color: isDark ? 'rgba(255,255,255,0.75)' : 'rgba(15,23,42,0.75)',
-                  }}
-                >
+                <CheckCircle2 size={16} color={tokens.accent} />
+                <Typography variant="caption" sx={{ fontWeight: 700, color: tokens.textSecondary }}>
                   {item}
                 </Typography>
               </Stack>
@@ -260,38 +272,27 @@ export default function Home() {
         </Grid>
       </Grid>
 
-      {/* 2. Introduction to GNITS Portal */}
+      {/* 2. Educational Introduction */}
       <Box component="section" sx={{ mb: 7 }}>
-        <Paper sx={{ ...cardSurface, p: { xs: 3, md: 4 } }}>
-          <Typography variant="h4" component="h2" sx={{ fontWeight: 900, mb: 1.5 }}>
-            Welcome to {SITE_NAME}
+        <Paper sx={{ ...tokens.cardSx, p: { xs: 3, md: 4 } }}>
+          <Typography variant="h4" component="h2" sx={{ fontWeight: 900, mb: 1.25 }}>
+            An Open Educational Hub + Reliable Examination Portal
           </Typography>
-          <Typography
-            variant="body1"
-            sx={{
-              color: isDark ? 'rgba(255,255,255,0.74)' : 'rgba(15,23,42,0.74)',
-              lineHeight: 1.8,
-            }}
-          >
-            {SITE_NAME} combines an open Computer Science learning library with an institutional
-            examination and coding assessment system. Anyone can study programming concepts, inspect
-            worked examples, and practice algorithmic problems without signing in, while registered
-            students and faculty can log in to attend timed quizzes, run coding lab tests, and
-            review score analytics.
+          <Typography variant="body1" sx={{ color: tokens.textSecondary, lineHeight: 1.8 }}>
+            {SITE_NAME} pairs freely accessible Computer Science tutorials, 12 dedicated subject study tracks,
+            and structured coding examples with an authenticated institutional platform where students attend
+            timed online quizzes, code evaluations, and performance reviews.
           </Typography>
         </Paper>
       </Box>
 
-      {/* 3. Explore Learning Resources */}
+      {/* 3. Explore Learning Categories */}
       <Box component="section" sx={{ mb: 7 }}>
         <Typography variant="h4" component="h2" sx={{ fontWeight: 900, mb: 1 }}>
-          Explore Learning Resources
+          Explore Learning Categories
         </Typography>
-        <Typography
-          variant="body1"
-          sx={{ color: isDark ? 'rgba(255,255,255,0.68)' : 'rgba(15,23,42,0.68)', mb: 3 }}
-        >
-          Jump straight into the tutorials, CS theory guides, or coding practice modules you need.
+        <Typography variant="body1" sx={{ color: tokens.textSecondary, mb: 3 }}>
+          Navigate directly to any public educational section without registration.
         </Typography>
         <Grid container spacing={2.5}>
           {EXPLORE_CARDS.map((card) => {
@@ -302,24 +303,23 @@ export default function Home() {
                   component={Link}
                   to={card.to}
                   sx={{
-                    ...cardSurface,
+                    ...tokens.cardSx,
                     height: '100%',
                     display: 'block',
                     textDecoration: 'none',
                     color: 'inherit',
-                    transition: 'transform 0.2s ease, border-color 0.2s ease',
                     '&:hover': {
                       transform: 'translateY(-3px)',
-                      borderColor: isDark ? 'rgba(42,255,255,0.4)' : 'rgba(37,99,235,0.35)',
+                      borderColor: tokens.accent,
                     },
                   }}
                 >
                   <CardContent sx={{ p: 3 }}>
-                    <Icon size={22} color={isDark ? '#2affff' : '#2563eb'} style={{ marginBottom: 12 }} />
+                    <Icon size={22} color={tokens.accent} style={{ marginBottom: 12 }} />
                     <Typography variant="h6" sx={{ fontWeight: 800, mb: 0.8 }}>
                       {card.title}
                     </Typography>
-                    <Typography variant="body2" sx={{ opacity: 0.78, lineHeight: 1.65 }}>
+                    <Typography variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.65 }}>
                       {card.description}
                     </Typography>
                   </CardContent>
@@ -330,7 +330,7 @@ export default function Home() {
         </Grid>
       </Box>
 
-      {/* Eligible public ad container (renders only after AdSense approval + consent) */}
+      {/* Public Banner Placement (renders only when approved + advertising consent granted) */}
       <AdBanner />
 
       {/* 4. Programming Tutorials (C, C++, Java, Python) */}
@@ -340,43 +340,43 @@ export default function Home() {
             <Typography variant="h4" component="h2" sx={{ fontWeight: 900, mb: 0.5 }}>
               Programming Tutorials
             </Typography>
-            <Typography variant="body2" sx={{ opacity: 0.72 }}>
-              Original deep-dive articles with code snippets, output analysis, and common pitfalls.
+            <Typography variant="body2" sx={{ color: tokens.textSecondary }}>
+              Step-by-step modules across C, C++, Java, and Python with runnable examples and outputs.
             </Typography>
           </Box>
           <Button component={Link} to="/programming" endIcon={<ArrowRight size={16} />} sx={{ textTransform: 'none', fontWeight: 800 }}>
-            All Programming Tracks
+            Explore All 60 Lessons
           </Button>
         </Stack>
 
         <Grid container spacing={2.5}>
-          {programmingArticles.map((art) => (
-            <Grid item xs={12} sm={6} key={art.slug}>
-              <Paper sx={{ ...cardSurface, p: 3, height: '100%', display: 'flex', flexDirection: 'column' }}>
+          {PROGRAMMING_TRACKS.map((track) => (
+            <Grid item xs={12} sm={6} md={3} key={track.id}>
+              <Paper sx={{ ...tokens.cardSx, p: 3, height: '100%', display: 'flex', flexDirection: 'column' }}>
                 <Chip
-                  label={art.category}
+                  label={`${track.topicCount} Topics`}
                   size="small"
                   sx={{
                     alignSelf: 'flex-start',
-                    mb: 1.2,
-                    fontWeight: 700,
-                    bgcolor: isDark ? 'rgba(42,255,255,0.1)' : 'rgba(37,99,235,0.08)',
-                    color: isDark ? '#2affff' : '#2563eb',
+                    mb: 1.25,
+                    fontWeight: 800,
+                    bgcolor: tokens.isDark ? 'rgba(42,255,255,0.1)' : 'rgba(37,99,235,0.08)',
+                    color: tokens.accent,
                   }}
                 />
                 <Typography variant="h6" sx={{ fontWeight: 800, mb: 1 }}>
-                  {art.title}
+                  {track.label}
                 </Typography>
-                <Typography variant="body2" sx={{ opacity: 0.78, lineHeight: 1.65, mb: 2, flex: 1 }}>
-                  {art.meaningAndIntro}
+                <Typography variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.65, mb: 2, flex: 1 }}>
+                  {track.tagline}
                 </Typography>
                 <Button
                   component={Link}
-                  to={`/learn/${art.slug}`}
+                  to={`/programming?lang=${track.id}`}
                   endIcon={<ArrowRight size={15} />}
-                  sx={{ alignSelf: 'flex-start', px: 0, textTransform: 'none', fontWeight: 800, color: isDark ? '#2affff' : '#2563eb' }}
+                  sx={{ alignSelf: 'flex-start', px: 0, textTransform: 'none', fontWeight: 800, color: tokens.accent }}
                 >
-                  Read Tutorial
+                  Open {track.id.toUpperCase()} Track
                 </Button>
               </Paper>
             </Grid>
@@ -384,43 +384,46 @@ export default function Home() {
         </Grid>
       </Box>
 
-      {/* 5. Computer Science Subjects */}
+      {/* 5. Computer Science Subjects (12 Dedicated Public Subject Pages) */}
       <Box component="section" sx={{ mb: 7 }}>
         <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 3 }}>
           <Box>
             <Typography variant="h4" component="h2" sx={{ fontWeight: 900, mb: 0.5 }}>
               Computer Science Subjects
             </Typography>
-            <Typography variant="body2" sx={{ opacity: 0.72 }}>
-              All 12 foundational CS domains mapped to practical study articles.
+            <Typography variant="body2" sx={{ color: tokens.textSecondary }}>
+              All 12 foundational CS subjects with dedicated syllabus pages, diagrams, examples, and FAQs.
             </Typography>
           </Box>
           <Button component={Link} to="/computer-science" endIcon={<ArrowRight size={16} />} sx={{ textTransform: 'none', fontWeight: 800 }}>
-            View All 12 Subjects
+            Open CS Directory
           </Button>
         </Stack>
 
         <Grid container spacing={2}>
-          {CS_SUBJECTS.map((subj) => (
+          {SUBJECT_PAGES.map((subj) => (
             <Grid item xs={12} sm={6} md={4} key={subj.id}>
               <Paper
                 component={Link}
-                to={`/learn/${subj.featuredArticleSlug}`}
+                to={`/subjects/${subj.slug}`}
                 sx={{
-                  ...cardSurface,
+                  ...tokens.cardSx,
                   p: 2.5,
                   height: '100%',
                   display: 'block',
                   textDecoration: 'none',
                   color: 'inherit',
-                  '&:hover': { borderColor: isDark ? 'rgba(42,255,255,0.4)' : 'rgba(37,99,235,0.35)' },
+                  '&:hover': { borderColor: tokens.accent },
                 }}
               >
-                <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 0.6 }}>
-                  {subj.title}
-                </Typography>
-                <Typography variant="body2" sx={{ opacity: 0.75, lineHeight: 1.6 }}>
-                  {subj.shortSummary}
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 0.8 }}>
+                  <Typography variant="subtitle1" sx={{ fontWeight: 800 }}>
+                    {subj.shortTitle}
+                  </Typography>
+                  <Chip label={subj.track} size="small" />
+                </Stack>
+                <Typography variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.6 }}>
+                  {subj.introduction}
                 </Typography>
               </Paper>
             </Grid>
@@ -428,113 +431,64 @@ export default function Home() {
         </Grid>
       </Box>
 
-      {/* 6. Java and Python Learning */}
+      {/* 6. Popular Learning Resources */}
       <Box component="section" sx={{ mb: 7 }}>
-        <Typography variant="h4" component="h2" sx={{ fontWeight: 900, mb: 3 }}>
-          Java &amp; Python Learning Focus
-        </Typography>
-        <Grid container spacing={3}>
-          {[
-            {
-              icon: Layers,
-              title: 'Java for OOP & Assessments',
-              article: javaArticle,
-              bullets: [
-                'StringBuilder vs. immutable String performance in coding loops',
-                'ArrayList, HashMap, LinkedHashSet, and equals() contract',
-                'Scanner input handling and clean class structure',
-              ],
-            },
-            {
-              icon: Terminal,
-              title: 'Python for Problem Solving & ML',
-              article: pythonArticle,
-              bullets: [
-                'O(1) hash lookups using sets and dictionaries',
-                'List/dictionary comprehensions and clean slicing',
-                'Evaluating accuracy, precision, and recall in ML labs',
-              ],
-            },
-          ].map((item) => {
-            const Icon = item.icon;
-            return (
-              <Grid item xs={12} md={6} key={item.title}>
-                <Paper sx={{ ...cardSurface, p: 3.5, height: '100%' }}>
-                  <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 1.5 }}>
-                    <Icon size={22} color={isDark ? '#2affff' : '#2563eb'} />
-                    <Typography variant="h6" sx={{ fontWeight: 800 }}>
-                      {item.title}
-                    </Typography>
-                  </Stack>
-                  <Stack spacing={1} sx={{ mb: 2.5 }}>
-                    {item.bullets.map((b) => (
-                      <Stack key={b} direction="row" spacing={1} alignItems="flex-start">
-                        <CheckCircle2 size={15} color={isDark ? '#34d399' : '#16a34a'} style={{ marginTop: 4, flexShrink: 0 }} />
-                        <Typography variant="body2" sx={{ opacity: 0.82 }}>
-                          {b}
-                        </Typography>
-                      </Stack>
-                    ))}
-                  </Stack>
-                  {item.article && (
-                    <Button
-                      component={Link}
-                      to={`/learn/${item.article.slug}`}
-                      endIcon={<ArrowRight size={15} />}
-                      sx={{ px: 0, textTransform: 'none', fontWeight: 800, color: isDark ? '#2affff' : '#2563eb' }}
-                    >
-                      Open Guide
-                    </Button>
-                  )}
-                </Paper>
-              </Grid>
-            );
-          })}
+        <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1} sx={{ mb: 3 }}>
+          <Box>
+            <Typography variant="h4" component="h2" sx={{ fontWeight: 900, mb: 0.5 }}>
+              Popular Learning Articles
+            </Typography>
+            <Typography variant="body2" sx={{ color: tokens.textSecondary }}>
+              Deep-dive technical guides written for clarity, exam retention, and interview confidence.
+            </Typography>
+          </Box>
+          <Button component={Link} to="/learn" endIcon={<ArrowRight size={16} />} sx={{ textTransform: 'none', fontWeight: 800 }}>
+            All Articles
+          </Button>
+        </Stack>
+        <Grid container spacing={2.5}>
+          {popularArticles.map((art) => (
+            <Grid item xs={12} sm={6} key={art.slug}>
+              <Paper sx={{ ...tokens.cardSx, p: 3, height: '100%', display: 'flex', flexDirection: 'column' }}>
+                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                  <Chip label={art.category} size="small" sx={{ fontWeight: 700 }} />
+                  <Typography variant="caption" sx={{ color: tokens.textMuted, fontWeight: 700 }}>
+                    {art.readingTime}
+                  </Typography>
+                </Stack>
+                <Typography variant="h6" sx={{ fontWeight: 800, mb: 1 }}>
+                  {art.title}
+                </Typography>
+                <Typography variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.65, mb: 2, flex: 1 }}>
+                  {art.meaningAndIntro}
+                </Typography>
+                <Button
+                  component={Link}
+                  to={`/learn/${art.slug}`}
+                  endIcon={<ArrowRight size={15} />}
+                  sx={{ alignSelf: 'flex-start', px: 0, textTransform: 'none', fontWeight: 800, color: tokens.accent }}
+                >
+                  Read Article
+                </Button>
+              </Paper>
+            </Grid>
+          ))}
         </Grid>
       </Box>
 
-      {/* 7. Interview Preparation & 8. Coding Practice */}
+      {/* 7. Interactive Coding Practice & 8. Interview Preparation */}
       <Grid container spacing={3} sx={{ mb: 7 }}>
         <Grid item xs={12} md={6}>
-          <Paper component="section" sx={{ ...cardSurface, p: 3.5, height: '100%', display: 'flex', flexDirection: 'column' }}>
+          <Paper component="section" sx={{ ...tokens.cardSx, p: 3.5, height: '100%', display: 'flex', flexDirection: 'column' }}>
             <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 1.5 }}>
-              <Briefcase size={22} color={isDark ? '#2affff' : '#2563eb'} />
+              <Terminal size={22} color={tokens.accent} />
               <Typography variant="h5" component="h2" sx={{ fontWeight: 900 }}>
-                Interview Preparation
+                Interactive Coding Practice (Modules 1–8)
               </Typography>
             </Stack>
-            <Typography variant="body2" sx={{ opacity: 0.8, lineHeight: 1.7, mb: 2 }}>
-              {interviewGuide?.description}
-            </Typography>
-            <Stack spacing={1} sx={{ mb: 2.5, flex: 1 }}>
-              {interviewGuide?.checklist.map((step) => (
-                <Typography key={step} variant="body2" sx={{ opacity: 0.82, lineHeight: 1.6 }}>
-                  • {step}
-                </Typography>
-              ))}
-            </Stack>
-            <Button
-              component={Link}
-              to="/resources"
-              endIcon={<ArrowRight size={15} />}
-              sx={{ alignSelf: 'flex-start', px: 0, textTransform: 'none', fontWeight: 800, color: isDark ? '#2affff' : '#2563eb' }}
-            >
-              View Preparation Roadmaps
-            </Button>
-          </Paper>
-        </Grid>
-
-        <Grid item xs={12} md={6}>
-          <Paper component="section" sx={{ ...cardSurface, p: 3.5, height: '100%', display: 'flex', flexDirection: 'column' }}>
-            <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 1.5 }}>
-              <Code2 size={22} color={isDark ? '#2affff' : '#2563eb'} />
-              <Typography variant="h5" component="h2" sx={{ fontWeight: 900 }}>
-                Coding Practice (Modules 1–8)
-              </Typography>
-            </Stack>
-            <Typography variant="body2" sx={{ opacity: 0.8, lineHeight: 1.7, mb: 2 }}>
-              Progressive problem-solving tracks with sample input/output, optimal approaches, and
-              time-complexity walkthroughs:
+            <Typography variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.7, mb: 2 }}>
+              Master arrays, sliding windows, strings, recursion, hashing, and dynamic programming with worked
+              input/output traces and complexity bounds:
             </Typography>
             <Stack direction="row" flexWrap="wrap" gap={1} sx={{ mb: 2.5, flex: 1 }}>
               {CODING_PRACTICE_SAMPLES.map((s) => (
@@ -545,45 +499,133 @@ export default function Home() {
                   sx={{
                     fontWeight: 700,
                     fontSize: '0.75rem',
-                    bgcolor: isDark ? 'rgba(42,255,255,0.08)' : 'rgba(37,99,235,0.08)',
-                    color: isDark ? '#2affff' : '#2563eb',
+                    bgcolor: tokens.isDark ? 'rgba(42,255,255,0.08)' : 'rgba(37,99,235,0.08)',
+                    color: tokens.accent,
                   }}
                 />
               ))}
             </Stack>
+            <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap alignItems="center">
+              <Button
+                component={Link}
+                to="/coding-practice"
+                endIcon={<ArrowRight size={15} />}
+                sx={{ px: 0, textTransform: 'none', fontWeight: 800, color: tokens.accent }}
+              >
+                Practice Modules
+              </Button>
+              <Button
+                component={Link}
+                to="/playground"
+                endIcon={<ArrowRight size={15} />}
+                sx={{ px: 0, textTransform: 'none', fontWeight: 800, color: tokens.accent }}
+              >
+                Coding Playground
+              </Button>
+              <Button
+                component={Link}
+                to="/mcq-practice"
+                endIcon={<ArrowRight size={15} />}
+                sx={{ px: 0, textTransform: 'none', fontWeight: 800, color: tokens.accent }}
+              >
+                MCQ Practice
+              </Button>
+            </Stack>
+          </Paper>
+        </Grid>
+
+        <Grid item xs={12} md={6}>
+          <Paper component="section" sx={{ ...tokens.cardSx, p: 3.5, height: '100%', display: 'flex', flexDirection: 'column' }}>
+            <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 1.5 }}>
+              <Briefcase size={22} color={tokens.accent} />
+              <Typography variant="h5" component="h2" sx={{ fontWeight: 900 }}>
+                Interview Preparation
+              </Typography>
+            </Stack>
+            <Typography variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.7, mb: 2 }}>
+              {interviewGuide?.description}
+            </Typography>
+            <Stack spacing={1} sx={{ mb: 2.5, flex: 1 }}>
+              {interviewGuide?.checklist.map((step) => (
+                <Typography key={step} variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.6 }}>
+                  &bull; {step}
+                </Typography>
+              ))}
+            </Stack>
             <Button
               component={Link}
-              to="/coding-practice"
+              to="/interview-preparation"
               endIcon={<ArrowRight size={15} />}
-              sx={{ alignSelf: 'flex-start', px: 0, textTransform: 'none', fontWeight: 800, color: isDark ? '#2affff' : '#2563eb' }}
+              sx={{ alignSelf: 'flex-start', px: 0, textTransform: 'none', fontWeight: 800, color: tokens.accent }}
             >
-              Explore Practice Problems
+              Open Interview Prep Hub
             </Button>
           </Paper>
         </Grid>
       </Grid>
 
-      {/* 9. Educational Resources & Exam Guidelines */}
+      {/* 9. Learning Roadmaps */}
       <Box component="section" sx={{ mb: 7 }}>
-        <Paper sx={{ ...cardSurface, p: { xs: 3, md: 4 } }}>
+        <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 3 }}>
+          <Compass size={24} color={tokens.accent} />
+          <Typography variant="h4" component="h2" sx={{ fontWeight: 900 }}>
+            Computer Science Learning Roadmaps
+          </Typography>
+        </Stack>
+        <Grid container spacing={2.5}>
+          {ROADMAPS.map((step) => (
+            <Grid item xs={12} md={4} key={step.stage}>
+              <Paper sx={{ ...tokens.cardSx, p: 3, height: '100%', display: 'flex', flexDirection: 'column' }}>
+                <Typography variant="h6" sx={{ fontWeight: 900, color: tokens.accent, mb: 1.25 }}>
+                  {step.stage}
+                </Typography>
+                <Stack spacing={0.8} sx={{ mb: 2.5, flex: 1 }}>
+                  {step.topics.map((topic) => (
+                    <Stack key={topic} direction="row" spacing={0.8} alignItems="center">
+                      <CheckCircle2 size={15} color={tokens.isDark ? '#34d399' : '#16a34a'} />
+                      <Typography variant="body2" sx={{ color: tokens.textSecondary }}>
+                        {topic}
+                      </Typography>
+                    </Stack>
+                  ))}
+                </Stack>
+                <Button
+                  component={Link}
+                  to={step.to}
+                  variant="outlined"
+                  size="small"
+                  endIcon={<ArrowRight size={14} />}
+                  sx={{ alignSelf: 'flex-start', borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+                >
+                  {step.cta}
+                </Button>
+              </Paper>
+            </Grid>
+          ))}
+        </Grid>
+      </Box>
+
+      {/* 10. Study Resources & Examination Guidelines */}
+      <Box component="section" sx={{ mb: 7 }}>
+        <Paper sx={{ ...tokens.cardSx, p: { xs: 3, md: 4 } }}>
           <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 2 }}>
-            <FileText size={22} color={isDark ? '#2affff' : '#2563eb'} />
-            <Typography variant="h5" component="h2" sx={{ fontWeight: 900 }}>
-              Educational Resources &amp; Examination Guidelines
+            <FileText size={22} color={tokens.accent} />
+            <Typography variant="h4" component="h2" sx={{ fontSize: '1.5rem', fontWeight: 900 }}>
+              Study Resources &amp; Examination Guidelines
             </Typography>
           </Stack>
           <Grid container spacing={2.5} alignItems="center">
             <Grid item xs={12} md={8}>
               <Stack spacing={1}>
                 {[
-                  'Review public study guides and coding complexity notes before timed departmental quizzes.',
-                  'Verify your registered roll number, department, and semester before starting an evaluation.',
-                  'Keep your exam window in fullscreen mode without tab switching during proctored tests.',
-                  'Use Previous Scores and Question Banks (after login) to strengthen weaker CS subjects.',
+                  'Review public study guides and subject syllabi before timed departmental quizzes.',
+                  'Confirm your registered roll number, department, year, and semester before entering an assessment.',
+                  'Keep the examination browser window focused in fullscreen without switching tabs.',
+                  'Access Question Banks and score analytics securely inside the authenticated Student Portal.',
                 ].map((tip) => (
                   <Stack key={tip} direction="row" spacing={1} alignItems="flex-start">
-                    <ShieldCheck size={16} color={isDark ? '#2affff' : '#2563eb'} style={{ marginTop: 3, flexShrink: 0 }} />
-                    <Typography variant="body2" sx={{ opacity: 0.82, lineHeight: 1.65 }}>
+                    <ShieldCheck size={16} color={tokens.accent} style={{ marginTop: 3, flexShrink: 0 }} />
+                    <Typography variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.65 }}>
                       {tip}
                     </Typography>
                   </Stack>
@@ -596,7 +638,7 @@ export default function Home() {
                   Open Study Resources
                 </Button>
                 <Button component={Link} to="/student/question-bank" variant="text" fullWidth sx={{ textTransform: 'none', fontWeight: 700 }}>
-                  Student PDF Question Banks →
+                  Student PDF Question Banks &rarr;
                 </Button>
               </Stack>
             </Grid>
@@ -604,10 +646,10 @@ export default function Home() {
         </Paper>
       </Box>
 
-      {/* 10. Frequently Asked Questions */}
+      {/* 11. Frequently Asked Questions */}
       <Box component="section" sx={{ mb: 7 }}>
         <Stack direction="row" spacing={1.2} alignItems="center" sx={{ mb: 3 }}>
-          <HelpCircle size={24} color={isDark ? '#2affff' : '#2563eb'} />
+          <HelpCircle size={24} color={tokens.accent} />
           <Typography variant="h4" component="h2" sx={{ fontWeight: 900 }}>
             Frequently Asked Questions
           </Typography>
@@ -615,11 +657,11 @@ export default function Home() {
         <Grid container spacing={2.5}>
           {HOME_FAQS.map((faq) => (
             <Grid item xs={12} md={6} key={faq.question}>
-              <Paper sx={{ ...cardSurface, p: 3, height: '100%' }}>
+              <Paper sx={{ ...tokens.cardSx, p: 3, height: '100%' }}>
                 <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 0.8 }}>
                   {faq.question}
                 </Typography>
-                <Typography variant="body2" sx={{ opacity: 0.78, lineHeight: 1.7 }}>
+                <Typography variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.7 }}>
                   {faq.answer}
                 </Typography>
               </Paper>
@@ -628,48 +670,47 @@ export default function Home() {
         </Grid>
       </Box>
 
-      {/* 11. About the Platform & 12. Contact Information */}
+      {/* 12. About the Platform & 13. Contact Section */}
       <Grid container spacing={3}>
         <Grid item xs={12} md={6}>
-          <Paper component="section" sx={{ ...cardSurface, p: 3.5, height: '100%' }}>
+          <Paper component="section" sx={{ ...tokens.cardSx, p: 3.5, height: '100%' }}>
             <Typography variant="h5" component="h2" sx={{ fontWeight: 900, mb: 1.2 }}>
-              About the Platform
-            </Typography>
-            <Typography variant="body2" sx={{ opacity: 0.8, lineHeight: 1.75, mb: 2 }}>
-              {SITE_NAME} supports Computer Science learners with structured technical articles,
-              coding preparation modules, and secure institutional online exams. Read more about
-              our educational goals and supported tools on our About page.
-            </Typography>
-            <Button component={Link} to="/about" endIcon={<ArrowRight size={15} />} sx={{ px: 0, textTransform: 'none', fontWeight: 800, color: isDark ? '#2affff' : '#2563eb' }}>
               About {SITE_NAME}
+            </Typography>
+            <Typography variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.75, mb: 2 }}>
+              {SITE_NAME} is built for Computer Science students, programming learners, and academic exam
+              coordinators—combining structured tutorials with a reliable online quiz and coding evaluation suite.
+            </Typography>
+            <Button component={Link} to="/about" endIcon={<ArrowRight size={15} />} sx={{ px: 0, textTransform: 'none', fontWeight: 800, color: tokens.accent }}>
+              Read About {SITE_NAME}
             </Button>
           </Paper>
         </Grid>
 
         <Grid item xs={12} md={6}>
-          <Paper component="section" sx={{ ...cardSurface, p: 3.5, height: '100%' }}>
+          <Paper component="section" sx={{ ...tokens.cardSx, p: 3.5, height: '100%' }}>
             <Typography variant="h5" component="h2" sx={{ fontWeight: 900, mb: 1.2 }}>
               Contact &amp; Support
             </Typography>
-            <Typography variant="body2" sx={{ opacity: 0.8, lineHeight: 1.75, mb: 2 }}>
-              Questions about tutorials, student accounts, exam schedules, or privacy inquiries?
+            <Typography variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.75, mb: 2 }}>
+              Reach our academic and technical team for tutorial corrections, portal onboarding, or privacy inquiries.
             </Typography>
             <Stack spacing={1} sx={{ mb: 2 }}>
               <Stack direction="row" spacing={1} alignItems="center">
-                <Mail size={16} color={isDark ? '#2affff' : '#2563eb'} />
+                <Mail size={16} color={tokens.accent} />
                 <Typography variant="body2" sx={{ fontWeight: 700 }}>
                   {SUPPORT_EMAIL}
                 </Typography>
               </Stack>
               <Stack direction="row" spacing={1} alignItems="center">
-                <Phone size={16} color={isDark ? '#2affff' : '#2563eb'} />
+                <Phone size={16} color={tokens.accent} />
                 <Typography variant="body2" sx={{ fontWeight: 700 }}>
                   {SUPPORT_PHONE}
                 </Typography>
               </Stack>
             </Stack>
-            <Button component={Link} to="/contact" endIcon={<ArrowRight size={15} />} sx={{ px: 0, textTransform: 'none', fontWeight: 800, color: isDark ? '#2affff' : '#2563eb' }}>
-              Open Contact Form
+            <Button component={Link} to="/contact" endIcon={<ArrowRight size={15} />} sx={{ px: 0, textTransform: 'none', fontWeight: 800, color: tokens.accent }}>
+              Open Contact Page
             </Button>
           </Paper>
         </Grid>

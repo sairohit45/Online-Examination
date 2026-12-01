@@ -56,30 +56,52 @@ export default function CodingPracticeGuide() {
               </Typography>
             </Stack>
             <Typography variant="body1" sx={{ lineHeight: 1.75, opacity: 0.82 }}>
-              Study sample problems, input/output formats, optimal algorithms, and Big-O complexity
-              before launching the authenticated interactive coding editor.
+              Study sample problems, test your algorithmic knowledge with interactive public MCQs or the isolated Coding Playground, and step up to authenticated campus assessments.
             </Typography>
           </Box>
-          <Button
-            component={Link}
-            to="/student/coding-practice"
-            variant="contained"
-            endIcon={<ArrowRight size={17} />}
-            sx={{
-              flexShrink: 0,
-              borderRadius: '14px',
-              px: 3,
-              py: 1.4,
-              fontWeight: 800,
-              textTransform: 'none',
-              background: isDark
-                ? 'linear-gradient(135deg, #2affff 0%, #00c8c8 100%)'
-                : 'linear-gradient(135deg, #2563eb 0%, #4f46e5 100%)',
-              color: isDark ? '#0f172a' : '#fff',
-            }}
-          >
-            Open Interactive Coding Lab
-          </Button>
+          <Stack direction="row" spacing={1.25} flexWrap="wrap" useFlexGap>
+            <Button
+              component={Link}
+              to="/playground"
+              variant="contained"
+              endIcon={<ArrowRight size={17} />}
+              sx={{
+                borderRadius: '14px',
+                px: 2.5,
+                py: 1.25,
+                fontWeight: 800,
+                textTransform: 'none',
+                bgcolor: isDark ? '#2affff' : '#2563eb',
+                color: isDark ? '#0B1220' : '#ffffff',
+              }}
+            >
+              Open Coding Playground
+            </Button>
+            <Button
+              component={Link}
+              to="/playground?mode=daily"
+              variant="outlined"
+              sx={{ borderRadius: '14px', px: 2.25, py: 1.25, fontWeight: 700, textTransform: 'none' }}
+            >
+              Daily Coding Challenge
+            </Button>
+            <Button
+              component={Link}
+              to="/mcq-practice"
+              variant="outlined"
+              sx={{ borderRadius: '14px', px: 2.25, py: 1.25, fontWeight: 700, textTransform: 'none' }}
+            >
+              MCQ Practice
+            </Button>
+            <Button
+              component={Link}
+              to="/student/coding-practice"
+              variant="text"
+              sx={{ borderRadius: '14px', px: 2, py: 1.25, fontWeight: 700, textTransform: 'none' }}
+            >
+              Student Lab Portal &rarr;
+            </Button>
+          </Stack>
         </Stack>
       </Paper>
 

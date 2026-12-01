@@ -307,7 +307,7 @@ function AdminForm({ isDark }: { isDark: boolean }) {
         <Stack direction="row" spacing={1.5} sx={{ mt: 1 }}>
           <Button
             component={Link}
-            to="/admin/register"
+            to="/it-admin"
             variant="outlined"
             fullWidth
             sx={{
@@ -318,7 +318,7 @@ function AdminForm({ isDark }: { isDark: boolean }) {
               transition: 'all 0.2s',
             }}
           >
-            Register
+            IT Admin
           </Button>
           <Button
             type="submit"

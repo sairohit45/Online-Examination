@@ -3,9 +3,13 @@
  * This is more reliable than SMTP for cloud environments like Render.
  */
 const sendOTP = async (email, otp) => {
-  // Use the test bypass for development/testing if needed
-  if (email === 'test@test.com') {
-    console.log(`[TEST MODE] OTP for ${email}: ${otp}`);
+  // Explicitly opt-in test bypass only in non-production environments
+  if (
+    email === 'test@test.com' &&
+    process.env.NODE_ENV !== 'production' &&
+    process.env.ALLOW_TEST_OTP_BYPASS === 'true'
+  ) {
+    console.log('[TEST MODE] OTP skipped email delivery for test@test.com');
     return { success: true };
   }
 

@@ -1,15 +1,15 @@
-// Master student — a single privileged roll number that can see and attempt
-// exams across ALL departments / sections / years / semesters / subjects.
-// Kept as a constant (not stored in the DB) so it never appears in admin
-// student lists and can never be accidentally deleted.
+// Master student — optional privileged roll number configured via environment variables.
+// Not stored in DB so it never appears in student lists or gets accidentally deleted.
 
-const MASTER_ROLL_NUMBER = '22251A6601';
-const MASTER_PASSWORD = '453123';
+const MASTER_ROLL_NUMBER = String(process.env.MASTER_STUDENT_ROLL || '').trim().toUpperCase();
+const MASTER_PASSWORD = String(process.env.MASTER_STUDENT_PASSWORD || '');
+
+const isMasterConfigured = Boolean(MASTER_ROLL_NUMBER && MASTER_PASSWORD);
 
 const MASTER_PROFILE = {
   id: 0,
-  rollNumber: MASTER_ROLL_NUMBER,
-  roll_number: MASTER_ROLL_NUMBER,
+  rollNumber: MASTER_ROLL_NUMBER || 'MASTER',
+  roll_number: MASTER_ROLL_NUMBER || 'MASTER',
   email: 'master@gnits.local',
   fullName: 'Master Student',
   full_name: 'Master Student',
@@ -21,6 +21,7 @@ const MASTER_PROFILE = {
 };
 
 function isMasterRoll(roll) {
+  if (!isMasterConfigured) return false;
   return String(roll || '').trim().toUpperCase() === MASTER_ROLL_NUMBER;
 }
 
@@ -28,5 +29,6 @@ module.exports = {
   MASTER_ROLL_NUMBER,
   MASTER_PASSWORD,
   MASTER_PROFILE,
+  isMasterConfigured,
   isMasterRoll,
 };

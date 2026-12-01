@@ -221,7 +221,11 @@ export default function CookieConsentBanner() {
                     active examination progress.
                   </Typography>
                 </Box>
-                <Switch checked disabled />
+                <Switch
+                  checked
+                  disabled
+                  inputProps={{ 'aria-label': 'Essential storage (always active)' }}
+                />
               </Stack>
             </Box>
 
@@ -249,6 +253,7 @@ export default function CookieConsentBanner() {
                 <Switch
                   checked={draftAdvertising}
                   onChange={(e) => setDraftAdvertising(e.target.checked)}
+                  inputProps={{ 'aria-label': 'Toggle advertising cookies preference' }}
                 />
               </Stack>
             </Box>
@@ -277,6 +282,7 @@ export default function CookieConsentBanner() {
                 <Switch
                   checked={draftAnalytics}
                   onChange={(e) => setDraftAnalytics(e.target.checked)}
+                  inputProps={{ 'aria-label': 'Toggle performance and analytics preference' }}
                 />
               </Stack>
             </Box>

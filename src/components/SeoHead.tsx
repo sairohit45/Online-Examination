@@ -90,6 +90,8 @@ const PRIVATE_NOINDEX_PREFIXES = [
   '/direct-exam',
   '/result',
   '/events',
+  '/search',
+  '/progress',
 ];
 
 /**

@@ -164,6 +164,10 @@ async function runCodeHandler(req, res) {
       return res.status(400).json({ error: 'Code exceeds 64 KB limit.' });
     }
 
+    if (customInput && Buffer.byteLength(String(customInput), 'utf8') > 32 * 1024) {
+      return res.status(400).json({ error: 'Standard input exceeds 32 KB limit.' });
+    }
+
     const lang   = language.toLowerCase();
     const langId = LANG_MAP[lang];
     if (!langId) {
@@ -882,8 +886,8 @@ router.get('/stats', authMiddleware, async (req, res) => {
 // 8.  GLOBAL CODING PRACTICE QUESTIONS
 // ─────────────────────────────────────────────────────────────────
 
-// POST /api/coding/practice/questions -> Save question
-router.post('/practice/questions', async (req, res) => {
+// POST /api/coding/practice/questions -> Save question (Admin only)
+router.post('/practice/questions', authMiddleware, async (req, res) => {
   try {
     const { 
       title, description, difficulty, topic, 
@@ -933,9 +937,21 @@ router.get('/practice/topics', async (req, res) => {
 });
 
 // GET /api/coding/practice/questions?difficulty=&topic= -> Fetch filtered
+// Note: hidden_test_cases are returned ONLY to authenticated admin tokens
 router.get('/practice/questions', async (req, res) => {
   try {
     const { difficulty, topic } = req.query;
+
+    let includeHidden = false;
+    const authHeader = req.headers.authorization;
+    if (authHeader && authHeader.startsWith('Bearer ')) {
+      try {
+        const decoded = jwt.verify(authHeader.split(' ')[1], process.env.JWT_SECRET);
+        if (decoded?.role === 'admin' || decoded?.role === 'itadmin') {
+          includeHidden = true;
+        }
+      } catch {}
+    }
     
     let sql = 'SELECT * FROM coding_practice_questions WHERE is_deleted = FALSE';
     const params = [];
@@ -962,11 +978,18 @@ router.get('/practice/questions', async (req, res) => {
       return res.json({ data: [], message: 'No questions available' });
     }
 
-    const formatted = rows.map(r => ({
-      ...r,
-      visible_test_cases: typeof r.visible_test_cases === 'string' ? JSON.parse(r.visible_test_cases) : r.visible_test_cases,
-      hidden_test_cases: typeof r.hidden_test_cases === 'string' ? JSON.parse(r.hidden_test_cases) : r.hidden_test_cases
-    }));
+    const formatted = rows.map(r => {
+      const base = {
+        ...r,
+        visible_test_cases: typeof r.visible_test_cases === 'string' ? JSON.parse(r.visible_test_cases) : r.visible_test_cases,
+      };
+      if (includeHidden) {
+        base.hidden_test_cases = typeof r.hidden_test_cases === 'string' ? JSON.parse(r.hidden_test_cases) : r.hidden_test_cases;
+      } else {
+        delete base.hidden_test_cases;
+      }
+      return base;
+    });
 
     // Backwards compatibility for Admin list (questions) vs Student strict (data)
     res.json({ questions: formatted, data: formatted });
@@ -976,8 +999,8 @@ router.get('/practice/questions', async (req, res) => {
   }
 });
 
-// PUT /api/coding/practice/questions/:id -> Update question
-router.put('/practice/questions/:id', async (req, res) => {
+// PUT /api/coding/practice/questions/:id -> Update question (Admin only)
+router.put('/practice/questions/:id', authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
     const { 
@@ -1011,8 +1034,8 @@ router.put('/practice/questions/:id', async (req, res) => {
   }
 });
 
-// DELETE /api/coding/practice/questions/:id -> Delete question
-router.delete('/practice/questions/:id', async (req, res) => {
+// DELETE /api/coding/practice/questions/:id -> Delete question (Admin only)
+router.delete('/practice/questions/:id', authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
 

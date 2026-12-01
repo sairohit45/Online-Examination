@@ -13,7 +13,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { ArrowRight, BookOpen, Clock, Search } from 'lucide-react';
+import { ArrowRight, BookOpen, Bookmark, CheckCircle2, Clock, Search } from 'lucide-react';
 import PublicPageLayout from '@/components/PublicPageLayout';
 import PublicBreadcrumbs from '@/components/PublicBreadcrumbs';
 import SeoHead from '@/components/SeoHead';
@@ -21,12 +21,14 @@ import AdBanner from '@/components/AdBanner';
 import { LEARNING_ARTICLES } from '@/data/learningContent';
 import { CS_SUBJECTS } from '@/data/subjectsData';
 import { useThemeContext } from '@/context/ThemeContext';
+import { useLearningProgress } from '@/context/LearningProgressContext';
 
 const TRACK_TABS = ['All', 'Programming', 'Core CS', 'Systems & Web', 'AI & Data'] as const;
 
 export default function LearnHub() {
   const { mode } = useThemeContext();
   const isDark = mode === 'dark';
+  const { progress } = useLearningProgress();
   const [selectedTrack, setSelectedTrack] = useState<(typeof TRACK_TABS)[number]>('All');
   const [search, setSearch] = useState('');
 
@@ -68,21 +70,31 @@ export default function LearnHub() {
 
       <PublicBreadcrumbs items={[{ label: 'Home', to: '/' }, { label: 'Learn' }]} />
 
-      <Box sx={{ mb: 4 }}>
-        <Typography variant="h3" component="h1" sx={{ fontWeight: 900, mb: 1.5 }}>
-          Computer Science Learning Hub
-        </Typography>
-        <Typography
-          variant="body1"
-          sx={{
-            maxWidth: 760,
-            lineHeight: 1.75,
-            color: isDark ? 'rgba(255,255,255,0.72)' : 'rgba(15,23,42,0.72)',
-          }}
-        >
-          In-depth technical guides with explanations, code examples, output walkthroughs, common
-          mistakes, and exam takeaways across all twelve core Computer Science tracks.
-        </Typography>
+      <Box sx={{ mb: 4, display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 2 }}>
+        <Box>
+          <Typography variant="h1" sx={{ fontSize: { xs: '1.85rem', md: '2.5rem' }, fontWeight: 900, mb: 1.2 }}>
+            Computer Science Learning Hub
+          </Typography>
+          <Typography
+            variant="body1"
+            sx={{
+              maxWidth: 740,
+              lineHeight: 1.75,
+              color: isDark ? 'rgba(255,255,255,0.72)' : 'rgba(15,23,42,0.72)',
+            }}
+          >
+            In-depth technical guides with explanations, code examples, output walkthroughs, common
+            mistakes, and exam takeaways across all twelve core Computer Science tracks.
+          </Typography>
+        </Box>
+        <Stack direction="row" spacing={1}>
+          <Button component={Link} to="/progress" variant="outlined" size="small" sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}>
+            My Learning Progress
+          </Button>
+          <Button component={Link} to="/mcq-practice" variant="contained" size="small" sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 800 }}>
+            MCQ Practice
+          </Button>
+        </Stack>
       </Box>
 
       {/* Filter & Search Bar */}
@@ -139,63 +151,92 @@ export default function LearnHub() {
       </Paper>
 
       <Grid container spacing={3}>
-        {filteredArticles.map((article) => (
-          <Grid item xs={12} md={6} key={article.slug}>
-            <Card sx={{ ...cardSx, height: '100%', display: 'flex', flexDirection: 'column' }}>
-              <CardContent sx={{ p: 3, flex: 1, display: 'flex', flexDirection: 'column' }}>
-                <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
-                  <Chip
-                    label={article.category}
-                    size="small"
-                    sx={{
-                      fontWeight: 700,
-                      fontSize: '0.72rem',
-                      bgcolor: isDark ? 'rgba(42,255,255,0.1)' : 'rgba(37,99,235,0.08)',
-                      color: isDark ? '#2affff' : '#2563eb',
-                    }}
-                  />
-                  <Stack direction="row" spacing={0.6} alignItems="center">
-                    <Clock size={14} opacity={0.65} />
-                    <Typography variant="caption" sx={{ opacity: 0.7, fontWeight: 600 }}>
-                      {article.readingTime}
-                    </Typography>
+        {filteredArticles.map((article) => {
+          const isCompleted = progress.completedArticles.includes(article.slug);
+          const isBookmarked = progress.bookmarkedArticles.includes(article.slug);
+          return (
+            <Grid item xs={12} md={6} key={article.slug}>
+              <Card sx={{ ...cardSx, height: '100%', display: 'flex', flexDirection: 'column' }}>
+                <CardContent sx={{ p: 3, flex: 1, display: 'flex', flexDirection: 'column' }}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1.5 }}>
+                    <Chip
+                      label={article.category}
+                      size="small"
+                      sx={{
+                        fontWeight: 700,
+                        fontSize: '0.72rem',
+                        bgcolor: isDark ? 'rgba(42,255,255,0.1)' : 'rgba(37,99,235,0.08)',
+                        color: isDark ? '#2affff' : '#2563eb',
+                      }}
+                    />
+                    <Stack direction="row" spacing={0.6} alignItems="center">
+                      <Clock size={14} opacity={0.65} />
+                      <Typography variant="caption" sx={{ opacity: 0.7, fontWeight: 600 }}>
+                        {article.readingTime}
+                      </Typography>
+                    </Stack>
                   </Stack>
-                </Stack>
 
-                <Typography variant="h6" component="h2" sx={{ fontWeight: 800, mb: 1.2, lineHeight: 1.35 }}>
-                  {article.title}
-                </Typography>
+                  <Typography variant="h6" component="h2" sx={{ fontWeight: 800, mb: 1.2, lineHeight: 1.35 }}>
+                    {article.title}
+                  </Typography>
 
-                <Typography
-                  variant="body2"
-                  sx={{
-                    color: isDark ? 'rgba(255,255,255,0.7)' : 'rgba(15,23,42,0.72)',
-                    lineHeight: 1.65,
-                    mb: 2.5,
-                    flex: 1,
-                  }}
-                >
-                  {article.meaningAndIntro}
-                </Typography>
+                  <Typography
+                    variant="body2"
+                    sx={{
+                      color: isDark ? 'rgba(255,255,255,0.7)' : 'rgba(15,23,42,0.72)',
+                      lineHeight: 1.65,
+                      mb: 2.5,
+                      flex: 1,
+                    }}
+                  >
+                    {article.meaningAndIntro}
+                  </Typography>
 
-                <Button
-                  component={Link}
-                  to={`/learn/${article.slug}`}
-                  endIcon={<ArrowRight size={16} />}
-                  sx={{
-                    alignSelf: 'flex-start',
-                    textTransform: 'none',
-                    fontWeight: 800,
-                    px: 0,
-                    color: isDark ? '#2affff' : '#2563eb',
-                  }}
-                >
-                  Read Full Guide
-                </Button>
-              </CardContent>
-            </Card>
-          </Grid>
-        ))}
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" flexWrap="wrap" gap={1}>
+                    <Button
+                      component={Link}
+                      to={`/learn/${article.slug}`}
+                      endIcon={<ArrowRight size={16} />}
+                      sx={{
+                        alignSelf: 'flex-start',
+                        textTransform: 'none',
+                        fontWeight: 800,
+                        px: 0,
+                        color: isDark ? '#2affff' : '#2563eb',
+                      }}
+                    >
+                      Read Full Guide
+                    </Button>
+                    {(isBookmarked || isCompleted) && (
+                      <Stack direction="row" spacing={0.8} alignItems="center">
+                        {isBookmarked && (
+                          <Chip
+                            icon={<Bookmark size={12} />}
+                            label="Saved"
+                            size="small"
+                            variant="outlined"
+                            sx={{ fontSize: '0.7rem', fontWeight: 700, height: 24 }}
+                          />
+                        )}
+                        {isCompleted && (
+                          <Chip
+                            icon={<CheckCircle2 size={12} />}
+                            label="Completed"
+                            size="small"
+                            color="success"
+                            variant="outlined"
+                            sx={{ fontSize: '0.7rem', fontWeight: 700, height: 24 }}
+                          />
+                        )}
+                      </Stack>
+                    )}
+                  </Stack>
+                </CardContent>
+              </Card>
+            </Grid>
+          );
+        })}
       </Grid>
 
       {filteredArticles.length === 0 && (

@@ -294,17 +294,27 @@ router.post('/run-code', async (req, res) => {
     let detailedResults = [];
     let isExecutionHalted = false;
 
+    const rapidApiKey = (process.env.JUDGE0_API_KEY || '').trim();
+    const judge0Endpoint = rapidApiKey
+      ? 'https://judge0-ce.p.rapidapi.com/submissions?base64_encoded=false&wait=true'
+      : 'https://ce.judge0.com/submissions?base64_encoded=false&wait=true';
+    const judge0Headers = rapidApiKey
+      ? {
+          'Content-Type': 'application/json',
+          'X-RapidAPI-Key': rapidApiKey,
+          'X-RapidAPI-Host': 'judge0-ce.p.rapidapi.com',
+        }
+      : {
+          'Content-Type': 'application/json',
+        };
+
     for (let i = 0; i < testCases.length; i++) {
       const tc = testCases[i];
       const response = await fetch(
-        "https://judge0-ce.p.rapidapi.com/submissions?base64_encoded=false&wait=true",
+        judge0Endpoint,
         {
           method: 'POST',
-          headers: {
-            "Content-Type": "application/json",
-            "X-RapidAPI-Key": process.env.JUDGE0_API_KEY || "87ac070c9dmsha6adab0e3719b04p1aa794jsn03cbeba309b6",
-            "X-RapidAPI-Host": "judge0-ce.p.rapidapi.com"
-          },
+          headers: judge0Headers,
           body: JSON.stringify({
             source_code: code,
             language_id: langId,

@@ -68,20 +68,28 @@ router.post('/login', async (req, res) => {
       return res.json({ token, message: 'Login successful' });
     }
 
-    // Dynamic Department-scoped admins from DB
+    // Dynamic Department-scoped admins from DB (supports hashed or legacy passwords cleanly)
     const [depts] = await db.query(
-      'SELECT value, admin_username, admin_password FROM departments WHERE admin_username = ? AND admin_password = ?',
-      [username, password]
+      'SELECT value, admin_username, admin_password FROM departments WHERE admin_username = ?',
+      [username]
     );
 
     if (depts.length > 0) {
       const match = depts[0];
-      const token = jwt.sign(
-        { username: match.admin_username, role: 'admin', department: match.value },
-        process.env.JWT_SECRET,
-        { expiresIn: '24h' }
-      );
-      return res.json({ token, department: match.value, message: 'Login successful' });
+      const storedPass = String(match.admin_password || '');
+      const bcrypt = require('bcryptjs');
+      const isBcrypt = /^\$2[aby]\$/.test(storedPass);
+      const passValid = storedPass
+        ? (isBcrypt ? await bcrypt.compare(password, storedPass) : storedPass === password)
+        : false;
+      if (passValid) {
+        const token = jwt.sign(
+          { username: match.admin_username, role: 'admin', department: match.value },
+          process.env.JWT_SECRET,
+          { expiresIn: '24h' }
+        );
+        return res.json({ token, department: match.value, message: 'Login successful' });
+      }
     }
 
     res.status(401).json({ message: 'Invalid credentials' });
@@ -836,9 +844,12 @@ router.post('/exam-config/toggle-previous-scores', authMiddleware, async (req, r
   }
 });
 
-// Seed sample questions
-router.post('/seed-questions', async (req, res) => {
+// Seed sample questions (Super/Master Admin only)
+router.post('/seed-questions', authMiddleware, async (req, res) => {
   try {
+    if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
+      return res.status(403).json({ message: 'Forbidden: Only super administrators can seed global sample questions' });
+    }
     const sampleQuestions = [
       { department: 'CSE(AI&ML)', section: 'A', year: '1', semester: '1', subject: 'Programming for Problem Solving', question: 'What is the primary goal of Machine Learning?', option_a: 'To make computers faster', option_b: 'To enable computers to learn from data', option_c: 'To replace humans', option_d: 'To create robots', correct_option: 'B' },
       { department: 'CSE(AI&ML)', section: 'A', year: '1', semester: '1', subject: 'Introduction to AI', question: 'Which is a subfield of AI?', option_a: 'Database', option_b: 'Networking', option_c: 'Machine Learning', option_d: 'Operating System', correct_option: 'C' },
