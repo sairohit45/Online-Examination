@@ -1210,4 +1210,4 @@ router.delete('/admin/submission/:id', authMiddleware, async (req, res) => {
   }
 });
 
-module.exports = { router, runCodeHandler };
+module.exports = { router, runCodeHandler, runJudge0, LANG_MAP, outputsMatch };

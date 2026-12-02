@@ -32,6 +32,9 @@ export const IS_ADSENSE_APPROVED =
 export const AD_ALLOWED_ROUTES: readonly string[] = [
   '/',
   '/learn',
+  '/learning',
+  '/learning/subjects',
+  '/learning/labs',
   '/programming',
   '/computer-science',
   '/subjects',
@@ -51,12 +54,17 @@ export const AD_BLOCKED_PREFIXES: readonly string[] = [
   '/result',
   '/admin',
   '/it-admin',
+  '/faculty',
   '/events',
   '/mcq-practice',
   '/playground',
   '/daily-challenge',
   '/search',
   '/progress',
+  '/learning/dashboard',
+  '/learning/practice',
+  '/learning/coding',
+  '/learning/search',
   '/privacy-policy',
   '/terms-and-conditions',
   '/disclaimer',
@@ -75,12 +83,19 @@ export const AUTO_ADS_EXCLUDED_PATHS: readonly string[] = [
   '/result*',
   '/admin*',
   '/it-admin*',
+  '/faculty*',
   '/events*',
   '/mcq-practice*',
   '/playground*',
   '/daily-challenge*',
   '/search*',
   '/progress*',
+  '/learning/dashboard*',
+  '/learning/practice*',
+  '/learning/coding*',
+  '/learning/search*',
+  '/learning/topic/*/practice*',
+  '/learning/topic/*/coding*',
   '/privacy-policy*',
   '/terms-and-conditions*',
   '/disclaimer*',
@@ -112,6 +127,23 @@ export function isAdAllowedOnRoute(pathname: string): boolean {
   }
 
   if (path.startsWith('/subjects/') && path.length > '/subjects/'.length) {
+    return true;
+  }
+
+  if (path.startsWith('/learning/subject/') && path.length > '/learning/subject/'.length) {
+    return true;
+  }
+
+  if (path.startsWith('/learning/labs/') && path.length > '/learning/labs/'.length) {
+    return true;
+  }
+
+  if (
+    path.startsWith('/learning/topic/') &&
+    path.length > '/learning/topic/'.length &&
+    !path.endsWith('/practice') &&
+    !path.endsWith('/coding')
+  ) {
     return true;
   }
 

@@ -72,6 +72,8 @@ const menuGroups = [
     category: ' ',
     items: [
       { label: 'Dashboard', icon: DashboardIcon, path: '/student/dashboard', color: '#6366F1' },
+      { label: 'Learning Hub', icon: SchoolIcon, path: '/learning', color: '#0EA5E9' },
+      { label: 'My Learning', icon: TrendingUpIcon, path: '/learning/dashboard', color: '#14B8A6' },
       { label: 'Available Quiz', icon: SchoolIcon, path: '/student/available-exams', color: '#22C55E' },
       { label: 'Previous Scores', icon: HistoryIcon, path: '/student/previous-scores', color: '#A78BFA' },
       { label: 'Coding Practice', icon: CodeIcon, path: '/student/coding-practice', color: '#3B82F6' },

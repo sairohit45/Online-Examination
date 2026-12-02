@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { useStudentAuth } from '@/context/StudentAuthContext';
+import { learningAPI } from '@/lib/learning-api';
 
 export interface McqHistoryEntry {
   id: string;
@@ -20,6 +21,17 @@ export interface LearningProgressState {
   lastVisited: { path: string; label: string } | null;
 }
 
+export interface DbProgressMetrics {
+  subjectsStarted: number;
+  topicsRead: number;
+  topicsPracticed: number;
+  topicsAssessed: number;
+  topicsMastered: number;
+  mcqAttemptsCount: number;
+  mcqAccuracyPct: number;
+  codingSolvedCount: number;
+}
+
 const DEFAULT_PROGRESS: LearningProgressState = {
   bookmarkedArticles: [],
   completedArticles: [],
@@ -32,6 +44,8 @@ const DEFAULT_PROGRESS: LearningProgressState = {
 
 interface LearningProgressContextType {
   progress: LearningProgressState;
+  dbMetrics: DbProgressMetrics | null;
+  refreshDbProgress: () => Promise<void>;
   toggleBookmarkArticle: (slug: string) => void;
   toggleCompleteArticle: (slug: string) => void;
   toggleCompleteSubject: (subjectId: string) => void;
@@ -77,10 +91,27 @@ export function LearningProgressProvider({ children }: { children: React.ReactNo
   const storageKey = getStorageKey(isAuthenticated ? student?.rollNumber || student?.roll_number : null);
 
   const [progress, setProgress] = useState<LearningProgressState>(() => readProgress(storageKey));
+  const [dbMetrics, setDbMetrics] = useState<DbProgressMetrics | null>(null);
+
+  const refreshDbProgress = useCallback(async () => {
+    if (!isAuthenticated || !localStorage.getItem('studentToken')) {
+      setDbMetrics(null);
+      return;
+    }
+    try {
+      const res = await learningAPI.getDashboard();
+      if (!res?.error && res?.metrics) {
+        setDbMetrics(res.metrics);
+      }
+    } catch {
+      // Offline / transient network errors degrade silently to local state
+    }
+  }, [isAuthenticated]);
 
   useEffect(() => {
     setProgress(readProgress(storageKey));
-  }, [storageKey]);
+    refreshDbProgress();
+  }, [storageKey, refreshDbProgress]);
 
   const update = useCallback(
     (updater: (prev: LearningProgressState) => LearningProgressState) => {
@@ -171,6 +202,8 @@ export function LearningProgressProvider({ children }: { children: React.ReactNo
     <LearningProgressContext.Provider
       value={{
         progress,
+        dbMetrics,
+        refreshDbProgress,
         toggleBookmarkArticle,
         toggleCompleteArticle,
         toggleCompleteSubject,

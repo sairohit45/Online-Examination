@@ -93,6 +93,11 @@ check('Zero AdBanner usage on private, exam, legal, and interactive tool routes'
     'src/pages/public/CodingPlayground.tsx',
     'src/pages/public/SearchPage.tsx',
     'src/pages/public/LearningProgressPage.tsx',
+    'src/pages/learning/TopicPracticePage.tsx',
+    'src/pages/learning/LearningCodingPage.tsx',
+    'src/pages/learning/StudentLearningDashboard.tsx',
+    'src/pages/learning/LearningSearchPage.tsx',
+    ...walkTsxFiles('src/pages/faculty'),
     ...walkTsxFiles('src/pages/student'),
     ...walkTsxFiles('src/pages/admin'),
     ...walkTsxFiles('src/pages/it-admin'),
@@ -107,7 +112,7 @@ check('Zero AdBanner usage on private, exam, legal, and interactive tool routes'
   }
 
   const adsCfg = read('src/config/adsConfig.ts');
-  for (const blocked of ['/student', '/exam', '/admin', '/it-admin', '/mcq-practice', '/playground', '/search', '/progress']) {
+  for (const blocked of ['/student', '/exam', '/admin', '/it-admin', '/faculty', '/mcq-practice', '/playground', '/search', '/progress', '/learning/dashboard', '/learning/practice', '/learning/coding', '/learning/search']) {
     assert.ok(adsCfg.includes(`'${blocked}'`), `adsConfig must block ${blocked}`);
   }
 });
@@ -122,6 +127,22 @@ check('App routes and LearningProgressProvider nesting are properly registered',
     '/daily-challenge',
     '/search',
     '/progress',
+    '/learning',
+    '/learning/subjects',
+    '/learning/subject/:subjectSlug',
+    '/learning/topic/:topicSlug',
+    '/learning/topic/:topicSlug/practice',
+    '/learning/topic/:topicSlug/coding',
+    '/learning/practice',
+    '/learning/coding',
+    '/learning/labs',
+    '/learning/labs/:subjectSlug',
+    '/learning/search',
+    '/learning/dashboard',
+    '/faculty',
+    '/admin/learning-content',
+    '/admin/curriculum-coverage',
+    '/admin/content-reports',
   ]) {
     assert.ok(app.includes(`path="${route}"`), `Missing route ${route} in App.tsx`);
   }

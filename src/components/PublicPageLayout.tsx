@@ -29,6 +29,7 @@ interface PublicPageLayoutProps {
 
 const NAV_LINKS = [
   { label: 'Home', path: '/' },
+  { label: 'Learning Hub', path: '/learning' },
   { label: 'Learn', path: '/learn' },
   { label: 'Programming', path: '/programming' },
   { label: 'Computer Science', path: '/computer-science' },

@@ -194,7 +194,7 @@ export default function Home() {
           <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap sx={{ mb: 3 }}>
             <Button
               component={Link}
-              to="/learn"
+              to="/learning"
               variant="contained"
               size="large"
               endIcon={<ArrowRight size={17} />}
@@ -209,12 +209,12 @@ export default function Home() {
                 '&:hover': { bgcolor: tokens.isDark ? '#00e5e5' : '#1d4ed8' },
               }}
             >
-              Start Learning Free
+              Open Learning &amp; Practice Hub
             </Button>
 
             <Button
               component={Link}
-              to="/programming"
+              to="/learn"
               variant="outlined"
               size="large"
               sx={{
@@ -227,7 +227,7 @@ export default function Home() {
                 color: tokens.accent,
               }}
             >
-              Explore Tutorials
+              Quick Guides
             </Button>
 
             <Button

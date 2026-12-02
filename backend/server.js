@@ -10,6 +10,8 @@ const { router: codingRouter, runCodeHandler } = require('./routes/coding');
 const datasetRoutes     = require('./routes/datasets');
 const mlExecutionRoutes = require('./routes/mlExecution');
 const healthRoutes      = require('./routes/health');
+const learningRoutes    = require('./routes/learning');
+const learningAdminRoutes = require('./routes/learningAdmin');
 const log               = require('./services/logger');
 require('./services/containerCleanup'); // auto-starts cleanup daemon on boot
 
@@ -17,6 +19,13 @@ require('./services/containerCleanup'); // auto-starts cleanup daemon on boot
 try { require('./mysql/migrate_question_types').migrate(); } catch (e) { console.error('[boot] question_types migration skipped:', e.message); }
 try { require('./mysql/migrate_code_submissions').migrate(); } catch (e) { console.error('[boot] code_submissions migration skipped:', e.message); }
 try { require('./mysql/migrate_responses_exam_date').migrate(); } catch (e) { console.error('[boot] responses_exam_date migration skipped:', e.message); }
+try {
+  const { migrate: migrateLearningHub } = require('./mysql/migrate_learning_hub');
+  const { ensureInitialLearningSeed } = require('./services/learningImportService');
+  migrateLearningHub().then((res) => {
+    if (res && res.ok) ensureInitialLearningSeed();
+  });
+} catch (e) { console.error('[boot] learning_hub migration skipped:', e.message); }
 
 const app = express();
 app.disable('x-powered-by');
@@ -171,6 +180,9 @@ app.use('/api/student-auth/reset-password', otpLimiter);
 app.use('/api/submit-exam', submissionLimiter);
 app.use('/api/coding/run-code', submissionLimiter);
 app.use('/api/coding/execute', playgroundLimiter);
+app.use('/api/learning/manage/faculty/login', loginLimiter);
+app.use('/api/learning/coding/run-custom', playgroundLimiter);
+app.use('/api/learning/coding/:problemId/evaluate', playgroundLimiter);
 app.use('/api/ml-exec/run', mlExecLimiter);
 
 // Primary endpoint for code execution (isolated Judge0 sandbox + rate limit)
@@ -189,6 +201,8 @@ app.use('/api/student-auth', studentAuthRoutes);
 app.use('/api/coding', codingRouter);
 app.use('/api/datasets', datasetRoutes);
 app.use('/api/ml-exec', mlExecutionRoutes);
+app.use('/api/learning/manage', learningAdminRoutes);
+app.use('/api/learning', learningRoutes);
 app.use('/api/health', healthRoutes);
 
 // Static artifact serving for AI graphs and generated metrics

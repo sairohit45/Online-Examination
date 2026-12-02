@@ -86,12 +86,17 @@ const PRIVATE_NOINDEX_PREFIXES = [
   '/student',
   '/admin',
   '/it-admin',
+  '/faculty',
   '/exam',
   '/direct-exam',
   '/result',
   '/events',
   '/search',
   '/progress',
+  '/learning/dashboard',
+  '/learning/practice',
+  '/learning/coding',
+  '/learning/search',
 ];
 
 /**
@@ -102,9 +107,12 @@ export function PrivateRouteSeoGuard() {
   const { pathname } = useLocation();
 
   useEffect(() => {
-    const isPrivate = PRIVATE_NOINDEX_PREFIXES.some(
-      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
-    );
+    const isPrivate =
+      PRIVATE_NOINDEX_PREFIXES.some(
+        (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`)
+      ) ||
+      (pathname.startsWith('/learning/topic/') &&
+        (pathname.endsWith('/practice') || pathname.endsWith('/coding')));
     if (isPrivate) {
       setMetaTag('name', 'robots', 'noindex, nofollow');
     }

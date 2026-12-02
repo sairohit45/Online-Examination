@@ -87,6 +87,21 @@ const CodingPlayground = lazy(() => import('./pages/public/CodingPlayground'));
 const SearchPage = lazy(() => import('./pages/public/SearchPage'));
 const LearningProgressPage = lazy(() => import('./pages/public/LearningProgressPage'));
 
+/* Lazy-loaded GNITS Learning & Practice Hub Pages */
+const LearningHubPage = lazy(() => import('./pages/learning/LearningHubPage'));
+const AllSubjectsPage = lazy(() => import('./pages/learning/AllSubjectsPage'));
+const SubjectLearningPage = lazy(() => import('./pages/learning/SubjectLearningPage'));
+const TopicLearningPage = lazy(() => import('./pages/learning/TopicLearningPage'));
+const TopicPracticePage = lazy(() => import('./pages/learning/TopicPracticePage'));
+const LearningCodingPage = lazy(() => import('./pages/learning/LearningCodingPage'));
+const LabsLearningPage = lazy(() => import('./pages/learning/LabsLearningPage'));
+const StudentLearningDashboard = lazy(() => import('./pages/learning/StudentLearningDashboard'));
+const LearningSearchPage = lazy(() => import('./pages/learning/LearningSearchPage'));
+const FacultyPortalPage = lazy(() => import('./pages/faculty/FacultyPortalPage'));
+const LearningCmsPage = lazy(() => import('./pages/admin/LearningCmsPage'));
+const CurriculumCoveragePage = lazy(() => import('./pages/admin/CurriculumCoveragePage'));
+const ContentReportsPage = lazy(() => import('./pages/admin/ContentReportsPage'));
+
 const PageLoader = () => (
   <Box
     sx={{
@@ -145,6 +160,21 @@ const App = () => (
                           <Route path="/search" element={<SearchPage />} />
                           <Route path="/progress" element={<LearningProgressPage />} />
 
+                          {/* Unified GNITS Learning & Practice Hub (Dynamic MySQL Syllabus Catalogue) */}
+                          <Route path="/learning" element={<LearningHubPage />} />
+                          <Route path="/learning/subjects" element={<AllSubjectsPage />} />
+                          <Route path="/learning/subject/:subjectSlug" element={<SubjectLearningPage />} />
+                          <Route path="/learning/topic/:topicSlug" element={<TopicLearningPage />} />
+                          <Route path="/learning/topic/:topicSlug/practice" element={<TopicPracticePage />} />
+                          <Route path="/learning/topic/:topicSlug/coding" element={<LearningCodingPage />} />
+                          <Route path="/learning/practice" element={<TopicPracticePage />} />
+                          <Route path="/learning/coding" element={<LearningCodingPage />} />
+                          <Route path="/learning/labs" element={<LabsLearningPage />} />
+                          <Route path="/learning/labs/:subjectSlug" element={<LabsLearningPage />} />
+                          <Route path="/learning/search" element={<LearningSearchPage />} />
+                          <Route path="/learning/dashboard" element={<StudentProtectedRoute><StudentLearningDashboard /></StudentProtectedRoute>} />
+                          <Route path="/faculty" element={<FacultyPortalPage />} />
+
                           {/* Public Legal & Policy Pages */}
                           <Route path="/privacy-policy" element={<PrivacyPolicy />} />
                           <Route path="/about" element={<About />} />
@@ -187,6 +217,9 @@ const App = () => (
                           <Route path="/admin/coding-exam-questions" element={<ProtectedRoute><AdminCodingExams /></ProtectedRoute>} />
                           <Route path="/admin/coding-exam-responses" element={<ProtectedRoute><SubmissionsDashboard type="Exams" /></ProtectedRoute>} />
                           <Route path="/admin/exam-analytics/:examId" element={<ProtectedRoute><ExamAnalytics /></ProtectedRoute>} />
+                          <Route path="/admin/learning-content" element={<ProtectedRoute><LearningCmsPage /></ProtectedRoute>} />
+                          <Route path="/admin/curriculum-coverage" element={<ProtectedRoute><CurriculumCoveragePage /></ProtectedRoute>} />
+                          <Route path="/admin/content-reports" element={<ProtectedRoute><ContentReportsPage /></ProtectedRoute>} />
 
                           {/* Legacy / Alias Admin Routes */}
                           <Route path="/admin/quiz-exams" element={<ProtectedRoute><QuizExams /></ProtectedRoute>} />

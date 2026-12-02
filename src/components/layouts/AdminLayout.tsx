@@ -75,6 +75,16 @@ const adminMenu = [
         color: '#EC4899',
       },
       {
+        title: 'Learning Hub',
+        icon: AssessmentIcon,
+        color: '#0EA5E9',
+        children: [
+          { title: 'Manage Content CMS', path: '/admin/learning-content' },
+          { title: 'Curriculum Coverage', path: '/admin/curriculum-coverage' },
+          { title: 'Content Reports', path: '/admin/content-reports' },
+        ],
+      },
+      {
         title: 'Event Registration',
         icon: EventNoteIcon,
         color: '#F59E0B',

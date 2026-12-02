@@ -2,7 +2,10 @@ User-agent: Googlebot
 Allow: /
 Disallow: /admin
 Disallow: /it-admin
+Disallow: /faculty
 Disallow: /student/
+Disallow: /learning/dashboard
+Disallow: /learning/search
 Disallow: /exam
 Disallow: /direct-exam
 Disallow: /result
@@ -13,7 +16,10 @@ User-agent: Bingbot
 Allow: /
 Disallow: /admin
 Disallow: /it-admin
+Disallow: /faculty
 Disallow: /student/
+Disallow: /learning/dashboard
+Disallow: /learning/search
 Disallow: /exam
 Disallow: /direct-exam
 Disallow: /result
@@ -27,7 +33,10 @@ User-agent: *
 Allow: /
 Disallow: /admin
 Disallow: /it-admin
+Disallow: /faculty
 Disallow: /student/
+Disallow: /learning/dashboard
+Disallow: /learning/search
 Disallow: /exam
 Disallow: /direct-exam
 Disallow: /result

@@ -25,13 +25,19 @@
       ]
     },
     {
-      "source": "/(admin|it-admin|exam|direct-exam|result|search|progress)",
+      "source": "/(admin|it-admin|faculty|exam|direct-exam|result|search|progress)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
     },
     {
       "source": "/(admin|it-admin|student|events)/(.*)",
+      "headers": [
+        { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
+      ]
+    },
+    {
+      "source": "/learning/(dashboard|practice|coding|search)",
       "headers": [
         { "key": "X-Robots-Tag", "value": "noindex, nofollow" }
       ]
