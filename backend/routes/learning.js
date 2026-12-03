@@ -1099,13 +1099,34 @@ router.get('/progress/dashboard', requireStudentAuth, async (req, res) => {
 
     const [progressRows] = await db.query(
       `SELECT p.*, t.slug AS topic_slug, t.title AS topic_title, t.difficulty,
-              s.slug AS subject_slug, s.title AS subject_title, s.browse_category
+              t.estimated_read_mins, s.slug AS subject_slug, s.title AS subject_title,
+              s.browse_category,
+              COALESCE(a.attempt_count, 0) AS attempt_count,
+              COALESCE(a.mcq_attempt_count, 0) AS mcq_attempt_count,
+              COALESCE(a.coding_attempt_count, 0) AS coding_attempt_count,
+              COALESCE(a.avg_accuracy_pct, 0) AS avg_accuracy_pct,
+              a.last_attempt_at
        FROM learning_student_progress p
        INNER JOIN learning_topics t ON t.id = p.topic_id
        INNER JOIN learning_subjects s ON s.id = p.subject_id
+       LEFT JOIN (
+         SELECT topic_id,
+                COUNT(*) AS attempt_count,
+                SUM(CASE WHEN attempt_mode IN ('mcq', 'topic_assessment') THEN 1 ELSE 0 END) AS mcq_attempt_count,
+                SUM(CASE WHEN attempt_mode = 'coding' THEN 1 ELSE 0 END) AS coding_attempt_count,
+                ROUND(AVG(CASE
+                  WHEN max_score > 0 THEN (score / max_score) * 100
+                  WHEN is_correct = 1 THEN 100
+                  ELSE 0
+                END), 1) AS avg_accuracy_pct,
+                MAX(attempted_at) AS last_attempt_at
+         FROM learning_practice_attempts
+         WHERE student_roll = ?
+         GROUP BY topic_id
+       ) a ON a.topic_id = p.topic_id
        WHERE p.student_roll = ?
        ORDER BY p.last_studied_at DESC`,
-      [roll]
+      [roll, roll]
     );
 
     const [bookmarks] = await db.query(
@@ -1170,6 +1191,7 @@ router.get('/progress/dashboard', requireStudentAuth, async (req, res) => {
             recentAttempts.filter((a) => a.attempt_mode === 'coding' && a.is_correct).map((a) => `${a.topic_id}:${a.id}`)
           ).size,
         },
+        topics: progressRows,
         recentTopics: progressRows.slice(0, 12),
         bookmarks,
         recentAttempts,

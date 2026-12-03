@@ -8,8 +8,13 @@ import {
   CardContent,
   Chip,
   CircularProgress,
+  FormControl,
   Grid,
+  InputLabel,
+  LinearProgress,
+  MenuItem,
   Paper,
+  Select,
   Stack,
   Table,
   TableBody,
@@ -17,6 +22,7 @@ import {
   TableContainer,
   TableHead,
   TableRow,
+  TextField,
   Typography,
 } from '@mui/material';
 import { AlertTriangle, Award, Bookmark, BookOpen, CheckCircle2, Clock, Code2, Target } from 'lucide-react';
@@ -35,6 +41,8 @@ export default function StudentLearningDashboard() {
 
   const [loading, setLoading] = useState(true);
   const [dash, setDash] = useState<any>(null);
+  const [topicQuery, setTopicQuery] = useState('');
+  const [topicSubject, setTopicSubject] = useState('all');
 
   useEffect(() => {
     let active = true;
@@ -60,6 +68,14 @@ export default function StudentLearningDashboard() {
     mcqAccuracyPct: 0,
     codingSolvedCount: 0,
   };
+  const topics = dash?.topics || [];
+  const topicSubjects = [...new Set(topics.map((topic: any) => topic.subject_title).filter(Boolean))].sort();
+  const filteredTopics = topics.filter((topic: any) => {
+    const query = topicQuery.trim().toLocaleLowerCase();
+    const matchesQuery = !query || `${topic.topic_title} ${topic.subject_title}`.toLocaleLowerCase().includes(query);
+    const matchesSubject = topicSubject === 'all' || topic.subject_title === topicSubject;
+    return matchesQuery && matchesSubject;
+  });
 
   return (
     <PublicPageLayout maxWidth="xl">
@@ -179,6 +195,140 @@ export default function StudentLearningDashboard() {
               </Paper>
             </Grid>
           </Grid>
+
+          {/* Topic-by-topic progress */}
+          <Paper sx={{ ...tokens.cardSx, p: { xs: 2, md: 3 }, mb: 4 }}>
+            <Stack
+              direction={{ xs: 'column', md: 'row' }}
+              justifyContent="space-between"
+              alignItems={{ md: 'center' }}
+              spacing={1.5}
+              sx={{ mb: 2 }}
+            >
+              <Box>
+                <Typography variant="h6" sx={{ fontWeight: 800 }}>
+                  Topic Progress
+                </Typography>
+                <Typography variant="body2" sx={{ color: tokens.textSecondary }}>
+                  Reading, practice, assessment scores, and activity for each topic you have started.
+                </Typography>
+              </Box>
+              <Typography variant="caption" sx={{ color: tokens.textMuted, fontWeight: 700 }}>
+                {filteredTopics.length} of {topics.length} topics
+              </Typography>
+            </Stack>
+
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} sx={{ mb: 2 }}>
+              <TextField
+                size="small"
+                label="Search topics"
+                value={topicQuery}
+                onChange={(event) => setTopicQuery(event.target.value)}
+                sx={{ flex: 1 }}
+              />
+              <FormControl size="small" sx={{ minWidth: { xs: '100%', sm: 240 } }}>
+                <InputLabel id="topic-subject-filter-label">Subject</InputLabel>
+                <Select
+                  labelId="topic-subject-filter-label"
+                  value={topicSubject}
+                  label="Subject"
+                  onChange={(event) => setTopicSubject(event.target.value)}
+                >
+                  <MenuItem value="all">All subjects</MenuItem>
+                  {topicSubjects.map((subject: string) => (
+                    <MenuItem key={subject} value={subject}>{subject}</MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Stack>
+
+            {topics.length === 0 ? (
+              <Alert severity="info" sx={{ borderRadius: '10px' }}>
+                Start reading or practicing a topic to see your detailed progress here.
+              </Alert>
+            ) : filteredTopics.length === 0 ? (
+              <Typography variant="body2" sx={{ color: tokens.textSecondary, py: 2 }}>
+                No topics match those filters.
+              </Typography>
+            ) : (
+              <TableContainer>
+                <Table size="small" sx={{ minWidth: 920 }}>
+                  <TableHead>
+                    <TableRow>
+                      <TableCell sx={{ fontWeight: 800 }}>Topic</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Difficulty</TableCell>
+                      <TableCell sx={{ fontWeight: 800, minWidth: 150 }}>Reading</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Practice</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Best assessment</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Mastery</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Last activity</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {filteredTopics.map((topic: any) => {
+                      const readPct = Math.max(0, Math.min(100, Number(topic.read_scroll_pct) || 0));
+                      const assessmentPct = topic.assessment_best_pct == null
+                        ? null
+                        : Math.round(Number(topic.assessment_best_pct));
+                      const lastActivity = topic.last_attempt_at || topic.last_studied_at;
+                      return (
+                        <TableRow key={topic.topic_id} hover>
+                          <TableCell>
+                            <Typography
+                              component={Link}
+                              to={`/learning/topic/${topic.topic_slug}`}
+                              variant="subtitle2"
+                              sx={{ display: 'block', fontWeight: 800, color: tokens.textPrimary, textDecoration: 'none' }}
+                            >
+                              {topic.topic_title}
+                            </Typography>
+                            <Typography variant="caption" sx={{ color: tokens.textMuted }}>
+                              {topic.subject_title}
+                            </Typography>
+                          </TableCell>
+                          <TableCell>{topic.difficulty || '—'}</TableCell>
+                          <TableCell>
+                            <Stack spacing={0.5}>
+                              <Typography variant="caption" sx={{ color: tokens.textSecondary }}>
+                                {topic.is_read ? 'Completed' : `${readPct}% viewed`}
+                              </Typography>
+                              <LinearProgress
+                                variant="determinate"
+                                value={topic.is_read ? 100 : readPct}
+                                sx={{ height: 6, borderRadius: 4, minWidth: 100 }}
+                              />
+                            </Stack>
+                          </TableCell>
+                          <TableCell>
+                            <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                              {Number(topic.attempt_count) || 0} attempts
+                            </Typography>
+                            <Typography variant="caption" sx={{ color: tokens.textMuted }}>
+                              Avg. {Math.round(Number(topic.avg_accuracy_pct) || 0)}%
+                            </Typography>
+                          </TableCell>
+                          <TableCell>
+                            {assessmentPct === null ? 'Not assessed' : `${assessmentPct}%`}
+                          </TableCell>
+                          <TableCell>
+                            <Chip
+                              size="small"
+                              label={topic.is_mastered ? 'Mastered' : topic.is_assessed ? 'In progress' : 'Started'}
+                              color={topic.is_mastered ? 'success' : 'default'}
+                              variant={topic.is_mastered ? 'filled' : 'outlined'}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            {lastActivity ? new Date(lastActivity).toLocaleDateString() : '—'}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            )}
+          </Paper>
 
           {/* Practice & Assessment History */}
           <Paper sx={{ ...tokens.cardSx, p: 3 }}>
