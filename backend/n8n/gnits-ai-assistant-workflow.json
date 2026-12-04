@@ -16,7 +16,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst history = Array.isArray(body.history) ? body.history.slice(-12) : [];\nconst messages = [\n  { role: 'system', content: body.systemPrompt || 'You are the GNITS AI Learning Assistant for Computer Science engineering students.' },\n  ...history.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),\n  { role: 'user', content: String(body.message || '') }\n];\nreturn [{ json: { model: body.model || 'llama3.1', messages, stream: false } }];"
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst history = Array.isArray(body.history) ? body.history.slice(-12) : [];\nconst messages = [\n  { role: 'system', content: body.systemPrompt || 'You are the GNITS AI Learning Assistant for Computer Science engineering students.' },\n  ...history.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),\n  { role: 'user', content: String(body.message || '') }\n];\nreturn [{ json: { model: body.model || 'qwen2.5:7b', messages, stream: false } }];"
       },
       "id": "build-ollama-messages",
       "name": "Format Ollama Messages",
@@ -27,12 +27,12 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{$env.OLLAMA_INTERNAL_URL || 'http://127.0.0.1:11434'}}/api/chat",
+        "url": "http://127.0.0.1:11434/api/chat",
         "sendBody": true,
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json) }}",
         "options": {
-          "timeout": 45000
+          "timeout": 90000
         }
       },
       "id": "call-ollama",
@@ -44,7 +44,7 @@
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ { reply: $json.message?.content || $json.response || 'No response generated.', model: $json.model || 'llama3.1', provider: 'ollama' } }}",
+        "responseBody": "={{ { reply: $json.message?.content || $json.response || 'No response generated.', model: $json.model || 'qwen2.5:7b', provider: 'ollama' } }}",
         "options": {}
       },
       "id": "respond-webhook",

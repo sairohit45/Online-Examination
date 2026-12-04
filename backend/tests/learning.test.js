@@ -10,6 +10,7 @@ const { getUnifiedCatalog } = require('../data/catalog');
 const { stripInternalAuditFields } = require('../middleware/learningAuth');
 const { buildAcademicPrompt } = require('../services/ollamaService');
 const { getAssistantConfig } = require('../services/aiAssistantService');
+const { enrichTopicPayload } = require('../services/topicKnowledgeEnricher');
 
 test('Unified syllabus catalog covers CSE, CSD, and CSM offerings across semesters with electives flagged', () => {
   const catalog = getUnifiedCatalog();
@@ -161,4 +162,60 @@ test('aiAssistantService resolves server-to-server provider config cleanly witho
     if (prevProvider !== undefined) process.env.AI_PROVIDER = prevProvider;
     else delete process.env.AI_PROVIDER;
   }
+});
+
+test('enrichTopicPayload generates explanations, clickable subtopic guides, and SVG diagrams for unauthored topics', () => {
+  const result = enrichTopicPayload({
+    topic: {
+      id: 42,
+      slug: 'deadlocks-and-bankers-algorithm',
+      title: 'Deadlocks and Bankers Algorithm',
+      subject_title: 'Operating Systems',
+      unit_title: 'Concurrency & Synchronization',
+      unit_number: 3,
+      browse_category: 'Computer Science',
+    },
+    content: null,
+    subtopics: [
+      { id: 1, slug: 'coffman-conditions', title: 'Coffman Necessary Conditions' },
+      { id: 2, slug: 'safe-sequence-check', title: 'Bankers Safety Algorithm' },
+    ],
+    examples: [],
+    practiceQuestions: [],
+  });
+
+  assert.ok(result.content);
+  assert.ok(result.content.detailedExplanation.includes('Operating Systems'));
+  assert.ok(Array.isArray(result.content.diagramSpecs) && result.content.diagramSpecs.length >= 2);
+  assert.equal(result.content.diagramSpecs[0].type, 'svg');
+  assert.ok(result.content.diagramSpecs[0].source.startsWith('<svg '));
+  assert.equal(result.subtopicGuides.length, 2);
+  assert.equal(result.subtopicGuides[0].anchorId, 'subtopic-coffman-conditions');
+  assert.equal(result.subtopicGuides[1].diagram.type, 'svg');
+  assert.ok(result.examples.length >= 1);
+  assert.ok(result.practiceQuestions.length >= 1);
+});
+
+test('enrichTopicPayload preserves manually authored content while adding subtopicGuides', () => {
+  const authored = {
+    id: 9,
+    version: 2,
+    introduction: 'Manual authored intro',
+    detailedExplanation: 'Manual deep explanation.',
+    diagramSpecs: [{ title: 'Custom Flow', type: 'svg', source: '<svg></svg>' }],
+  };
+  const result = enrichTopicPayload({
+    topic: { id: 9, slug: 'binary-search-tree', title: 'Binary Search Tree', subject_title: 'Data Structures', unit_number: 3 },
+    content: authored,
+    subtopics: [{ id: 11, slug: 'bst-insertion', title: 'BST Insertion' }],
+    examples: [{ id: 1, title: 'Custom Ex' }],
+    practiceQuestions: [{ id: 1, question_text: 'Manual Q' }],
+  });
+
+  assert.equal(result.content.introduction, 'Manual authored intro');
+  assert.equal(result.content.diagramSpecs.length, 1);
+  assert.equal(result.examples[0].title, 'Custom Ex');
+  assert.equal(result.practiceQuestions[0].question_text, 'Manual Q');
+  assert.equal(result.subtopicGuides.length, 1);
+  assert.equal(result.subtopicGuides[0].anchorId, 'subtopic-bst-insertion');
 });

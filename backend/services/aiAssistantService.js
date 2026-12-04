@@ -25,8 +25,9 @@ function getAssistantConfig() {
   const n8nWebhookUrl = String(process.env.N8N_WEBHOOK_URL || '').trim();
   const n8nWebhookSecret = String(process.env.N8N_WEBHOOK_SECRET || '').trim();
   const ollamaBaseUrl = String(process.env.OLLAMA_BASE_URL || '').trim().replace(/\/+$/, '');
-  const ollamaModel = String(process.env.OLLAMA_MODEL || 'llama3.1').trim();
+  const ollamaModel = String(process.env.OLLAMA_MODEL || 'qwen2.5:7b').trim();
   const preferredProvider = String(process.env.AI_PROVIDER || 'auto').trim().toLowerCase();
+  const timeoutMs = Math.max(5000, parseInt(process.env.OLLAMA_TIMEOUT_MS || '90000', 10) || 90000);
 
   let activeProvider = 'unconfigured';
   if (preferredProvider === 'n8n' && n8nWebhookUrl) {
@@ -41,7 +42,9 @@ function getAssistantConfig() {
   return {
     configured: activeProvider !== 'unconfigured',
     provider: activeProvider,
+    preferredProvider,
     model: ollamaModel,
+    timeoutMs,
     n8nWebhookUrl,
     n8nWebhookSecret,
     ollamaBaseUrl,
@@ -131,7 +134,7 @@ async function callN8nWebhook({ config, sessionId, message, history, mode, stude
       systemPrompt: SYSTEM_PROMPT,
       studentContext: studentContext || null,
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(config.timeoutMs || 90000),
   });
 
   if (!response.ok) {
@@ -177,7 +180,7 @@ async function callDirectOllama({ config, message, history }) {
       messages,
       stream: false,
     }),
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(config.timeoutMs || 90000),
   });
 
   if (!response.ok) {
@@ -216,8 +219,17 @@ async function generateAssistantReply({ sessionId, message, history = [], mode =
   }
 
   if (config.provider === 'n8n') {
-    const out = await callN8nWebhook({ config, sessionId, message, history, mode, studentContext });
-    return { configured: true, ...out, relatedTopics };
+    try {
+      const out = await callN8nWebhook({ config, sessionId, message, history, mode, studentContext });
+      return { configured: true, ...out, relatedTopics };
+    } catch (n8nErr) {
+      if (config.preferredProvider === 'auto' && config.ollamaBaseUrl) {
+        console.warn('[aiAssistantService] n8n webhook failed, falling back to OLLAMA_BASE_URL:', n8nErr.message);
+        const fallbackOut = await callDirectOllama({ config, message, history });
+        return { configured: true, ...fallbackOut, relatedTopics };
+      }
+      throw n8nErr;
+    }
   }
 
   const out = await callDirectOllama({ config, message, history });

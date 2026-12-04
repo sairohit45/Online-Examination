@@ -49,10 +49,10 @@ export const assistantAPI = {
   async getStatus(): Promise<AssistantStatusResponse> {
     try {
       const res = await fetch(`${BASE_SERVER_URL}/api/assistant/status`);
-      if (!res.ok) return { configured: false, provider: 'offline', model: 'llama3.1' };
+      if (!res.ok) return { configured: false, provider: 'offline', model: 'qwen2.5:7b' };
       return await res.json();
     } catch {
-      return { configured: false, provider: 'offline', model: 'llama3.1' };
+      return { configured: false, provider: 'offline', model: 'qwen2.5:7b' };
     }
   },
 
