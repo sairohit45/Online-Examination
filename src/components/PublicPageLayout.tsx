@@ -19,7 +19,6 @@ import { ChevronDown, LogIn, Menu as MenuIcon, Search, X } from 'lucide-react';
 import gnitsLogo from '@/assets/gnits-logo.webp';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import CookieConsentBanner from '@/components/CookieConsentBanner';
-import FloatingAiChatbot from '@/components/learning/FloatingAiChatbot';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useBranding } from '@/context/BrandingContext';
 import { useCookieConsent } from '@/context/CookieConsentContext';
@@ -299,10 +298,16 @@ export default function PublicPageLayout({ children, maxWidth = 'lg', hero }: Pu
                   px: 2,
                   py: 0.85,
                   whiteSpace: 'nowrap',
-                  bgcolor: isDark ? '#2affff' : '#0f2952',
-                  color: isDark ? '#0B1220' : '#ffffff',
-                  boxShadow: isDark ? '0 4px 14px rgba(42,255,255,0.22)' : '0 4px 14px rgba(15,41,82,0.2)',
-                  '&:hover': { bgcolor: isDark ? '#00e5e5' : '#1d4ed8' },
+                  background: isDark
+                    ? 'linear-gradient(135deg, #2563EB 0%, #0284C7 100%)'
+                    : 'linear-gradient(135deg, #0f2952 0%, #1d4ed8 100%)',
+                  color: '#ffffff',
+                  boxShadow: isDark ? '0 4px 14px rgba(37,99,235,0.28)' : '0 4px 14px rgba(15,41,82,0.22)',
+                  '&:hover': {
+                    background: isDark
+                      ? 'linear-gradient(135deg, #1d4ed8 0%, #0369a1 100%)'
+                      : 'linear-gradient(135deg, #0a1d3d 0%, #1d4ed8 100%)',
+                  },
                 }}
               >
                 {isStudentLoggedIn ? 'Portal' : 'Login'}
@@ -602,7 +607,6 @@ export default function PublicPageLayout({ children, maxWidth = 'lg', hero }: Pu
       </Box>
 
       <CookieConsentBanner />
-      <FloatingAiChatbot contextLabel="Learning Portal" />
     </Box>
   );
 }

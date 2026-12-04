@@ -176,9 +176,16 @@ export const getTheme = (mode: 'light' | 'dark') => createTheme({
           },
         },
         containedPrimary: {
-          background: mode === 'dark' ? 'linear-gradient(135deg, #6366F1 0%, #22C55E 50%, #F59E0B 100%)' : '#4F46E5',
+          background:
+            mode === 'dark'
+              ? 'linear-gradient(135deg, #2563EB 0%, #0284C7 100%)'
+              : 'linear-gradient(135deg, #0F2952 0%, #2563EB 100%)',
+          color: '#FFFFFF',
           '&:hover': {
-            background: mode === 'dark' ? 'linear-gradient(135deg, #4F46E5 0%, #16A34A 50%, #D97706 100%)' : '#4338CA',
+            background:
+              mode === 'dark'
+                ? 'linear-gradient(135deg, #1D4ED8 0%, #0369A1 100%)'
+                : 'linear-gradient(135deg, #0A1D3D 0%, #1D4ED8 100%)',
           },
         },
       },

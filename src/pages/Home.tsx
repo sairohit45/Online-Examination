@@ -22,7 +22,6 @@ import {
 import {
   ArrowRight,
   BookOpen,
-  Bot,
   Boxes,
   CheckCircle2,
   Code2,
@@ -43,13 +42,13 @@ import {
 import PublicPageLayout from '@/components/PublicPageLayout';
 import SeoHead from '@/components/SeoHead';
 import AdBanner from '@/components/AdBanner';
-import collegeVideo from '@/assets/college-login-background.mp4.asset.json';
+import CampusBackgroundVideo from '@/components/CampusBackgroundVideo';
 import { learningAPI, LearningSubjectSummary } from '@/lib/learning-api';
 import { assistantAPI } from '@/lib/assistant-api';
 import { SUBJECT_PAGES } from '@/data/subjectCatalog';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useStudentAuth } from '@/context/StudentAuthContext';
-import { COLORS, getSurfaceTokens } from '@/theme/designTokens';
+import { getSurfaceTokens } from '@/theme/designTokens';
 import {
   CANONICAL_ORIGIN,
   SITE_NAME,
@@ -378,10 +377,6 @@ export default function Home() {
 
   const displayedSubjects = showAllSubjects ? filteredSubjects : filteredSubjects.slice(0, 5);
 
-  const openAiAssistant = (prompt?: string, chatMode = 'general') => {
-    window.dispatchEvent(new CustomEvent('gnits:open-assistant', { detail: { prompt, mode: chatMode } }));
-  };
-
   const handleEnquirySubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setContactStatus(null);
@@ -451,7 +446,7 @@ export default function Home() {
       sx={{
         position: 'relative',
         overflow: 'hidden',
-        minHeight: { xs: 440, md: 540 },
+        minHeight: { xs: 480, md: 560 },
         display: 'flex',
         alignItems: 'center',
         background: 'linear-gradient(135deg, #071329 0%, #0f2952 55%, #1d4ed8 100%)',
@@ -459,27 +454,8 @@ export default function Home() {
         borderBottom: '1px solid rgba(255,255,255,0.12)',
       }}
     >
-      {/* Campus Background Video */}
-      <Box
-        component="video"
-        src={collegeVideo.url}
-        autoPlay
-        muted
-        loop
-        playsInline
-        preload="metadata"
-        aria-hidden="true"
-        tabIndex={-1}
-        sx={{
-          position: 'absolute',
-          inset: 0,
-          width: '100%',
-          height: '100%',
-          objectFit: 'cover',
-          objectPosition: 'center',
-          zIndex: 0,
-        }}
-      />
+      {/* Campus Background Video with Cascading Fallback */}
+      <CampusBackgroundVideo opacity={0.45} />
 
       {/* Dark Navy Overlay for WCAG Contrast */}
       <Box
@@ -489,136 +465,227 @@ export default function Home() {
           inset: 0,
           zIndex: 1,
           background:
-            'linear-gradient(180deg, rgba(7, 19, 41, 0.72) 0%, rgba(11, 18, 32, 0.84) 65%, rgba(11, 18, 32, 0.92) 100%)',
+            'linear-gradient(180deg, rgba(7, 19, 41, 0.72) 0%, rgba(11, 18, 32, 0.84) 65%, rgba(11, 18, 32, 0.94) 100%)',
         }}
       />
 
-      <Container maxWidth="lg" sx={{ position: 'relative', zIndex: 2, py: { xs: 7, md: 10 } }}>
-        <Box sx={{ maxWidth: 820 }}>
-          <Chip
-            icon={<GraduationCap size={15} color="#7dd3fc" />}
-            label="GNITS Quiz & Exams • Official Learning Hub"
-            sx={{
-              mb: 2.25,
-              px: 0.75,
-              fontWeight: 800,
-              bgcolor: 'rgba(56, 189, 248, 0.16)',
-              color: '#e0f2fe',
-              border: '1px solid rgba(125, 211, 252, 0.35)',
-            }}
-          />
-
-          <Typography
-            variant="h1"
-            sx={{
-              fontWeight: 900,
-              letterSpacing: '-0.03em',
-              lineHeight: 1.08,
-              mb: 2,
-              fontSize: { xs: '2.15rem', sm: '2.85rem', md: '3.45rem' },
-              color: '#ffffff',
-            }}
-          >
-            Welcome to GNITS Learning Portal
-          </Typography>
-
-          <Typography
-            variant="h5"
-            sx={{
-              color: '#bae6fd',
-              fontWeight: 600,
-              lineHeight: 1.5,
-              mb: 4,
-              fontSize: { xs: '1.1rem', md: '1.38rem' },
-            }}
-          >
-            Learn, Practice, Explore and Build Your Future
-          </Typography>
-
-          <Stack direction="row" spacing={1.75} flexWrap="wrap" useFlexGap sx={{ mb: 4.5 }}>
-            <Button
-              variant="contained"
-              size="large"
-              endIcon={<ArrowRight size={18} />}
-              onClick={() => document.getElementById('subject-learning')?.scrollIntoView({ behavior: 'smooth' })}
+      <Container maxWidth="lg" sx={{ position: 'relative', zIndex: 2, py: { xs: 6, md: 9 } }}>
+        <Grid container spacing={{ xs: 4, md: 5 }} alignItems="center">
+          <Grid item xs={12} md={7}>
+            <Chip
+              icon={<GraduationCap size={15} color="#7dd3fc" />}
+              label="GNITS Quiz & Exams • Official Learning Hub"
               sx={{
-                borderRadius: '14px',
-                px: 3.5,
-                py: 1.45,
+                mb: 2.25,
+                px: 0.75,
                 fontWeight: 800,
-                fontSize: '0.96rem',
-                textTransform: 'none',
-                bgcolor: '#38bdf8',
-                color: '#071329',
-                boxShadow: '0 10px 28px rgba(56, 189, 248, 0.35)',
-                '&:hover': { bgcolor: '#7dd3fc', transform: 'translateY(-1px)' },
-                transition: 'all 0.2s ease',
-              }}
-            >
-              Explore Subjects
-            </Button>
-
-            <Button
-              component={Link}
-              to="/learning"
-              variant="outlined"
-              size="large"
-              startIcon={<BookOpen size={18} />}
-              sx={{
-                borderRadius: '14px',
-                px: 3.25,
-                py: 1.45,
-                fontWeight: 800,
-                fontSize: '0.96rem',
-                textTransform: 'none',
-                borderWidth: '1.5px',
-                borderColor: 'rgba(255,255,255,0.6)',
-                color: '#ffffff',
-                bgcolor: 'rgba(255,255,255,0.06)',
-                '&:hover': {
-                  borderColor: '#7dd3fc',
-                  bgcolor: 'rgba(56, 189, 248, 0.14)',
-                },
-              }}
-            >
-              Start Learning
-            </Button>
-
-            <Button
-              variant="text"
-              size="large"
-              startIcon={<Bot size={18} />}
-              onClick={() => openAiAssistant()}
-              sx={{
-                borderRadius: '14px',
-                px: 2.25,
-                py: 1.45,
-                fontWeight: 700,
-                textTransform: 'none',
+                bgcolor: 'rgba(56, 189, 248, 0.16)',
                 color: '#e0f2fe',
-                '&:hover': { bgcolor: 'rgba(255,255,255,0.1)' },
+                border: '1px solid rgba(125, 211, 252, 0.35)',
+              }}
+            />
+
+            <Typography
+              variant="h1"
+              sx={{
+                fontWeight: 900,
+                letterSpacing: '-0.03em',
+                lineHeight: 1.08,
+                mb: 2,
+                fontSize: { xs: '2.1rem', sm: '2.75rem', md: '3.35rem' },
+                color: '#ffffff',
               }}
             >
-              Ask AI Assistant
-            </Button>
-          </Stack>
+              Welcome to GNITS Learning Portal
+            </Typography>
 
-          <Stack direction="row" spacing={3} flexWrap="wrap" useFlexGap>
-            {[
-              `${subjects.length || 143} Unified Subjects`,
-              '6 Interactive Roadmaps',
-              'Live Code Labs & Assessments',
-              '24×7 AI Study Companion',
-            ].map((badge) => (
-              <Stack key={badge} direction="row" spacing={0.85} alignItems="center">
-                <CheckCircle2 size={16} color="#38bdf8" />
-                <Typography variant="body2" sx={{ color: 'rgba(241, 245, 249, 0.92)', fontWeight: 700 }}>
-                  {badge}
-                </Typography>
+            <Typography
+              variant="h5"
+              sx={{
+                color: '#bae6fd',
+                fontWeight: 600,
+                lineHeight: 1.5,
+                mb: 3.75,
+                fontSize: { xs: '1.08rem', md: '1.3rem' },
+              }}
+            >
+              Learn, Practice, Explore and Build Your Future
+            </Typography>
+
+            <Stack direction="row" spacing={1.75} flexWrap="wrap" useFlexGap sx={{ mb: 4 }}>
+              <Button
+                variant="contained"
+                size="large"
+                endIcon={<ArrowRight size={18} />}
+                onClick={() => document.getElementById('subject-learning')?.scrollIntoView({ behavior: 'smooth' })}
+                sx={{
+                  borderRadius: '14px',
+                  px: 3.5,
+                  py: 1.4,
+                  fontWeight: 800,
+                  fontSize: '0.96rem',
+                  textTransform: 'none',
+                  color: '#ffffff',
+                  boxShadow: '0 10px 28px rgba(37, 99, 235, 0.38)',
+                }}
+              >
+                Explore Subjects
+              </Button>
+
+              <Button
+                component={Link}
+                to="/learning"
+                variant="outlined"
+                size="large"
+                startIcon={<BookOpen size={18} />}
+                sx={{
+                  borderRadius: '14px',
+                  px: 3.25,
+                  py: 1.4,
+                  fontWeight: 800,
+                  fontSize: '0.96rem',
+                  textTransform: 'none',
+                  borderWidth: '1.5px',
+                  borderColor: 'rgba(255,255,255,0.6)',
+                  color: '#ffffff',
+                  bgcolor: 'rgba(255,255,255,0.06)',
+                  '&:hover': {
+                    borderColor: '#7dd3fc',
+                    bgcolor: 'rgba(56, 189, 248, 0.14)',
+                  },
+                }}
+              >
+                Start Learning
+              </Button>
+            </Stack>
+
+            <Grid container spacing={1.5} sx={{ maxWidth: 560 }}>
+              {[
+                `${subjects.length || 143} Unified Subjects`,
+                '6 Interactive Roadmaps',
+                'Live Code Labs & Assessments',
+                '24×7 AI Study Companion',
+              ].map((badge) => (
+                <Grid item xs={12} sm={6} key={badge}>
+                  <Stack direction="row" spacing={0.9} alignItems="center">
+                    <CheckCircle2 size={16} color="#38bdf8" style={{ flexShrink: 0 }} />
+                    <Typography variant="body2" sx={{ color: 'rgba(241, 245, 249, 0.94)', fontWeight: 700 }}>
+                      {badge}
+                    </Typography>
+                  </Stack>
+                </Grid>
+              ))}
+            </Grid>
+          </Grid>
+
+          <Grid item xs={12} md={5}>
+            <Paper
+              elevation={0}
+              sx={{
+                p: { xs: 2.75, md: 3.25 },
+                borderRadius: '22px',
+                bgcolor: 'rgba(11, 22, 46, 0.78)',
+                backdropFilter: 'blur(14px)',
+                border: '1px solid rgba(56, 189, 248, 0.28)',
+                boxShadow: '0 24px 60px rgba(2, 6, 23, 0.45)',
+                color: '#ffffff',
+              }}
+            >
+              <Typography
+                variant="overline"
+                sx={{ color: '#7dd3fc', fontWeight: 800, letterSpacing: 1.5, display: 'block', mb: 0.75 }}
+              >
+                QUICK SYLLABUS FINDER
+              </Typography>
+              <Typography variant="h6" sx={{ fontWeight: 800, mb: 1.75, color: '#ffffff', lineHeight: 1.3 }}>
+                Jump directly into unit explanations, diagrams &amp; practice tests
+              </Typography>
+
+              <TextField
+                fullWidth
+                size="small"
+                placeholder="Search C, Java, DBMS, DSA, OS, DevOps..."
+                value={subjectSearch}
+                onChange={(e) => {
+                  setSubjectSearch(e.target.value);
+                  if (e.target.value.trim()) setShowAllSubjects(true);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    document.getElementById('subject-learning')?.scrollIntoView({ behavior: 'smooth' });
+                  }
+                }}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Search size={16} color="#7dd3fc" />
+                    </InputAdornment>
+                  ),
+                  sx: {
+                    borderRadius: '12px',
+                    bgcolor: 'rgba(255,255,255,0.08)',
+                    color: '#ffffff',
+                    '& fieldset': { borderColor: 'rgba(125,211,252,0.28)' },
+                    '&:hover fieldset': { borderColor: '#7dd3fc' },
+                    '& input::placeholder': { color: 'rgba(226,232,240,0.68)', opacity: 1 },
+                  },
+                }}
+                sx={{ mb: 2 }}
+              />
+
+              <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 700, display: 'block', mb: 1 }}>
+                Popular Study Topics:
+              </Typography>
+              <Stack direction="row" spacing={0.8} flexWrap="wrap" useFlexGap sx={{ mb: 2.5 }}>
+                {['Data Structures', 'DBMS', 'Operating Systems', 'Python', 'DevOps'].map((topicTag) => (
+                  <Chip
+                    key={topicTag}
+                    component={Link}
+                    to={`/learning/search?q=${encodeURIComponent(topicTag)}`}
+                    label={topicTag}
+                    size="small"
+                    clickable
+                    sx={{
+                      fontWeight: 700,
+                      fontSize: '0.73rem',
+                      bgcolor: 'rgba(56, 189, 248, 0.14)',
+                      color: '#e0f2fe',
+                      border: '1px solid rgba(56, 189, 248, 0.28)',
+                      '&:hover': { bgcolor: 'rgba(56, 189, 248, 0.26)' },
+                    }}
+                  />
+                ))}
               </Stack>
-            ))}
-          </Stack>
-        </Box>
+
+              <Grid container spacing={1.25}>
+                {[
+                  { val: `${subjects.length || 143}+`, label: 'Subjects' },
+                  { val: '550+', label: 'Course Units' },
+                  { val: '24×7', label: 'AI Tutor' },
+                ].map((stat) => (
+                  <Grid item xs={4} key={stat.label}>
+                    <Box
+                      sx={{
+                        p: 1.25,
+                        borderRadius: '12px',
+                        textAlign: 'center',
+                        bgcolor: 'rgba(255,255,255,0.05)',
+                        border: '1px solid rgba(255,255,255,0.08)',
+                      }}
+                    >
+                      <Typography variant="subtitle1" sx={{ fontWeight: 900, color: '#7dd3fc', lineHeight: 1.2 }}>
+                        {stat.val}
+                      </Typography>
+                      <Typography variant="caption" sx={{ color: 'rgba(226,232,240,0.75)', fontSize: '0.68rem', fontWeight: 600 }}>
+                        {stat.label}
+                      </Typography>
+                    </Box>
+                  </Grid>
+                ))}
+              </Grid>
+            </Paper>
+          </Grid>
+        </Grid>
       </Container>
     </Box>
   );
@@ -686,9 +753,7 @@ export default function Home() {
                     borderRadius: '12px',
                     textTransform: 'none',
                     fontWeight: 800,
-                    bgcolor: isDark ? COLORS.brand.cyan : '#0f2952',
-                    color: isDark ? '#0B1220' : '#ffffff',
-                    '&:hover': { bgcolor: isDark ? COLORS.brand.cyanHover : COLORS.brand.bluePrimary },
+                    color: '#ffffff',
                   }}
                 >
                   {isAuthenticated ? 'Open Student Portal' : 'Student & Exam Login'}
@@ -790,7 +855,7 @@ export default function Home() {
                       >
                         <Icon size={22} color={tokens.accent} />
                       </Box>
-                      <Stack direction="row" spacing={0.6}>
+                      <Stack direction="row" spacing={0.6} flexWrap="wrap" useFlexGap justifyContent="flex-end">
                         {card.highlights.map((tag) => (
                           <Chip
                             key={tag}
@@ -892,8 +957,14 @@ export default function Home() {
           </Paper>
         ) : (
           <Grid container spacing={2.5}>
-            {displayedSubjects.map((subj) => (
-              <Grid item xs={12} sm={6} md={4} key={subj.slug}>
+            {displayedSubjects.map((subj, idx) => (
+              <Grid
+                item
+                xs={12}
+                sm={6}
+                md={!showAllSubjects && displayedSubjects.length === 5 ? (idx < 2 ? 6 : 4) : 4}
+                key={subj.slug}
+              >
                 <Paper
                   sx={{
                     ...tokens.cardSx,
@@ -981,30 +1052,12 @@ export default function Home() {
                 py: 1.15,
                 fontWeight: 800,
                 textTransform: 'none',
-                bgcolor: isDark ? COLORS.brand.cyan : '#0f2952',
-                color: isDark ? '#0B1220' : '#ffffff',
-                '&:hover': { bgcolor: isDark ? COLORS.brand.cyanHover : COLORS.brand.bluePrimary },
+                color: '#ffffff',
               }}
             >
               {showAllSubjects ? 'Show First 5 Subjects' : `Show All Subjects (${filteredSubjects.length})`}
             </Button>
           )}
-          <Button
-            component={Link}
-            to="/learning/subjects"
-            variant="outlined"
-            size="large"
-            endIcon={<ArrowRight size={16} />}
-            sx={{
-              borderRadius: '12px',
-              px: 2.75,
-              py: 1.15,
-              fontWeight: 700,
-              textTransform: 'none',
-            }}
-          >
-            Open Full Syllabus Directory
-          </Button>
         </Stack>
       </Box>
 
@@ -1114,32 +1167,16 @@ export default function Home() {
                     ))}
                   </Stack>
 
-                  <Stack direction="row" spacing={1} justifyContent="space-between" alignItems="center">
-                    <Button
-                      component={Link}
-                      to={roadmap.to}
-                      size="small"
-                      variant="outlined"
-                      endIcon={<ArrowRight size={14} />}
-                      sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 800 }}
-                    >
-                      Start {currentLevel}
-                    </Button>
-                    <Button
-                      size="small"
-                      variant="text"
-                      startIcon={<Bot size={14} />}
-                      onClick={() =>
-                        openAiAssistant(
-                          `Create a personalized 30-day ${roadmap.title.replace(' Roadmap', '')} roadmap for ${currentLevel} level.`,
-                          'roadmap'
-                        )
-                      }
-                      sx={{ textTransform: 'none', fontWeight: 700, color: tokens.accent }}
-                    >
-                      AI Plan
-                    </Button>
-                  </Stack>
+                  <Button
+                    component={Link}
+                    to={roadmap.to}
+                    size="small"
+                    variant="outlined"
+                    endIcon={<ArrowRight size={14} />}
+                    sx={{ alignSelf: 'flex-start', borderRadius: '10px', textTransform: 'none', fontWeight: 800 }}
+                  >
+                    Start {currentLevel} Track
+                  </Button>
                 </Paper>
               </Grid>
             );
@@ -1310,9 +1347,7 @@ export default function Home() {
                         py: 1.1,
                         textTransform: 'none',
                         fontWeight: 800,
-                        bgcolor: isDark ? COLORS.brand.cyan : '#0f2952',
-                        color: isDark ? '#0B1220' : '#ffffff',
-                        '&:hover': { bgcolor: isDark ? COLORS.brand.cyanHover : COLORS.brand.bluePrimary },
+                        color: '#ffffff',
                       }}
                     >
                       {sendingEnquiry ? 'Sending...' : 'Submit Enquiry'}

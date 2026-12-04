@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import {
   Alert,
   Box,
@@ -44,7 +44,6 @@ import PublicBreadcrumbs from '@/components/PublicBreadcrumbs';
 import SeoHead from '@/components/SeoHead';
 import TopicSidebarTree from '@/components/learning/TopicSidebarTree';
 import TopicRightToc from '@/components/learning/TopicRightToc';
-import LearningAiAssistant from '@/components/learning/LearningAiAssistant';
 import MermaidOrDiagramBlock from '@/components/learning/MermaidOrDiagramBlock';
 import CodeExampleRunner from '@/components/learning/CodeExampleRunner';
 import TopicPracticeInline from '@/components/learning/TopicPracticeInline';
@@ -57,6 +56,7 @@ import { useToast } from '@/hooks/use-toast';
 
 export default function TopicLearningPage() {
   const { topicSlug } = useParams<{ topicSlug: string }>();
+  const location = useLocation();
   const { mode } = useThemeContext();
   const tokens = getSurfaceTokens(mode);
   const { isAuthenticated, student } = useStudentAuth();
@@ -68,8 +68,7 @@ export default function TopicLearningPage() {
   const [notFound, setNotFound] = useState(false);
   const [scrollPct, setScrollPct] = useState(0);
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
-  const [mobileAiOpen, setMobileAiOpen] = useState(false);
-  const [rightTab, setRightTab] = useState<'toc' | 'ai'>('toc');
+  const [activeSubtopicAnchor, setActiveSubtopicAnchor] = useState<string>('');
   const [fontScale, setFontScale] = useState<number>(() => {
     const saved = Number(localStorage.getItem('gnits_topic_font_scale') || 1);
     return saved >= 0.85 && saved <= 1.4 ? saved : 1;
@@ -116,6 +115,33 @@ export default function TopicLearningPage() {
       active = false;
     };
   }, [topicSlug, isAuthenticated, setLastVisited]);
+
+  useEffect(() => {
+    if (loading || !data) return;
+    const rawHash = location.hash ? location.hash.replace(/^#/, '') : '';
+    if (rawHash) {
+      setActiveSubtopicAnchor(rawHash);
+      setTimeout(() => {
+        document.getElementById(rawHash)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    } else {
+      setActiveSubtopicAnchor('');
+    }
+  }, [loading, data, location.hash]);
+
+  useEffect(() => {
+    const onSelectSubtopic = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ anchorId?: string }>).detail;
+      if (detail?.anchorId) {
+        setActiveSubtopicAnchor(detail.anchorId);
+        setTimeout(() => {
+          document.getElementById(detail.anchorId!)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 50);
+      }
+    };
+    window.addEventListener('gnits:select-subtopic', onSelectSubtopic);
+    return () => window.removeEventListener('gnits:select-subtopic', onSelectSubtopic);
+  }, []);
 
   useEffect(() => {
     const onScroll = () => {
@@ -252,6 +278,7 @@ export default function TopicLearningPage() {
     const c = data?.content;
     return [
       { id: 'overview', label: 'Introduction & Objectives', visible: true },
+      { id: 'subtopics-guide', label: 'Subtopics & Visual Diagrams', visible: Boolean(data?.subtopicGuides?.length) },
       { id: 'explanation', label: 'Detailed Explanation', visible: Boolean(c?.detailedExplanation) },
       { id: 'step-by-step', label: 'Step-by-Step Guide', visible: Boolean(c?.stepByStepExplanation) },
       { id: 'diagrams', label: 'Visual Diagrams', visible: Boolean(c?.diagramSpecs?.length) },
@@ -291,10 +318,47 @@ export default function TopicLearningPage() {
     );
   }
 
-  const { topic, content, subtopics, offerings = [], materials = [], assignments = [], examples, practiceQuestions, codingProblems, labExperiment, sidebarTree, prevTopic, nextTopic, relatedTopics } =
-    data;
+  const {
+    topic,
+    content,
+    subtopics = [],
+    subtopicGuides = [],
+    offerings = [],
+    materials = [],
+    assignments = [],
+    examples = [],
+    practiceQuestions = [],
+    codingProblems = [],
+    labExperiment,
+    sidebarTree = [],
+    prevTopic,
+    nextTopic,
+    relatedTopics = [],
+  } = data;
   const firstCodeExample = (examples || []).find((ex: any) => ex.code_snippet)?.code_snippet || '';
   const activeDepartment = String(student?.department || offerings?.[0]?.departmentCode || 'CSE').toUpperCase();
+
+  const handleJumpToSubtopic = (anchorId: string) => {
+    setActiveSubtopicAnchor(anchorId);
+    try {
+      window.history.replaceState(null, '', `#${anchorId}`);
+    } catch {
+      // ignore
+    }
+    document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  const handleAskGlobalAi = () => {
+    const codeSnippetContext = firstCodeExample ? `\n\nReference snippet:\n${firstCodeExample.slice(0, 450)}` : '';
+    window.dispatchEvent(
+      new CustomEvent('gnits:open-assistant', {
+        detail: {
+          mode: 'general',
+          prompt: `Explain "${topic.title}" (${activeDepartment} • ${topic.subject_title}, Unit ${topic.unit_number}) clearly with examples and exam points.${codeSnippetContext}`,
+        },
+      })
+    );
+  };
 
   return (
     <PublicPageLayout maxWidth="xl">
@@ -317,28 +381,17 @@ export default function TopicLearningPage() {
         />
       </Box>
 
-      {/* Mobile Sidebar & AI Triggers */}
+      {/* Mobile Sidebar Trigger */}
       <Box className="no-print" sx={{ display: { xs: 'flex', lg: 'none' }, justifyContent: 'space-between', mb: 2, gap: 1, flexWrap: 'wrap' }}>
-        <Stack direction="row" spacing={1}>
-          <Button
-            variant="outlined"
-            size="small"
-            startIcon={<Menu size={16} />}
-            onClick={() => setMobileTreeOpen(true)}
-            sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
-          >
-            Unit Topics
-          </Button>
-          <Button
-            variant="contained"
-            size="small"
-            startIcon={<Bot size={16} />}
-            onClick={() => setMobileAiOpen(true)}
-            sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
-          >
-            Ask AI
-          </Button>
-        </Stack>
+        <Button
+          variant="outlined"
+          size="small"
+          startIcon={<Menu size={16} />}
+          onClick={() => setMobileTreeOpen(true)}
+          sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+        >
+          Unit Topics &amp; Subtopics
+        </Button>
         <Chip size="small" label={isMastered ? 'Mastered' : isRead ? 'Read' : topic.difficulty} color={isMastered ? 'success' : 'default'} />
       </Box>
 
@@ -350,18 +403,6 @@ export default function TopicLearningPage() {
           currentSubtopics={subtopics}
           units={sidebarTree}
           onNavigate={() => setMobileTreeOpen(false)}
-        />
-      </Drawer>
-
-      <Drawer anchor="right" open={mobileAiOpen} onClose={() => setMobileAiOpen(false)} PaperProps={{ sx: { width: { xs: '92vw', sm: 380 }, p: 2 } }}>
-        <LearningAiAssistant
-          department={activeDepartment}
-          subjectSlug={topic.subject_slug}
-          subjectTitle={topic.subject_title}
-          unitTitle={`Unit ${topic.unit_number}: ${topic.unit_title}`}
-          topicSlug={topic.slug}
-          topicTitle={topic.title}
-          codeSnippet={firstCodeExample}
         />
       </Drawer>
 
@@ -403,9 +444,41 @@ export default function TopicLearningPage() {
                 {isRead && !isMastered && <Chip size="small" label="Completed" color="info" variant="outlined" />}
               </Stack>
 
-              <Typography variant="h1" sx={{ fontSize: { xs: '1.65rem', md: '2.2rem' }, fontWeight: 900, color: tokens.textPrimary, mb: 2 }}>
+              <Typography variant="h1" sx={{ fontSize: { xs: '1.65rem', md: '2.2rem' }, fontWeight: 900, color: tokens.textPrimary, mb: 1.75 }}>
                 {topic.title}
               </Typography>
+
+              {subtopicGuides.length > 0 && (
+                <Stack direction="row" spacing={0.85} flexWrap="wrap" useFlexGap alignItems="center" sx={{ mb: 2 }}>
+                  <Typography variant="caption" sx={{ fontWeight: 800, color: tokens.textMuted, mr: 0.5 }}>
+                    SUBTOPICS IN THIS LESSON:
+                  </Typography>
+                  {subtopicGuides.map((guide: any) => {
+                    const selected = activeSubtopicAnchor === guide.anchorId;
+                    return (
+                      <Chip
+                        key={guide.anchorId}
+                        size="small"
+                        clickable
+                        label={guide.title}
+                        onClick={() => handleJumpToSubtopic(guide.anchorId)}
+                        sx={{
+                          fontWeight: 700,
+                          fontSize: '0.74rem',
+                          borderRadius: '8px',
+                          bgcolor: selected
+                            ? tokens.accent
+                            : tokens.isDark
+                              ? 'rgba(56,189,248,0.1)'
+                              : 'rgba(37,99,235,0.08)',
+                          color: selected ? (tokens.isDark ? '#0b1220' : '#ffffff') : tokens.textPrimary,
+                          border: `1px solid ${selected ? tokens.accent : tokens.isDark ? 'rgba(56,189,248,0.28)' : 'rgba(37,99,235,0.25)'}`,
+                        }}
+                      />
+                    );
+                  })}
+                </Stack>
+              )}
 
               <Stack className="no-print" direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center" sx={{ pb: 2.5, borderBottom: `1px solid ${tokens.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}` }}>
                 <Button
@@ -433,15 +506,11 @@ export default function TopicLearningPage() {
                 <Button
                   size="small"
                   variant="contained"
-                  color="secondary"
                   startIcon={<Bot size={15} />}
-                  onClick={() => {
-                    setRightTab('ai');
-                    if (window.innerWidth < 900) setMobileAiOpen(true);
-                  }}
+                  onClick={handleAskGlobalAi}
                   sx={{ borderRadius: '9px', textTransform: 'none', fontWeight: 700 }}
                 >
-                  Ask AI to Explain
+                  Ask AI
                 </Button>
                 <Button size="small" variant="outlined" startIcon={<Printer size={15} />} onClick={() => window.print()} sx={{ borderRadius: '9px', textTransform: 'none', fontWeight: 700 }}>
                   Print
@@ -498,6 +567,108 @@ export default function TopicLearningPage() {
                     </Stack>
                   )}
                 </Box>
+
+                {/* Interactive Clickable Subtopics + Visual Diagrams */}
+                {subtopicGuides.length > 0 && (
+                  <Box id="subtopics-guide">
+                    <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 900, mb: 0.75, color: tokens.textPrimary }}>
+                      Subtopics Explained with Visual Diagrams ({subtopicGuides.length})
+                    </Typography>
+                    <Typography variant="body2" sx={{ color: tokens.textSecondary, mb: 2 }}>
+                      Click any subtopic pill above or in the left unit tree to focus its detailed explanation, key rule/syntax, and conceptual visual diagram below.
+                    </Typography>
+                    <Stack spacing={2.5}>
+                      {subtopicGuides.map((guide: any, idx: number) => {
+                        const isHighlighted = activeSubtopicAnchor === guide.anchorId;
+                        return (
+                          <Paper
+                            key={guide.anchorId}
+                            id={guide.anchorId}
+                            variant="outlined"
+                            sx={{
+                              p: { xs: 2, md: 2.75 },
+                              borderRadius: '16px',
+                              scrollMarginTop: '92px',
+                              bgcolor: tokens.isDark ? 'rgba(15,23,42,0.72)' : '#ffffff',
+                              borderColor: isHighlighted
+                                ? tokens.accent
+                                : tokens.isDark
+                                  ? 'rgba(255,255,255,0.1)'
+                                  : 'rgba(15,23,42,0.1)',
+                              boxShadow: isHighlighted
+                                ? tokens.isDark
+                                  ? '0 0 0 2px rgba(56,189,248,0.28)'
+                                  : '0 0 0 2px rgba(37,99,235,0.22)'
+                                : 'none',
+                              transition: 'border-color 0.2s ease, box-shadow 0.2s ease',
+                            }}
+                          >
+                            <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={1} flexWrap="wrap" sx={{ mb: 1.25 }}>
+                              <Stack direction="row" alignItems="center" spacing={1.25}>
+                                <Chip
+                                  size="small"
+                                  label={`Subtopic ${idx + 1}`}
+                                  sx={{
+                                    fontWeight: 800,
+                                    bgcolor: tokens.isDark ? 'rgba(56,189,248,0.16)' : 'rgba(37,99,235,0.1)',
+                                    color: tokens.accent,
+                                  }}
+                                />
+                                <Typography variant="h6" sx={{ fontWeight: 800, color: tokens.textPrimary }}>
+                                  {guide.title}
+                                </Typography>
+                              </Stack>
+                            </Stack>
+
+                            <Typography variant="body1" sx={{ color: tokens.textPrimary, fontWeight: 600, lineHeight: 1.75, mb: 1.25 }}>
+                              {guide.summary}
+                            </Typography>
+
+                            <Typography variant="body2" sx={{ color: tokens.textSecondary, whiteSpace: 'pre-line', lineHeight: 1.8, mb: 2 }}>
+                              {guide.detailedExplanation}
+                            </Typography>
+
+                            {guide.syntaxOrFormula && (
+                              <Paper
+                                variant="outlined"
+                                sx={{
+                                  px: 1.75,
+                                  py: 1.25,
+                                  mb: 2,
+                                  borderRadius: '10px',
+                                  bgcolor: tokens.isDark ? '#0B1220' : '#f1f5f9',
+                                  fontFamily: '"JetBrains Mono", monospace',
+                                  fontSize: '0.82rem',
+                                  color: tokens.isDark ? '#7dd3fc' : '#0f2952',
+                                }}
+                              >
+                                <strong>Key Rule / Syntax:</strong> {guide.syntaxOrFormula}
+                              </Paper>
+                            )}
+
+                            {Array.isArray(guide.keyPoints) && guide.keyPoints.length > 0 && (
+                              <Box sx={{ mb: 2 }}>
+                                {guide.keyPoints.map((kp: string, kIdx: number) => (
+                                  <Typography key={kIdx} variant="body2" sx={{ color: tokens.textPrimary, lineHeight: 1.65 }}>
+                                    • {kp}
+                                  </Typography>
+                                ))}
+                              </Box>
+                            )}
+
+                            {guide.diagram && <MermaidOrDiagramBlock diagram={guide.diagram} />}
+
+                            {guide.realWorldUseCase && (
+                              <Typography variant="caption" sx={{ display: 'block', mt: 1.25, color: tokens.textMuted, fontWeight: 600 }}>
+                                Practical Application: {guide.realWorldUseCase}
+                              </Typography>
+                            )}
+                          </Paper>
+                        );
+                      })}
+                    </Stack>
+                  </Box>
+                )}
 
                 {/* Detailed Explanation + Definitions + Key Concepts */}
                 <Box id="explanation">
@@ -783,17 +954,19 @@ export default function TopicLearningPage() {
             {practiceQuestions.length > 0 && (
               <Box id="practice-inline" sx={{ mt: 4, pt: 3, borderTop: `1px solid ${tokens.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}` }}>
                 <TopicPracticeInline questions={practiceQuestions} />
-                <Box className="no-print" sx={{ mt: 2 }}>
-                  <Button
-                    component={Link}
-                    to={`/learning/topic/${topic.slug}/practice`}
-                    variant="contained"
-                    startIcon={<HelpCircle size={16} />}
-                    sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 800 }}
-                  >
-                    Launch Full Topic Practice &amp; Assessment Mode
-                  </Button>
-                </Box>
+                {practiceQuestions.some((q: any) => !q.isSynthesized) && (
+                  <Box className="no-print" sx={{ mt: 2 }}>
+                    <Button
+                      component={Link}
+                      to={`/learning/topic/${topic.slug}/practice`}
+                      variant="contained"
+                      startIcon={<HelpCircle size={16} />}
+                      sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 800 }}
+                    >
+                      Launch Full Topic Practice &amp; Assessment Mode
+                    </Button>
+                  </Box>
+                )}
               </Box>
             )}
 
@@ -881,12 +1054,12 @@ export default function TopicLearningPage() {
           </Paper>
         </Box>
 
-        {/* RIGHT COLUMN: Tabbed Table of Contents & Ollama AI Learning Assistant */}
+        {/* RIGHT COLUMN: Sticky Table of Contents */}
         <Box
           className="no-print"
           sx={{
             display: { xs: 'none', md: 'block' },
-            width: 310,
+            width: 300,
             flexShrink: 0,
             position: 'sticky',
             top: 82,
@@ -894,50 +1067,16 @@ export default function TopicLearningPage() {
             overflowY: 'auto',
           }}
         >
-          <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
-            <Button
-              fullWidth
-              size="small"
-              variant={rightTab === 'toc' ? 'contained' : 'outlined'}
-              onClick={() => setRightTab('toc')}
-              sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
-            >
-              On This Page
-            </Button>
-            <Button
-              fullWidth
-              size="small"
-              variant={rightTab === 'ai' ? 'contained' : 'outlined'}
-              startIcon={<Bot size={14} />}
-              onClick={() => setRightTab('ai')}
-              sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
-            >
-              AI Tutor
-            </Button>
-          </Stack>
-
-          {rightTab === 'toc' ? (
-            <TopicRightToc
-              topicSlug={topic.slug}
-              difficulty={topic.difficulty}
-              estimatedReadMins={topic.estimated_read_mins || 12}
-              scrollPct={scrollPct}
-              sections={tocSections}
-              hasPractice={practiceQuestions.length > 0}
-              hasCoding={codingProblems.length > 0}
-              relatedTopics={relatedTopics || []}
-            />
-          ) : (
-            <LearningAiAssistant
-              department={activeDepartment}
-              subjectSlug={topic.subject_slug}
-              subjectTitle={topic.subject_title}
-              unitTitle={`Unit ${topic.unit_number}: ${topic.unit_title}`}
-              topicSlug={topic.slug}
-              topicTitle={topic.title}
-              codeSnippet={firstCodeExample}
-            />
-          )}
+          <TopicRightToc
+            topicSlug={topic.slug}
+            difficulty={topic.difficulty}
+            estimatedReadMins={topic.estimated_read_mins || 12}
+            scrollPct={scrollPct}
+            sections={tocSections}
+            hasPractice={practiceQuestions.length > 0}
+            hasCoding={codingProblems.length > 0}
+            relatedTopics={relatedTopics || []}
+          />
         </Box>
       </Box>
 

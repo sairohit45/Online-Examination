@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   Accordion,
   AccordionDetails,
@@ -47,6 +47,7 @@ import { useStudentAuth } from '@/context/StudentAuthContext';
 
 export default function SubjectLearningPage() {
   const { subjectSlug } = useParams<{ subjectSlug: string }>();
+  const navigate = useNavigate();
   const { mode } = useThemeContext();
   const tokens = getSurfaceTokens(mode);
   const { isAuthenticated } = useStudentAuth();
@@ -199,27 +200,21 @@ export default function SubjectLearningPage() {
                   Start Learning Unit 1
                 </Button>
               )}
-              {practiceCounts.mcqCount > 0 && (
+              {(practiceCounts.mcqCount > 0 || totalPracticeCount > 0) && (
                 <Button
                   component={Link}
-                  to={`/learning/practice?subject=${encodeURIComponent(subject.slug)}&tab=quiz`}
+                  to={
+                    practiceCounts.mcqCount > 0
+                      ? `/learning/practice?subject=${encodeURIComponent(subject.slug)}&tab=quiz`
+                      : `/learning/practice?subject=${encodeURIComponent(subject.slug)}`
+                  }
                   variant="outlined"
-                  color="secondary"
-                  startIcon={<Play size={15} />}
+                  startIcon={practiceCounts.mcqCount > 0 ? <Play size={15} /> : <HelpCircle size={16} />}
                   sx={{ borderRadius: '11px', textTransform: 'none', fontWeight: 700 }}
                 >
-                  Take Subject Quiz
-                </Button>
-              )}
-              {totalPracticeCount > 0 && (
-                <Button
-                  component={Link}
-                  to={`/learning/practice?subject=${encodeURIComponent(subject.slug)}`}
-                  variant="outlined"
-                  startIcon={<HelpCircle size={16} />}
-                  sx={{ borderRadius: '11px', textTransform: 'none', fontWeight: 700 }}
-                >
-                  Practice Questions ({totalPracticeCount})
+                  {practiceCounts.mcqCount > 0
+                    ? `Quiz & Practice (${totalPracticeCount || practiceCounts.mcqCount})`
+                    : `Practice Questions (${totalPracticeCount})`}
                 </Button>
               )}
               {codingProblems.length > 0 && (
@@ -325,58 +320,107 @@ export default function SubjectLearningPage() {
                     </Typography>
                   )}
 
-                  <Stack spacing={1}>
+                  <Stack spacing={1.25}>
                     {unit.topics.map((topic) => (
                       <Paper
                         key={topic.id}
-                        component={Link}
-                        to={`/learning/topic/${topic.slug}`}
                         variant="outlined"
                         sx={{
-                          p: 1.75,
+                          p: 1.85,
                           borderRadius: '12px',
-                          textDecoration: 'none',
-                          display: 'flex',
-                          justifyContent: 'space-between',
-                          alignItems: { xs: 'flex-start', sm: 'center' },
-                          flexDirection: { xs: 'column', sm: 'row' },
-                          gap: 1.25,
+                          transition: 'border-color 0.2s ease, transform 0.15s ease',
                           '&:hover': { borderColor: tokens.accent },
                         }}
                       >
-                        <Box sx={{ minWidth: 0 }}>
-                          <Stack direction="row" alignItems="center" spacing={1}>
-                            {topic.progress?.isMastered || topic.progress?.isRead ? (
-                              <CheckCircle2 size={16} color="#22c55e" />
-                            ) : topic.has_full_content ? (
-                              <Sparkles size={16} color={tokens.accent} />
-                            ) : (
-                              <FileText size={16} color={tokens.textMuted} />
+                        <Box
+                          sx={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: { xs: 'flex-start', sm: 'center' },
+                            flexDirection: { xs: 'column', sm: 'row' },
+                            gap: 1.25,
+                          }}
+                        >
+                          <Box
+                            component={Link}
+                            to={`/learning/topic/${topic.slug}`}
+                            sx={{
+                              minWidth: 0,
+                              textDecoration: 'none',
+                              flex: 1,
+                              '&:hover .topic-title-text': { color: tokens.accent },
+                            }}
+                          >
+                            <Stack direction="row" alignItems="center" spacing={1}>
+                              {topic.progress?.isMastered || topic.progress?.isRead ? (
+                                <CheckCircle2 size={16} color="#22c55e" />
+                              ) : topic.has_full_content ? (
+                                <Sparkles size={16} color={tokens.accent} />
+                              ) : (
+                                <FileText size={16} color={tokens.textMuted} />
+                              )}
+                              <Typography
+                                className="topic-title-text"
+                                variant="subtitle2"
+                                sx={{ fontWeight: 800, color: tokens.textPrimary, transition: 'color 0.15s ease' }}
+                              >
+                                {topic.title}
+                              </Typography>
+                            </Stack>
+                          </Box>
+
+                          <Stack direction="row" spacing={0.75} flexShrink={0} flexWrap="wrap" useFlexGap>
+                            {Boolean(topic.has_full_content) && (
+                              <Chip size="small" label="Full Tutorial" color="success" variant="outlined" sx={{ height: 22, fontSize: '0.68rem', fontWeight: 700 }} />
                             )}
-                            <Typography variant="subtitle2" sx={{ fontWeight: 800, color: tokens.textPrimary }}>
-                              {topic.title}
-                            </Typography>
+                            {Boolean(topic.has_mcq) && (
+                              <Chip size="small" label="MCQs" variant="outlined" sx={{ height: 22, fontSize: '0.68rem' }} />
+                            )}
+                            {Boolean(topic.has_coding_problems) && (
+                              <Chip size="small" label="Coding" color="primary" variant="outlined" sx={{ height: 22, fontSize: '0.68rem' }} />
+                            )}
+                            <Chip size="small" label={topic.difficulty} sx={{ height: 22, fontSize: '0.68rem' }} />
                           </Stack>
-                          {(topic.subtopics || []).length > 0 && (
-                            <Typography variant="caption" sx={{ color: tokens.textMuted, display: 'block', pl: 3, mt: 0.4 }}>
-                              Subtopics: {topic.subtopics.slice(0, 4).map((s) => s.title).join(' • ')}
-                              {topic.subtopics.length > 4 ? ` (+${topic.subtopics.length - 4} more)` : ''}
-                            </Typography>
-                          )}
                         </Box>
 
-                        <Stack direction="row" spacing={0.75} flexShrink={0} flexWrap="wrap" useFlexGap>
-                          {Boolean(topic.has_full_content) && (
-                            <Chip size="small" label="Full Tutorial" color="success" variant="outlined" sx={{ height: 22, fontSize: '0.68rem', fontWeight: 700 }} />
-                          )}
-                          {Boolean(topic.has_mcq) && (
-                            <Chip size="small" label="MCQs" variant="outlined" sx={{ height: 22, fontSize: '0.68rem' }} />
-                          )}
-                          {Boolean(topic.has_coding_problems) && (
-                            <Chip size="small" label="Coding" color="primary" variant="outlined" sx={{ height: 22, fontSize: '0.68rem' }} />
-                          )}
-                          <Chip size="small" label={topic.difficulty} sx={{ height: 22, fontSize: '0.68rem' }} />
-                        </Stack>
+                        {(topic.subtopics || []).length > 0 && (
+                          <Stack direction="row" spacing={0.65} flexWrap="wrap" useFlexGap alignItems="center" sx={{ pl: 3, mt: 1 }}>
+                            <Typography variant="caption" sx={{ color: tokens.textMuted, fontWeight: 700, mr: 0.25 }}>
+                              Subtopics:
+                            </Typography>
+                            {topic.subtopics.map((sub) => {
+                              const subSlug =
+                                sub.slug ||
+                                sub.title
+                                  .toLowerCase()
+                                  .replace(/[^a-z0-9]+/g, '-')
+                                  .replace(/(^-|-$)/g, '');
+                              return (
+                                <Chip
+                                  key={sub.id}
+                                  size="small"
+                                  clickable
+                                  label={sub.title}
+                                  onClick={() => navigate(`/learning/topic/${topic.slug}#subtopic-${subSlug}`)}
+                                  sx={{
+                                    height: 24,
+                                    fontSize: '0.72rem',
+                                    fontWeight: 600,
+                                    borderRadius: '8px',
+                                    bgcolor: tokens.isDark ? 'rgba(56,189,248,0.08)' : 'rgba(37,99,235,0.06)',
+                                    color: tokens.textSecondary,
+                                    border: `1px solid ${tokens.isDark ? 'rgba(56,189,248,0.2)' : 'rgba(37,99,235,0.18)'}`,
+                                    '&:hover': {
+                                      bgcolor: tokens.isDark ? 'rgba(56,189,248,0.18)' : 'rgba(37,99,235,0.14)',
+                                      color: tokens.accent,
+                                      borderColor: tokens.accent,
+                                    },
+                                  }}
+                                />
+                              );
+                            })}
+                          </Stack>
+                        )}
                       </Paper>
                     ))}
                   </Stack>

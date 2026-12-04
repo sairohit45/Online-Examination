@@ -13,6 +13,7 @@ const {
   stripInternalAuditFields,
 } = require('../middleware/learningAuth');
 const { executeSingleInput, evaluateCodingProblem } = require('../services/learningExecutionBridge');
+const { enrichTopicPayload } = require('../services/topicKnowledgeEnricher');
 
 function safeJsonParse(val, fallback) {
   if (val === null || val === undefined) return fallback;
@@ -767,23 +768,34 @@ router.get('/topics/:topicSlug', optionalStudentAuth, async (req, res) => {
       [topic.id, topic.subject_id]
     ).catch(() => [[]]);
 
+    const parsedExamples = examples.map((ex) => ({
+      ...ex,
+      table_sample_data: safeJsonParse(ex.table_sample_data, null),
+    }));
+
+    const enriched = enrichTopicPayload({
+      topic,
+      content,
+      subtopics,
+      examples: parsedExamples,
+      practiceQuestions: formattedPractice,
+    });
+
     res.json(
       stripInternalAuditFields({
         topic,
-        content,
+        content: enriched.content,
         subtopics,
+        subtopicGuides: enriched.subtopicGuides,
         offerings: topicOfferings.map((o) => ({ ...o, isElective: Boolean(o.isElective) })),
         materials: topicMaterials.map((m) => ({
           ...m,
           downloadUrl: m.externalUrl || `/api/learning/materials/${m.id}/download`,
         })),
         assignments: topicAssignments,
-        examples: examples.map((ex) => ({
-          ...ex,
-          table_sample_data: safeJsonParse(ex.table_sample_data, null),
-        })),
+        examples: enriched.examples,
         resources,
-        practiceQuestions: formattedPractice,
+        practiceQuestions: enriched.practiceQuestions,
         codingProblems: codingProblems.map((cp) => ({
           ...cp,
           starter_code_json: safeJsonParse(cp.starter_code_json, {}),

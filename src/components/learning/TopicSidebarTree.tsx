@@ -42,6 +42,27 @@ export default function TopicSidebarTree({
   const { mode } = useThemeContext();
   const tokens = getSurfaceTokens(mode);
 
+  const handleSelectSubtopic = (sub: { slug?: string; title: string }) => {
+    const cleanSlug =
+      sub.slug ||
+      sub.title
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '-')
+        .replace(/(^-|-$)/g, '');
+    const anchorId = `subtopic-${cleanSlug}`;
+    try {
+      window.history.replaceState(null, '', `#${anchorId}`);
+    } catch {
+      // ignore history errors
+    }
+    window.dispatchEvent(new CustomEvent('gnits:select-subtopic', { detail: { anchorId, title: sub.title } }));
+    const el = document.getElementById(anchorId);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+    onNavigate?.();
+  };
+
   const activeUnitId = units.find((u) => u.topics.some((t) => t.slug === currentTopicSlug))?.id ?? units[0]?.id;
   const [openUnits, setOpenUnits] = useState<Record<number, boolean>>(() =>
     activeUnitId ? { [activeUnitId]: true } : {}
@@ -140,15 +161,33 @@ export default function TopicSidebarTree({
                         </ListItemButton>
 
                         {isCurrent && currentSubtopics.length > 0 && (
-                          <Stack spacing={0.25} sx={{ pl: 3, py: 0.4 }}>
+                          <Stack spacing={0.35} sx={{ pl: 2.5, py: 0.45 }}>
                             {currentSubtopics.map((sub) => (
-                              <Typography
+                              <ListItemButton
                                 key={sub.id}
-                                variant="caption"
-                                sx={{ fontSize: '0.7rem', color: tokens.textMuted, lineHeight: 1.3 }}
+                                onClick={() => handleSelectSubtopic(sub)}
+                                sx={{
+                                  py: 0.35,
+                                  px: 1,
+                                  borderRadius: '6px',
+                                  '&:hover': {
+                                    bgcolor: tokens.isDark ? 'rgba(56,189,248,0.12)' : 'rgba(37,99,235,0.08)',
+                                  },
+                                }}
                               >
-                                • {sub.title}
-                              </Typography>
+                                <Typography
+                                  variant="caption"
+                                  sx={{
+                                    fontSize: '0.72rem',
+                                    color: tokens.textSecondary,
+                                    fontWeight: 600,
+                                    lineHeight: 1.35,
+                                    '&:hover': { color: tokens.accent },
+                                  }}
+                                >
+                                  • {sub.title}
+                                </Typography>
+                              </ListItemButton>
                             ))}
                           </Stack>
                         )}

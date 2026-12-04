@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -50,6 +50,8 @@ const CHAT_MODES = [
   { id: 'code_explain', label: 'Explain Code' },
   { id: 'mcq', label: 'MCQs' },
   { id: 'viva', label: 'Viva Q&A' },
+  { id: 'compare', label: 'Compare' },
+  { id: 'telugu', label: 'Telugu' },
   { id: 'roadmap', label: 'Roadmap' },
 ] as const;
 
@@ -141,6 +143,7 @@ export default function AiAssistantWidget() {
   const tokens = getSurfaceTokens(mode);
   const isDark = tokens.isDark;
   const navigate = useNavigate();
+  const location = useLocation();
 
   const [open, setOpen] = useState(false);
   const [sessionId, setSessionId] = useState<string>(() => {
@@ -184,6 +187,13 @@ export default function AiAssistantWidget() {
     if (!open || status) return;
     assistantAPI.getStatus().then(setStatus);
   }, [open, status]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('ai') === '1') {
+      setOpen(true);
+    }
+  }, [location.search]);
 
   useEffect(() => {
     const handler = (ev: Event) => {
@@ -300,25 +310,28 @@ export default function AiAssistantWidget() {
             aria-label="Open GNITS AI Learning Assistant"
             onClick={() => setOpen(true)}
             sx={{
-              width: { xs: 56, md: 62 },
-              height: { xs: 56, md: 62 },
+              width: { xs: 54, md: 60 },
+              height: { xs: 54, md: 60 },
               background: isDark
-                ? 'linear-gradient(135deg, #2affff 0%, #2563eb 100%)'
+                ? 'linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%)'
                 : 'linear-gradient(135deg, #0f2952 0%, #2563eb 100%)',
-              color: isDark ? '#0B1220' : '#ffffff',
+              color: '#ffffff',
               boxShadow: isDark
-                ? '0 10px 30px rgba(42, 255, 255, 0.32)'
-                : '0 12px 32px rgba(15, 41, 82, 0.35)',
+                ? '0 10px 28px rgba(14, 165, 233, 0.35)'
+                : '0 12px 30px rgba(15, 41, 82, 0.35)',
               transition: 'transform 0.22s ease, box-shadow 0.22s ease',
               '&:hover': {
                 transform: 'translateY(-3px) scale(1.05)',
+                background: isDark
+                  ? 'linear-gradient(135deg, #0284c7 0%, #1d4ed8 100%)'
+                  : 'linear-gradient(135deg, #0a1d3d 0%, #1d4ed8 100%)',
                 boxShadow: isDark
-                  ? '0 16px 36px rgba(42, 255, 255, 0.45)'
+                  ? '0 16px 34px rgba(14, 165, 233, 0.48)'
                   : '0 18px 36px rgba(37, 99, 235, 0.42)',
               },
             }}
           >
-            <Bot size={26} />
+            <Bot size={25} />
           </Fab>
         </Tooltip>
       </Box>

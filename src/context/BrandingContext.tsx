@@ -12,6 +12,7 @@ export interface BrandingSettings {
   login_header_subtitle: string;
   login_footer_text: string;
   login_logo: string;
+  hero_video_url: string;
 }
 
 interface BrandingContextType {
@@ -31,6 +32,7 @@ const defaultSettings: BrandingSettings = {
   login_header_subtitle: 'EXAMINATION SYSTEM',
   login_footer_text: '',
   login_logo: '',
+  hero_video_url: '',
 };
 
 const BrandingContext = createContext<BrandingContextType | undefined>(undefined);

@@ -6,9 +6,8 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useBranding } from '@/context/BrandingContext';
 import ContactDialog from '@/components/ContactDialog';
-import FloatingAiChatbot from '@/components/learning/FloatingAiChatbot';
+import CampusBackgroundVideo from '@/components/CampusBackgroundVideo';
 import { workshopStore, fdpStore } from '@/lib/events-store';
-import collegeVideo from '@/assets/college-login-background.mp4.asset.json';
 
 // ── Events Marquee ─────────────────────────────────────────────────────────────
 function EventsMarqueeBar() {
@@ -93,25 +92,7 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
           },
         }}
       >
-        <Box
-          component="video"
-          src={collegeVideo.url}
-          autoPlay
-          muted
-          loop
-          playsInline
-          preload="metadata"
-          aria-hidden="true"
-          tabIndex={-1}
-          sx={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            objectFit: 'cover',
-            objectPosition: 'center',
-          }}
-        />
+        <CampusBackgroundVideo />
       </Box>
 
       {/* ── Top Bar: Logo + Theme Toggle ── */}
@@ -331,7 +312,6 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
         )}
       </Box>
       <ContactDialog open={contactOpen} onClose={() => setContactOpen(false)} />
-      <FloatingAiChatbot contextLabel="Login Help" />
     </Box>
   );
 };

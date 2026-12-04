@@ -27,6 +27,7 @@ import {
 } from '@mui/icons-material';
 import { useStudentAuth } from '@/context/StudentAuthContext';
 import StudentLayout from '@/components/layouts/StudentLayout';
+import CampusBackgroundVideo from '@/components/CampusBackgroundVideo';
 
 const quickActions = [
   {
@@ -170,17 +171,25 @@ export default function StudentDashboard() {
             position: 'relative',
             borderRadius: '28px',
             overflow: 'hidden',
-            background: 'linear-gradient(135deg, rgba(15,23,42,0.9) 0%, rgba(20,30,60,0.95) 60%, rgba(10,18,40,0.9) 100%)',
-            border: '1px solid rgba(42,255,255,0.18)',
+            background: 'linear-gradient(135deg, rgba(15,23,42,0.92) 0%, rgba(20,30,60,0.95) 60%, rgba(10,18,40,0.92) 100%)',
+            border: '1px solid rgba(56,189,248,0.22)',
             boxShadow: '0 0 60px rgba(42,255,255,0.08), 0 20px 60px rgba(0,0,0,0.5)',
             p: { xs: 3, md: 5 },
           }}
         >
-          {/* Decorative blobs */}
-          <Box sx={{ position: 'absolute', top: -60, right: -60, width: 260, height: 260, borderRadius: '50%', background: 'radial-gradient(circle, rgba(42,255,255,0.12) 0%, transparent 70%)', pointerEvents: 'none' }} />
-          <Box sx={{ position: 'absolute', bottom: -40, left: 80, width: 180, height: 180, borderRadius: '50%', background: 'radial-gradient(circle, rgba(167,139,250,0.1) 0%, transparent 70%)', pointerEvents: 'none' }} />
+          <CampusBackgroundVideo opacity={0.32} />
+          <Box
+            aria-hidden="true"
+            sx={{
+              position: 'absolute',
+              inset: 0,
+              zIndex: 1,
+              background: 'linear-gradient(135deg, rgba(11,18,32,0.72) 0%, rgba(15,41,82,0.78) 100%)',
+              pointerEvents: 'none',
+            }}
+          />
 
-          <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between" spacing={3}>
+          <Stack direction={{ xs: 'column', sm: 'row' }} alignItems={{ xs: 'flex-start', sm: 'center' }} justifyContent="space-between" spacing={3} sx={{ position: 'relative', zIndex: 2 }}>
             {/* Left: Avatar + Text */}
             <Stack direction="row" alignItems="center" spacing={3}>
               <Avatar
