@@ -434,7 +434,6 @@ const DDL_STATEMENTS = [
     created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
 
-<<<<<<< HEAD
   `CREATE TABLE IF NOT EXISTS learning_departments (
     id            INT AUTO_INCREMENT PRIMARY KEY,
     code          VARCHAR(16) NOT NULL UNIQUE,
@@ -612,7 +611,8 @@ const DDL_STATEMENTS = [
     UNIQUE KEY uq_lsv_roll_subj (student_roll, subject_id),
     INDEX idx_lsv_roll_recent (student_roll, last_viewed_at),
     CONSTRAINT fk_lsv_subj FOREIGN KEY (subject_id) REFERENCES learning_subjects(id) ON DELETE CASCADE
-=======
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
   `CREATE TABLE IF NOT EXISTS learning_assistant_messages (
     id           INT AUTO_INCREMENT PRIMARY KEY,
     session_id   VARCHAR(80) NOT NULL,
@@ -635,7 +635,6 @@ const DDL_STATEMENTS = [
     message    TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_lce_created (created_at)
->>>>>>> c232211 (Redesign GNITS Learning Portal homepage and add AI Learning Assistant UI)
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 

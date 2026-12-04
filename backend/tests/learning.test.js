@@ -8,8 +8,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getUnifiedCatalog } = require('../data/catalog');
 const { stripInternalAuditFields } = require('../middleware/learningAuth');
-<<<<<<< HEAD
 const { buildAcademicPrompt } = require('../services/ollamaService');
+const { getAssistantConfig } = require('../services/aiAssistantService');
 
 test('Unified syllabus catalog covers CSE, CSD, and CSM offerings across semesters with electives flagged', () => {
   const catalog = getUnifiedCatalog();
@@ -54,9 +54,6 @@ test('Ollama buildAcademicPrompt constructs grounded context for Telugu, MCQs, a
   assert.match(codePrompt, /line by line/);
   assert.match(codePrompt, /int mid = l \+ \(r - l\) \/ 2;/);
 });
-=======
-const { getAssistantConfig } = require('../services/aiAssistantService');
->>>>>>> c232211 (Redesign GNITS Learning Portal homepage and add AI Learning Assistant UI)
 
 test('Unified syllabus catalog contains exact 143 canonical subjects and 27 labs without duplicate slugs', () => {
   const catalog = getUnifiedCatalog();
