@@ -17,7 +17,7 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { CheckCircle2, Code2, Play, Send, Terminal, XCircle } from 'lucide-react';
+import { CheckCircle2, Code2, History, Play, Send, Terminal, XCircle } from 'lucide-react';
 import PublicPageLayout from '@/components/PublicPageLayout';
 import PublicBreadcrumbs from '@/components/PublicBreadcrumbs';
 import SeoHead from '@/components/SeoHead';
@@ -25,6 +25,7 @@ import { LearningCodingProblem, learningAPI } from '@/lib/learning-api';
 import { useThemeContext } from '@/context/ThemeContext';
 import { getSurfaceTokens } from '@/theme/designTokens';
 import { useLearningProgress } from '@/context/LearningProgressContext';
+import { useStudentAuth } from '@/context/StudentAuthContext';
 
 const DEFAULT_FALLBACK: Record<string, string> = {
   python: '# Write your Python solution here\n',
@@ -39,8 +40,10 @@ export default function LearningCodingPage() {
   const tokens = getSurfaceTokens(mode);
   const [searchParams] = useSearchParams();
   const { refreshDbProgress } = useLearningProgress();
+  const { isAuthenticated } = useStudentAuth();
 
   const [loading, setLoading] = useState(true);
+  const [difficultyFilter, setDifficultyFilter] = useState('');
   const [problems, setProblems] = useState<LearningCodingProblem[]>([]);
   const [activeProblem, setActiveProblem] = useState<LearningCodingProblem | null>(null);
   const [language, setLanguage] = useState('python');
@@ -51,6 +54,16 @@ export default function LearningCodingPage() {
   const [running, setRunning] = useState(false);
   const [evalResult, setEvalResult] = useState<any>(null);
   const [customOut, setCustomOut] = useState<any>(null);
+  const [history, setHistory] = useState<any[]>([]);
+
+  const loadHistory = async (problemId: number) => {
+    if (!isAuthenticated) {
+      setHistory([]);
+      return;
+    }
+    const res = await learningAPI.getCodingHistory(problemId);
+    if (!res?.error) setHistory(res.submissions || []);
+  };
 
   useEffect(() => {
     let active = true;
@@ -59,6 +72,7 @@ export default function LearningCodingPage() {
       .getCodingProblems({
         subject: searchParams.get('subject') || undefined,
         topic: searchParams.get('topic') || undefined,
+        difficulty: difficultyFilter || undefined,
       })
       .then((res) => {
         if (!active || res?.error) return;
@@ -67,6 +81,7 @@ export default function LearningCodingPage() {
         const paramSlug = searchParams.get('problem');
         const chosen = list.find((p) => p.slug === paramSlug) || list[0] || null;
         if (chosen) selectProblem(chosen);
+        else setActiveProblem(null);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -74,7 +89,7 @@ export default function LearningCodingPage() {
     return () => {
       active = false;
     };
-  }, [searchParams]);
+  }, [searchParams, difficultyFilter]);
 
   const selectProblem = (prob: LearningCodingProblem) => {
     setActiveProblem(prob);
@@ -86,6 +101,7 @@ export default function LearningCodingPage() {
     const starters = prob.starterCode || prob.starter_code_json || {};
     setCode(starters[firstLang] || DEFAULT_FALLBACK[firstLang] || '');
     setCustomStdin(prob.sample_input || '');
+    loadHistory(prob.id);
   };
 
   const handleLanguageChange = (nextLang: string) => {
@@ -117,6 +133,7 @@ export default function LearningCodingPage() {
         });
         setEvalResult(res);
         if (isSubmit) refreshDbProgress();
+        loadHistory(activeProblem.id);
       }
     } finally {
       setRunning(false);
@@ -162,23 +179,36 @@ export default function LearningCodingPage() {
           {/* Left Panel: Problem Picker + Problem Spec */}
           <Grid item xs={12} lg={5}>
             <Paper sx={{ ...tokens.cardSx, p: 2.5, mb: 2 }}>
-              <FormControl fullWidth size="small">
-                <InputLabel>Select Coding Challenge</InputLabel>
-                <Select
-                  value={activeProblem.slug}
-                  label="Select Coding Challenge"
-                  onChange={(e) => {
-                    const next = problems.find((p) => p.slug === e.target.value);
-                    if (next) selectProblem(next);
-                  }}
-                >
-                  {problems.map((p) => (
-                    <MenuItem key={p.slug} value={p.slug}>
-                      {p.title} ({p.difficulty})
-                    </MenuItem>
-                  ))}
-                </Select>
-              </FormControl>
+              <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5}>
+                <FormControl fullWidth size="small">
+                  <InputLabel>Select Coding Challenge</InputLabel>
+                  <Select
+                    value={activeProblem.slug}
+                    label="Select Coding Challenge"
+                    onChange={(e) => {
+                      const next = problems.find((p) => p.slug === e.target.value);
+                      if (next) selectProblem(next);
+                    }}
+                  >
+                    {problems.map((p) => (
+                      <MenuItem key={p.slug} value={p.slug}>
+                        {p.title} ({p.difficulty})
+                      </MenuItem>
+                    ))}
+                  </Select>
+                </FormControl>
+                <FormControl size="small" sx={{ minWidth: 135 }}>
+                  <InputLabel>Difficulty</InputLabel>
+                  <Select value={difficultyFilter} label="Difficulty" onChange={(e) => setDifficultyFilter(e.target.value)}>
+                    <MenuItem value="">All</MenuItem>
+                    <MenuItem value="Beginner">Beginner</MenuItem>
+                    <MenuItem value="Easy">Easy</MenuItem>
+                    <MenuItem value="Medium">Medium</MenuItem>
+                    <MenuItem value="Hard">Hard</MenuItem>
+                    <MenuItem value="Advanced">Advanced</MenuItem>
+                  </Select>
+                </FormControl>
+              </Stack>
             </Paper>
 
             <Paper sx={{ ...tokens.cardSx, p: 3 }}>
@@ -339,7 +369,7 @@ export default function LearningCodingPage() {
               )}
 
               {evalResult && !running && (
-                <Box>
+                <Box sx={{ mb: 2.5 }}>
                   {evalResult.error ? (
                     <Alert severity="error" sx={{ borderRadius: '10px' }}>{evalResult.message}</Alert>
                   ) : (
@@ -372,6 +402,52 @@ export default function LearningCodingPage() {
                   )}
                 </Box>
               )}
+
+              {/* Submission History */}
+              <Box sx={{ mt: 2.5, pt: 2, borderTop: `1px solid ${tokens.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}` }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 800, mb: 1, display: 'flex', alignItems: 'center', gap: 0.75, color: tokens.textPrimary }}>
+                  <History size={15} color={tokens.accent} /> Submission History
+                </Typography>
+                {!isAuthenticated ? (
+                  <Typography variant="caption" sx={{ color: tokens.textMuted }}>
+                    Sign in as a student to save and view your past coding submissions.
+                  </Typography>
+                ) : history.length === 0 ? (
+                  <Typography variant="caption" sx={{ color: tokens.textMuted }}>
+                    No submissions yet for this problem. Run or submit your solution to record history.
+                  </Typography>
+                ) : (
+                  <Stack spacing={0.85} sx={{ maxHeight: 220, overflowY: 'auto' }}>
+                    {history.map((sub) => (
+                      <Paper key={sub.id} variant="outlined" sx={{ p: 1.25, borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                        <Box>
+                          <Stack direction="row" spacing={0.75} alignItems="center">
+                            <Chip size="small" label={sub.verdict} color={sub.verdict === 'Accepted' ? 'success' : 'warning'} variant="outlined" />
+                            <Chip size="small" label={String(sub.language).toUpperCase()} />
+                            <Typography variant="caption" sx={{ fontWeight: 700 }}>
+                              {sub.passedCases}/{sub.totalCases} ({sub.scorePct}%)
+                            </Typography>
+                          </Stack>
+                          <Typography variant="caption" sx={{ color: tokens.textMuted, display: 'block', mt: 0.25 }}>
+                            {new Date(sub.createdAt).toLocaleString()} {sub.isSubmit ? '• Official Submit' : '• Sample Run'}
+                          </Typography>
+                        </Box>
+                        <Button
+                          size="small"
+                          variant="text"
+                          onClick={() => {
+                            setLanguage(sub.language);
+                            setCode(sub.sourceCode);
+                          }}
+                          sx={{ textTransform: 'none', fontWeight: 700 }}
+                        >
+                          Load Code
+                        </Button>
+                      </Paper>
+                    ))}
+                  </Stack>
+                )}
+              </Box>
             </Paper>
           </Grid>
         </Grid>

@@ -22,9 +22,11 @@ import {
   CheckCircle2,
   ChevronDown,
   Code2,
+  Download,
   FileText,
   FlaskConical,
   HelpCircle,
+  Play,
   Sparkles,
 } from 'lucide-react';
 import PublicPageLayout from '@/components/PublicPageLayout';
@@ -32,8 +34,11 @@ import PublicBreadcrumbs from '@/components/PublicBreadcrumbs';
 import SeoHead from '@/components/SeoHead';
 import {
   LearningCodingProblem,
+  LearningMaterialItem,
+  LearningOfferingMeta,
   LearningSubjectSummary,
   LearningUnitItem,
+  LEARNING_API_BASE,
   learningAPI,
 } from '@/lib/learning-api';
 import { useThemeContext } from '@/context/ThemeContext';
@@ -49,6 +54,15 @@ export default function SubjectLearningPage() {
   const [loading, setLoading] = useState(true);
   const [data, setData] = useState<{
     subject: any;
+    offerings?: LearningOfferingMeta[];
+    materials?: LearningMaterialItem[];
+    materialCounts?: {
+      notesCount: number;
+      pptCount: number;
+      videoCount: number;
+      previousPaperCount: number;
+      assignmentsCount: number;
+    };
     units: LearningUnitItem[];
     practiceCounts: any;
     codingProblems: LearningCodingProblem[];
@@ -70,6 +84,9 @@ export default function SubjectLearningPage() {
           setNotFound(true);
         } else {
           setData(res);
+          if (isAuthenticated) {
+            learningAPI.recordSubjectView(subjectSlug).catch(() => {});
+          }
         }
       })
       .finally(() => {
@@ -106,12 +123,14 @@ export default function SubjectLearningPage() {
     );
   }
 
-  const { subject, units, practiceCounts, codingProblems, labExperiments, relatedSubjects } = data;
+  const { subject, offerings = [], materials = [], materialCounts, units, practiceCounts, codingProblems, labExperiments, relatedSubjects } = data;
   const allTopics = units.flatMap((u) => u.topics || []);
   const firstTopicSlug = allTopics[0]?.slug;
   const readCount = allTopics.filter((t) => t.progress?.isRead).length;
   const masteredCount = allTopics.filter((t) => t.progress?.isMastered).length;
   const progressPct = allTopics.length > 0 ? Math.round((readCount / allTopics.length) * 100) : 0;
+  const totalPracticeCount =
+    practiceCounts.mcqCount + practiceCounts.shortCount + practiceCounts.longCount + practiceCounts.numericalCount;
 
   return (
     <PublicPageLayout maxWidth="xl">
@@ -138,6 +157,16 @@ export default function SubjectLearningPage() {
               <Chip size="small" label={subject.browse_category} sx={{ fontWeight: 800, color: tokens.accent }} />
               <Chip size="small" label={`${units.length} ${units.length === 1 ? 'Module' : 'Units'}`} variant="outlined" />
               <Chip size="small" label={`${allTopics.length} Topics`} variant="outlined" />
+              {offerings.slice(0, 3).map((off, idx) => (
+                <Chip
+                  key={`${off.departmentCode}-${off.courseCode}-${idx}`}
+                  size="small"
+                  color={off.isElective ? 'secondary' : 'primary'}
+                  variant="outlined"
+                  label={`${off.departmentCode} ${off.semesterCode} • ${off.courseCode}${off.isElective ? ` (${off.electiveBucket || 'Elective'})` : ''}`}
+                  sx={{ fontWeight: 700 }}
+                />
+              ))}
             </Stack>
 
             <Typography variant="h1" sx={{ fontSize: { xs: '1.75rem', md: '2.45rem' }, fontWeight: 900, color: tokens.textPrimary, mb: 1.5 }}>
@@ -147,6 +176,16 @@ export default function SubjectLearningPage() {
             <Typography variant="body1" sx={{ color: tokens.textSecondary, lineHeight: 1.75, mb: 2 }}>
               {subject.overview || subject.introduction}
             </Typography>
+
+            <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 2 }}>
+              <Chip size="small" label={`${materialCounts?.notesCount || 0} Notes / PDFs`} variant="outlined" />
+              <Chip size="small" label={`${materialCounts?.pptCount || 0} PPTs`} variant="outlined" />
+              <Chip size="small" label={`${practiceCounts.mcqCount || 0} MCQs`} variant="outlined" />
+              <Chip size="small" label={`${totalPracticeCount} Practice Qs`} variant="outlined" />
+              {Number(materialCounts?.assignmentsCount || 0) > 0 && (
+                <Chip size="small" label={`${materialCounts?.assignmentsCount} Assignments`} color="info" variant="outlined" />
+              )}
+            </Stack>
 
             <Stack direction="row" spacing={1.25} flexWrap="wrap" useFlexGap>
               {firstTopicSlug && (
@@ -160,7 +199,19 @@ export default function SubjectLearningPage() {
                   Start Learning Unit 1
                 </Button>
               )}
-              {practiceCounts.mcqCount + practiceCounts.shortCount + practiceCounts.longCount > 0 && (
+              {practiceCounts.mcqCount > 0 && (
+                <Button
+                  component={Link}
+                  to={`/learning/practice?subject=${encodeURIComponent(subject.slug)}&tab=quiz`}
+                  variant="outlined"
+                  color="secondary"
+                  startIcon={<Play size={15} />}
+                  sx={{ borderRadius: '11px', textTransform: 'none', fontWeight: 700 }}
+                >
+                  Take Subject Quiz
+                </Button>
+              )}
+              {totalPracticeCount > 0 && (
                 <Button
                   component={Link}
                   to={`/learning/practice?subject=${encodeURIComponent(subject.slug)}`}
@@ -168,7 +219,7 @@ export default function SubjectLearningPage() {
                   startIcon={<HelpCircle size={16} />}
                   sx={{ borderRadius: '11px', textTransform: 'none', fontWeight: 700 }}
                 >
-                  Practice Questions ({practiceCounts.mcqCount + practiceCounts.shortCount + practiceCounts.longCount + practiceCounts.numericalCount})
+                  Practice Questions ({totalPracticeCount})
                 </Button>
               )}
               {codingProblems.length > 0 && (
@@ -335,9 +386,59 @@ export default function SubjectLearningPage() {
           </Stack>
         </Grid>
 
-        {/* Right Info Sidebar: Outcomes, Concepts, Prerequisites, Coding Links & Related */}
+        {/* Right Info Sidebar: Prerequisites, Outcomes, Materials, Concepts, Coding Links & Related */}
         <Grid item xs={12} lg={4}>
           <Stack spacing={2.5}>
+            {(subject.prerequisites || []).length > 0 && (
+              <Paper sx={{ ...tokens.cardSx, p: 2.5 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 1.25, color: tokens.textPrimary }}>
+                  Prerequisites
+                </Typography>
+                <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                  {subject.prerequisites.map((pre: string, i: number) => (
+                    <Chip key={i} size="small" label={pre} variant="outlined" />
+                  ))}
+                </Stack>
+              </Paper>
+            )}
+
+            {materials.length > 0 && (
+              <Paper sx={{ ...tokens.cardSx, p: 2.5 }}>
+                <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 1.25, color: tokens.textPrimary, display: 'flex', alignItems: 'center', gap: 1 }}>
+                  <FileText size={17} color={tokens.accent} /> Notes, PPTs &amp; Study Materials ({materials.length})
+                </Typography>
+                <Stack spacing={1}>
+                  {materials.slice(0, 8).map((mat) => {
+                    const href = mat.externalUrl || `${LEARNING_API_BASE.replace(/\/api\/learning$/, '')}${mat.downloadUrl}`;
+                    return (
+                      <Paper key={mat.id} variant="outlined" sx={{ p: 1.25, borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+                        <Box sx={{ minWidth: 0 }}>
+                          <Typography variant="caption" sx={{ color: tokens.accent, fontWeight: 800, display: 'block' }}>
+                            {mat.materialType.replace('_', ' ').toUpperCase()} {mat.unitNumber ? `• Unit ${mat.unitNumber}` : ''}
+                          </Typography>
+                          <Typography variant="body2" noWrap sx={{ fontWeight: 700, color: tokens.textPrimary }}>
+                            {mat.title}
+                          </Typography>
+                        </Box>
+                        <Button
+                          component="a"
+                          href={href}
+                          target="_blank"
+                          rel="noreferrer"
+                          size="small"
+                          variant="outlined"
+                          startIcon={<Download size={13} />}
+                          sx={{ borderRadius: '8px', textTransform: 'none', fontWeight: 700, flexShrink: 0 }}
+                        >
+                          {mat.materialType === 'video' ? 'Watch' : 'Get'}
+                        </Button>
+                      </Paper>
+                    );
+                  })}
+                </Stack>
+              </Paper>
+            )}
+
             {(subject.what_you_will_learn || []).length > 0 && (
               <Paper sx={{ ...tokens.cardSx, p: 2.5 }}>
                 <Typography variant="subtitle1" sx={{ fontWeight: 800, mb: 1.25, color: tokens.textPrimary, display: 'flex', alignItems: 'center', gap: 1 }}>

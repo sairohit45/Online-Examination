@@ -1,8 +1,6 @@
 /**
  * backend/routes/learning.js
  * Public & Student Learning Hub REST API (/api/learning/*).
- * Enforces Section 3 privacy: zero Branch/Year/Semester/Regulation/Subject Code
- * exposure and rejects disallowed academic filter parameters on public/student routes.
  */
 'use strict';
 
@@ -16,31 +14,6 @@ const {
 } = require('../middleware/learningAuth');
 const { executeSingleInput, evaluateCodingProblem } = require('../services/learningExecutionBridge');
 
-const FORBIDDEN_FILTER_KEYS = [
-  'branch',
-  'program_branch',
-  'academicyear',
-  'academic_year',
-  'year',
-  'semester',
-  'year_sem',
-  'regulation',
-  'subjectcode',
-  'subject_code',
-];
-
-function rejectDisallowedAcademicFilters(req, res, next) {
-  for (const key of Object.keys(req.query || {})) {
-    if (FORBIDDEN_FILTER_KEYS.includes(key.toLowerCase())) {
-      return res.status(400).json({
-        error: true,
-        message: 'Academic classification filters (branch, year, semester, regulation, subject code) are disabled in student navigation.',
-      });
-    }
-  }
-  return next();
-}
-
 function safeJsonParse(val, fallback) {
   if (val === null || val === undefined) return fallback;
   if (typeof val !== 'string') return val;
@@ -50,8 +23,6 @@ function safeJsonParse(val, fallback) {
     return fallback;
   }
 }
-
-router.use(rejectDisallowedAcademicFilters);
 
 /**
  * GET /api/learning/hub
@@ -154,9 +125,28 @@ router.get('/hub', optionalStudentAuth, async (req, res) => {
         [roll]
       );
 
+      const [[studyStats]] = await db.query(
+        'SELECT COALESCE(SUM(seconds_spent), 0) AS totalTimeSpentSec FROM learning_study_sessions WHERE student_roll = ?',
+        [roll]
+      ).catch(() => [[{ totalTimeSpentSec: 0 }]]);
+
+      const [recentlyViewedSubjects] = await db.query(
+        `SELECT s.id, s.slug, s.title, s.short_title, s.browse_category, s.subject_kind,
+                v.last_viewed_at AS lastViewedAt,
+                (SELECT COUNT(*) FROM learning_topics t WHERE t.subject_id = s.id AND t.publish_status = 'published') AS topicCount,
+                (SELECT COUNT(*) FROM learning_student_progress p WHERE p.subject_id = s.id AND p.student_roll = ? AND p.is_read = 1) AS readCount
+         FROM learning_subject_views v
+         INNER JOIN learning_subjects s ON s.id = v.subject_id
+         WHERE v.student_roll = ?
+         ORDER BY v.last_viewed_at DESC
+         LIMIT 6`,
+        [roll, roll]
+      ).catch(() => [[]]);
+
       studentSections = {
         continueLearning: recentTopics[0] || null,
         recentTopics,
+        recentlyViewedSubjects,
         recommendedTopics: recommended,
         summary: {
           subjectsStarted: Number(progStats?.subjectsStarted || 0),
@@ -169,6 +159,7 @@ router.get('/hub', optionalStudentAuth, async (req, res) => {
               ? Math.round((Number(attemptStats.mcqCorrect) / Number(attemptStats.mcqAttempts)) * 100)
               : 0,
           codingSolved: Number(attemptStats?.codingSolved || 0),
+          totalTimeSpentSec: Number(studyStats?.totalTimeSpentSec || 0),
         },
       };
     } else {
@@ -184,10 +175,24 @@ router.get('/hub', optionalStudentAuth, async (req, res) => {
       studentSections = {
         continueLearning: null,
         recentTopics: [],
+        recentlyViewedSubjects: [],
         recommendedTopics: recommendedPublic,
         summary: null,
       };
     }
+
+    const [recentMaterials] = await db.query(
+      `SELECT m.id, m.material_type AS materialType, m.title, m.external_url AS externalUrl,
+              m.file_name AS fileName, m.created_at AS createdAt,
+              s.slug AS subjectSlug, s.title AS subjectTitle,
+              t.slug AS topicSlug, t.title AS topicTitle
+       FROM learning_materials m
+       INNER JOIN learning_subjects s ON s.id = m.subject_id
+       LEFT JOIN learning_topics t ON t.id = m.topic_id
+       WHERE m.is_published = 1
+       ORDER BY m.created_at DESC, m.id DESC
+       LIMIT 8`
+    ).catch(() => [[]]);
 
     res.json(
       stripInternalAuditFields({
@@ -195,6 +200,10 @@ router.get('/hub', optionalStudentAuth, async (req, res) => {
         popularSubjects,
         featuredLabs,
         totals,
+        recentMaterials: recentMaterials.map((m) => ({
+          ...m,
+          downloadUrl: m.externalUrl || `/api/learning/materials/${m.id}/download`,
+        })),
         studentSections,
       })
     );
@@ -438,9 +447,53 @@ router.get('/subjects/:slug', optionalStudentAuth, async (req, res) => {
       [subject.browse_category, subject.id]
     );
 
+    const [offerings] = await db.query(
+      `SELECT d.code AS departmentCode, d.name AS departmentName,
+              y.year_number AS yearNumber, y.roman_label AS yearLabel,
+              sem.semester_number AS semesterNumber, sem.year_sem_code AS semesterCode, sem.label AS semesterLabel,
+              o.subject_code AS courseCode, o.course_group AS courseGroup,
+              o.is_elective AS isElective, o.elective_bucket AS electiveBucket, o.credits
+       FROM learning_subject_offerings o
+       INNER JOIN learning_departments d ON d.id = o.department_id
+       INNER JOIN learning_semesters sem ON sem.id = o.semester_id
+       INNER JOIN learning_academic_years y ON y.id = sem.academic_year_id
+       WHERE o.subject_id = ? AND o.is_active = 1
+       ORDER BY d.display_order ASC, sem.semester_number ASC`,
+      [subject.id]
+    ).catch(() => [[]]);
+
+    const [materials] = await db.query(
+      `SELECT m.id, m.material_type AS materialType, m.title, m.description, m.file_name AS fileName,
+              m.external_url AS externalUrl, m.exam_year AS examYear, m.download_count AS downloadCount,
+              m.created_at AS createdAt, u.unit_number AS unitNumber, t.slug AS topicSlug, t.title AS topicTitle
+       FROM learning_materials m
+       LEFT JOIN learning_units u ON u.id = m.unit_id
+       LEFT JOIN learning_topics t ON t.id = m.topic_id
+       WHERE m.subject_id = ? AND m.is_published = 1
+       ORDER BY m.created_at DESC`,
+      [subject.id]
+    ).catch(() => [[]]);
+
+    const [[assignCountRow]] = await db.query(
+      `SELECT COUNT(*) AS cnt FROM learning_assignments WHERE subject_id = ? AND publish_status = 'published'`,
+      [subject.id]
+    ).catch(() => [[{ cnt: 0 }]]);
+
     res.json(
       stripInternalAuditFields({
         subject,
+        offerings: offerings.map((o) => ({ ...o, isElective: Boolean(o.isElective) })),
+        materials: materials.map((m) => ({
+          ...m,
+          downloadUrl: m.externalUrl || `/api/learning/materials/${m.id}/download`,
+        })),
+        materialCounts: {
+          notesCount: materials.filter((m) => m.materialType === 'notes' || m.materialType === 'pdf').length,
+          pptCount: materials.filter((m) => m.materialType === 'ppt').length,
+          videoCount: materials.filter((m) => m.materialType === 'video').length,
+          previousPaperCount: materials.filter((m) => m.materialType === 'previous_paper').length,
+          assignmentsCount: Number(assignCountRow?.cnt || 0),
+        },
         units: structuredUnits,
         practiceCounts: {
           mcqCount: Number(practiceCounts?.mcqCount || 0),
@@ -509,6 +562,10 @@ router.get('/topics/:topicSlug', optionalStudentAuth, async (req, res) => {
           realWorldApplications: safeJsonParse(rawContent.real_world_applications, []),
           commonMistakes: safeJsonParse(rawContent.common_mistakes, []),
           importantPoints: safeJsonParse(rawContent.important_points, []),
+          advantages: safeJsonParse(rawContent.advantages, []),
+          disadvantages: safeJsonParse(rawContent.disadvantages, []),
+          importantExamQuestions: safeJsonParse(rawContent.important_exam_questions, []),
+          previousExamQuestions: safeJsonParse(rawContent.previous_exam_questions, []),
           revisionNotes: rawContent.revision_notes,
           summary: rawContent.summary,
         }
@@ -682,11 +739,45 @@ router.get('/topics/:topicSlug', optionalStudentAuth, async (req, res) => {
       };
     }
 
+    const [topicOfferings] = await db.query(
+      `SELECT d.code AS departmentCode, sem.year_sem_code AS semesterCode, o.subject_code AS courseCode,
+              o.is_elective AS isElective
+       FROM learning_subject_offerings o
+       INNER JOIN learning_departments d ON d.id = o.department_id
+       INNER JOIN learning_semesters sem ON sem.id = o.semester_id
+       WHERE o.subject_id = ? AND o.is_active = 1
+       ORDER BY d.display_order ASC, sem.semester_number ASC`,
+      [topic.subject_id]
+    ).catch(() => [[]]);
+
+    const [topicMaterials] = await db.query(
+      `SELECT id, material_type AS materialType, title, description, file_name AS fileName,
+              external_url AS externalUrl, exam_year AS examYear, download_count AS downloadCount
+       FROM learning_materials
+       WHERE is_published = 1 AND (topic_id = ? OR (subject_id = ? AND topic_id IS NULL))
+       ORDER BY (topic_id = ?) DESC, created_at DESC`,
+      [topic.id, topic.subject_id, topic.id]
+    ).catch(() => [[]]);
+
+    const [topicAssignments] = await db.query(
+      `SELECT id, title, description, difficulty, max_marks AS maxMarks, due_label AS dueLabel
+       FROM learning_assignments
+       WHERE publish_status = 'published' AND (topic_id = ? OR (subject_id = ? AND topic_id IS NULL))
+       ORDER BY id DESC LIMIT 6`,
+      [topic.id, topic.subject_id]
+    ).catch(() => [[]]);
+
     res.json(
       stripInternalAuditFields({
         topic,
         content,
         subtopics,
+        offerings: topicOfferings.map((o) => ({ ...o, isElective: Boolean(o.isElective) })),
+        materials: topicMaterials.map((m) => ({
+          ...m,
+          downloadUrl: m.externalUrl || `/api/learning/materials/${m.id}/download`,
+        })),
+        assignments: topicAssignments,
         examples: examples.map((ex) => ({
           ...ex,
           table_sample_data: safeJsonParse(ex.table_sample_data, null),
@@ -1177,6 +1268,80 @@ router.get('/progress/dashboard', requireStudentAuth, async (req, res) => {
     const mcqAttempts = recentAttempts.filter((a) => a.attempt_mode === 'mcq' || a.attempt_mode === 'topic_assessment');
     const mcqCorrect = mcqAttempts.filter((a) => a.is_correct).length;
 
+    const [weeklyRows] = await db.query(
+      `SELECT study_date AS studyDate,
+              ROUND(SUM(seconds_spent) / 60, 1) AS minutesSpent,
+              COUNT(DISTINCT topic_id) AS topicsStudied
+       FROM learning_study_sessions
+       WHERE student_roll = ? AND study_date >= DATE_SUB(CURDATE(), INTERVAL 6 DAY)
+       GROUP BY study_date
+       ORDER BY study_date ASC`,
+      [roll]
+    ).catch(() => [[]]);
+
+    const weeklyMap = new Map(
+      weeklyRows.map((r) => [new Date(r.studyDate).toISOString().slice(0, 10), r])
+    );
+    const weeklyActivity = [];
+    for (let dOffset = 6; dOffset >= 0; dOffset -= 1) {
+      const dt = new Date();
+      dt.setDate(dt.getDate() - dOffset);
+      const iso = dt.toISOString().slice(0, 10);
+      const rec = weeklyMap.get(iso);
+      weeklyActivity.push({
+        date: iso,
+        dayLabel: dt.toLocaleDateString('en-US', { weekday: 'short' }),
+        minutesSpent: Number(rec?.minutesSpent || 0),
+        topicsStudied: Number(rec?.topicsStudied || 0),
+      });
+    }
+
+    const [[timeRow]] = await db.query(
+      'SELECT COALESCE(SUM(seconds_spent), 0) AS totalTimeSpentSec FROM learning_study_sessions WHERE student_roll = ?',
+      [roll]
+    ).catch(() => [[{ totalTimeSpentSec: 0 }]]);
+
+    const [quizAttempts] = await db.query(
+      `SELECT qa.id, qa.quiz_mode AS quizMode, qa.total_questions AS totalQuestions,
+              qa.correct_count AS correctCount, qa.score_pct AS scorePct, qa.created_at AS createdAt,
+              s.slug AS subjectSlug, s.title AS subjectTitle
+       FROM learning_quiz_attempts qa
+       INNER JOIN learning_subjects s ON s.id = qa.subject_id
+       WHERE qa.student_roll = ?
+       ORDER BY qa.created_at DESC
+       LIMIT 15`,
+      [roll]
+    ).catch(() => [[]]);
+
+    const [subjectProgress] = await db.query(
+      `SELECT s.id AS subjectId, s.slug AS subjectSlug, s.title AS subjectTitle,
+              COUNT(DISTINCT t.id) AS totalTopics,
+              SUM(CASE WHEN p.is_read = 1 THEN 1 ELSE 0 END) AS readCount,
+              SUM(CASE WHEN p.is_mastered = 1 THEN 1 ELSE 0 END) AS masteredCount,
+              COALESCE(SUM(p.time_spent_sec), 0) AS timeSpentSec
+       FROM learning_student_progress p
+       INNER JOIN learning_subjects s ON s.id = p.subject_id
+       LEFT JOIN learning_topics t ON t.subject_id = s.id AND t.publish_status = 'published'
+       WHERE p.student_roll = ?
+       GROUP BY s.id, s.slug, s.title
+       ORDER BY MAX(p.last_studied_at) DESC`,
+      [roll]
+    ).catch(() => [[]]);
+
+    const [recentlyViewedSubjects] = await db.query(
+      `SELECT s.slug, s.title, s.browse_category, v.last_viewed_at AS lastViewedAt
+       FROM learning_subject_views v
+       INNER JOIN learning_subjects s ON s.id = v.subject_id
+       WHERE v.student_roll = ?
+       ORDER BY v.last_viewed_at DESC
+       LIMIT 6`,
+      [roll]
+    ).catch(() => [[]]);
+
+    const quizAvgPct = quizAttempts.length
+      ? Math.round(quizAttempts.reduce((acc, q) => acc + Number(q.scorePct || 0), 0) / quizAttempts.length)
+      : 0;
+
     res.json(
       stripInternalAuditFields({
         metrics: {
@@ -1190,7 +1355,17 @@ router.get('/progress/dashboard', requireStudentAuth, async (req, res) => {
           codingSolvedCount: new Set(
             recentAttempts.filter((a) => a.attempt_mode === 'coding' && a.is_correct).map((a) => `${a.topic_id}:${a.id}`)
           ).size,
+          totalTimeSpentSec: Number(timeRow?.totalTimeSpentSec || 0),
+          quizzesTaken: quizAttempts.length,
+          quizAvgPct,
         },
+        weeklyActivity,
+        subjectProgress: subjectProgress.map((sp) => ({
+          ...sp,
+          progressPct: sp.totalTopics > 0 ? Math.min(100, Math.round((Number(sp.readCount) / Number(sp.totalTopics)) * 100)) : 0,
+        })),
+        recentlyViewedSubjects,
+        quizAttempts,
         topics: progressRows,
         recentTopics: progressRows.slice(0, 12),
         bookmarks,

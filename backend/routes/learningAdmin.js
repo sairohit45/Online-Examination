@@ -182,10 +182,23 @@ router.get('/cms/topics/:topicId', requireLearningActor(['faculty', 'admin', 'it
           real_world_applications: safeJsonParse(raw.real_world_applications, []),
           common_mistakes: safeJsonParse(raw.common_mistakes, []),
           important_points: safeJsonParse(raw.important_points, []),
+          advantages: safeJsonParse(raw.advantages, []),
+          disadvantages: safeJsonParse(raw.disadvantages, []),
+          important_exam_questions: safeJsonParse(raw.important_exam_questions, []),
+          previous_exam_questions: safeJsonParse(raw.previous_exam_questions, []),
         }
       : null;
 
-    return res.json({ topic, content, questions, examples });
+    const [subtopics] = await db.query(
+      'SELECT id, slug, title, content_origin, display_order FROM learning_subtopics WHERE topic_id = ? ORDER BY display_order ASC',
+      [topicId]
+    );
+    const [materials] = await db.query(
+      'SELECT * FROM learning_materials WHERE topic_id = ? OR (subject_id = ? AND topic_id IS NULL) ORDER BY created_at DESC',
+      [topicId, topic.subject_id]
+    ).catch(() => [[]]);
+
+    return res.json({ topic, content, subtopics, questions, examples, materials });
   } catch (err) {
     console.error('[learningAdmin/cms/topics/:topicId]', err);
     return res.status(500).json({ error: true, message: 'Failed to load topic editor data' });
@@ -227,9 +240,10 @@ router.put('/cms/topics/:topicId/content', requireLearningActor(['faculty', 'adm
         (topic_id, version, content_status, author_role, author_identifier,
          introduction, learning_objectives, prerequisites, detailed_explanation,
          important_definitions, key_concepts, step_by_step_explanation, diagram_specs,
-         real_world_applications, common_mistakes, important_points, revision_notes, summary,
-         is_official_approved, published_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = 'published', CURRENT_TIMESTAMP, NULL))
+         real_world_applications, common_mistakes, important_points,
+         advantages, disadvantages, important_exam_questions, previous_exam_questions,
+         revision_notes, summary, is_official_approved, published_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, IF(? = 'published', CURRENT_TIMESTAMP, NULL))
        ON DUPLICATE KEY UPDATE
          content_status = VALUES(content_status),
          author_role = VALUES(author_role),
@@ -245,6 +259,10 @@ router.put('/cms/topics/:topicId/content', requireLearningActor(['faculty', 'adm
          real_world_applications = VALUES(real_world_applications),
          common_mistakes = VALUES(common_mistakes),
          important_points = VALUES(important_points),
+         advantages = VALUES(advantages),
+         disadvantages = VALUES(disadvantages),
+         important_exam_questions = VALUES(important_exam_questions),
+         previous_exam_questions = VALUES(previous_exam_questions),
          revision_notes = VALUES(revision_notes),
          summary = VALUES(summary),
          is_official_approved = VALUES(is_official_approved),
@@ -266,6 +284,10 @@ router.put('/cms/topics/:topicId/content', requireLearningActor(['faculty', 'adm
         JSON.stringify(body.realWorldApplications || []),
         JSON.stringify(body.commonMistakes || []),
         JSON.stringify(body.importantPoints || []),
+        JSON.stringify(body.advantages || []),
+        JSON.stringify(body.disadvantages || []),
+        JSON.stringify(body.importantExamQuestions || []),
+        JSON.stringify(body.previousExamQuestions || []),
         body.revisionNotes || null,
         body.summary || null,
         nextStatus === 'published' ? 1 : 0,
@@ -598,5 +620,7 @@ router.get('/it-admin/import/logs', requireLearningActor(['itadmin']), async (_r
     return res.status(500).json({ error: true, message: 'Failed to load import logs' });
   }
 });
+
+router.use(require('./learningAdminExtended'));
 
 module.exports = router;

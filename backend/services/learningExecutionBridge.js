@@ -171,8 +171,29 @@ async function evaluateCodingProblem({
   const total = cases.length;
   const allPassed = passed === total && !halted;
   const pct = total > 0 ? Math.round((passed / total) * 100) : 0;
+  const verdict = allPassed ? 'Accepted' : results[results.length - 1]?.status || 'Wrong Answer';
 
   if (studentRoll) {
+    await db.query(
+      `INSERT INTO learning_coding_submissions
+        (coding_problem_id, subject_id, topic_id, student_roll, student_id, language, source_code, verdict, passed_cases, total_cases, score_pct, is_submit)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        problem.id,
+        problem.subject_id,
+        problem.topic_id,
+        studentRoll,
+        studentId || null,
+        String(language || 'python').toLowerCase(),
+        String(code || '').slice(0, 64000),
+        verdict,
+        passed,
+        total,
+        pct,
+        isSubmit ? 1 : 0,
+      ]
+    ).catch(() => {});
+
     await db.query(
       `INSERT INTO learning_practice_attempts
         (student_roll, student_id, subject_id, topic_id, attempt_mode, coding_problem_id,

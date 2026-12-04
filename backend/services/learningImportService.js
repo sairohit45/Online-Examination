@@ -327,6 +327,7 @@ async function importUnifiedCatalog({ importedBy = 'system', dryRun = false } = 
     );
 
     await conn.commit();
+    await seedDepartmentsYearsSemestersAndOfferings();
     return totals;
   } catch (err) {
     await conn.rollback();
@@ -581,6 +582,145 @@ async function importReviewedContentPacks({ importedBy = 'system_content_import'
   }
 }
 
+async function seedDepartmentsYearsSemestersAndOfferings() {
+  const conn = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const depts = [
+      {
+        code: 'CSE',
+        name: 'Computer Science and Engineering',
+        shortName: 'CSE',
+        description: 'Core Computer Science, Systems, Algorithms, Security, Vision, and Cloud Engineering.',
+        order: 1,
+      },
+      {
+        code: 'CSD',
+        name: 'Computer Science and Engineering (Data Science)',
+        shortName: 'CSE (Data Science)',
+        description: 'Data Science, Statistical Modeling, Predictive Analytics, Big Data, and Data Engineering.',
+        order: 2,
+      },
+      {
+        code: 'CSM',
+        name: 'Computer Science and Engineering (Artificial Intelligence and Machine Learning)',
+        shortName: 'CSE (AI & ML)',
+        description: 'Artificial Intelligence, Machine Learning, Neural Networks, Deep Learning, and Reinforcement Learning.',
+        order: 3,
+      },
+    ];
+
+    const deptIdByCode = new Map();
+    for (const d of depts) {
+      const [res] = await conn.query(
+        `INSERT INTO learning_departments (code, name, short_name, description, display_order)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           id = LAST_INSERT_ID(id),
+           name = VALUES(name),
+           short_name = VALUES(short_name),
+           description = VALUES(description),
+           display_order = VALUES(display_order)`,
+        [d.code, d.name, d.shortName, d.description, d.order]
+      );
+      deptIdByCode.set(d.code, res.insertId);
+    }
+
+    const years = [
+      { num: 1, roman: 'I Year', title: 'First Year' },
+      { num: 2, roman: 'II Year', title: 'Second Year' },
+      { num: 3, roman: 'III Year', title: 'Third Year' },
+      { num: 4, roman: 'IV Year', title: 'Fourth Year' },
+    ];
+    const yearIdByNum = new Map();
+    for (const y of years) {
+      const [res] = await conn.query(
+        `INSERT INTO learning_academic_years (year_number, roman_label, title)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE id = LAST_INSERT_ID(id), roman_label = VALUES(roman_label), title = VALUES(title)`,
+        [y.num, y.roman, y.title]
+      );
+      yearIdByNum.set(y.num, res.insertId);
+    }
+
+    const sems = [
+      { year: 1, semNum: 1, inYear: 1, code: 'I-I', label: 'I Year – I Semester' },
+      { year: 1, semNum: 2, inYear: 2, code: 'I-II', label: 'I Year – II Semester' },
+      { year: 2, semNum: 3, inYear: 1, code: 'II-I', label: 'II Year – I Semester' },
+      { year: 2, semNum: 4, inYear: 2, code: 'II-II', label: 'II Year – II Semester' },
+      { year: 3, semNum: 5, inYear: 1, code: 'III-I', label: 'III Year – I Semester' },
+      { year: 3, semNum: 6, inYear: 2, code: 'III-II', label: 'III Year – II Semester' },
+      { year: 4, semNum: 7, inYear: 1, code: 'IV-I', label: 'IV Year – I Semester' },
+      { year: 4, semNum: 8, inYear: 2, code: 'IV-II', label: 'IV Year – II Semester' },
+    ];
+    const semIdByCode = new Map();
+    for (const s of sems) {
+      const yId = yearIdByNum.get(s.year);
+      const [res] = await conn.query(
+        `INSERT INTO learning_semesters (academic_year_id, semester_number, sem_in_year, year_sem_code, label)
+         VALUES (?, ?, ?, ?, ?)
+         ON DUPLICATE KEY UPDATE
+           id = LAST_INSERT_ID(id),
+           academic_year_id = VALUES(academic_year_id),
+           sem_in_year = VALUES(sem_in_year),
+           label = VALUES(label)`,
+        [yId, s.semNum, s.inYear, s.code, s.label]
+      );
+      semIdByCode.set(s.code, res.insertId);
+    }
+
+    // Seed offerings directly from verified syllabus mappings (CSE.pdf, CSD.pdf, CSM.pdf)
+    const [mappings] = await conn.query(
+      `SELECT canonical_subject_id, program_branch, year_sem, course_group, subject_code, credits, verification_notes
+       FROM learning_source_mappings`
+    );
+
+    let offeringsSeeded = 0;
+    for (const m of mappings) {
+      const deptId = deptIdByCode.get(String(m.program_branch || '').toUpperCase());
+      const semId = semIdByCode.get(String(m.year_sem || '').trim());
+      if (!deptId || !semId || !m.canonical_subject_id) continue;
+
+      const group = String(m.course_group || 'PC').trim().toUpperCase();
+      const isElective = /^(PE|OE)/.test(group) ? 1 : 0;
+      const electiveBucket = isElective ? group : null;
+
+      await conn.query(
+        `INSERT INTO learning_subject_offerings
+          (department_id, semester_id, subject_id, subject_code, course_group, is_elective, elective_bucket, credits, verified_against_pdf, notes)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)
+         ON DUPLICATE KEY UPDATE
+           course_group = VALUES(course_group),
+           is_elective = VALUES(is_elective),
+           elective_bucket = VALUES(elective_bucket),
+           credits = VALUES(credits),
+           verified_against_pdf = 1`,
+        [
+          deptId,
+          semId,
+          m.canonical_subject_id,
+          m.subject_code || 'R22',
+          group,
+          isElective,
+          electiveBucket,
+          Number(m.credits || 0),
+          m.verification_notes || null,
+        ]
+      );
+      offeringsSeeded += 1;
+    }
+
+    await conn.commit();
+    return { ok: true, offeringsSeeded };
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
 let bootSeedPromise = null;
 
 async function ensureInitialLearningSeed() {
@@ -595,6 +735,12 @@ async function ensureInitialLearningSeed() {
         console.log(
           `[learningImportService] Seeded ${catRes.subjectsUpserted} subjects, ${catRes.unitsUpserted} units, ${catRes.topicsUpserted} topics, ${contentRes.topicsEnriched} reviewed topic packs.`
         );
+      } else {
+        const [offRows] = await db.query('SELECT COUNT(*) AS cnt FROM learning_subject_offerings');
+        if ((offRows[0]?.cnt || 0) === 0) {
+          const offRes = await seedDepartmentsYearsSemestersAndOfferings();
+          console.log(`[learningImportService] Seeded ${offRes.offeringsSeeded} verified Dept/Sem offerings.`);
+        }
       }
     } catch (err) {
       bootSeedPromise = null;
@@ -607,5 +753,6 @@ async function ensureInitialLearningSeed() {
 module.exports = {
   importUnifiedCatalog,
   importReviewedContentPacks,
+  seedDepartmentsYearsSemestersAndOfferings,
   ensureInitialLearningSeed,
 };

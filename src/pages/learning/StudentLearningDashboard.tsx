@@ -25,7 +25,8 @@ import {
   TextField,
   Typography,
 } from '@mui/material';
-import { AlertTriangle, Award, Bookmark, BookOpen, CheckCircle2, Clock, Code2, Target } from 'lucide-react';
+import { AlertTriangle, Award, Bookmark, BookOpen, CheckCircle2, Clock, Code2, Play, Target } from 'lucide-react';
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip as RechartsTooltip, XAxis, YAxis } from 'recharts';
 import PublicPageLayout from '@/components/PublicPageLayout';
 import PublicBreadcrumbs from '@/components/PublicBreadcrumbs';
 import SeoHead from '@/components/SeoHead';
@@ -67,7 +68,16 @@ export default function StudentLearningDashboard() {
     mcqAttemptsCount: 0,
     mcqAccuracyPct: 0,
     codingSolvedCount: 0,
+    totalTimeSpentSec: 0,
+    quizzesTaken: 0,
+    quizAvgPct: 0,
   };
+  const weeklyActivity = dash?.weeklyActivity || [];
+  const subjectProgress = dash?.subjectProgress || [];
+  const recentlyViewedSubjects = dash?.recentlyViewedSubjects || [];
+  const quizAttempts = dash?.quizAttempts || [];
+  const lastTopic = dash?.recentTopics?.[0] || null;
+  const totalMins = Math.round(Number(metrics.totalTimeSpentSec || 0) / 60);
   const topics = dash?.topics || [];
   const topicSubjects = [...new Set(topics.map((topic: any) => topic.subject_title).filter(Boolean))].sort();
   const filteredTopics = topics.filter((topic: any) => {
@@ -103,9 +113,23 @@ export default function StudentLearningDashboard() {
             {student?.fullName || 'Student'} — Live persisted metrics separating Reading, Practice, Assessment &amp; Mastery (&gt;=80%).
           </Typography>
         </Box>
-        <Button component={Link} to="/learning" variant="contained" sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}>
-          Continue Studying
-        </Button>
+        <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
+          {lastTopic && (
+            <Button
+              component={Link}
+              to={`/learning/topic/${lastTopic.topic_slug}`}
+              variant="contained"
+              color="success"
+              startIcon={<Play size={15} />}
+              sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+            >
+              Resume: {lastTopic.topic_title}
+            </Button>
+          )}
+          <Button component={Link} to="/learning" variant="outlined" sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}>
+            Explore Catalog
+          </Button>
+        </Stack>
       </Stack>
 
       {loading ? (
@@ -118,10 +142,10 @@ export default function StudentLearningDashboard() {
             {[
               { label: 'Subjects Started', val: metrics.subjectsStarted, icon: BookOpen, color: '#3b82f6' },
               { label: 'Topics Read', val: metrics.topicsRead, icon: CheckCircle2, color: '#0ea5e9' },
-              { label: 'Topics Practiced', val: metrics.topicsPracticed, icon: Target, color: '#f59e0b' },
-              { label: 'Topics Assessed', val: metrics.topicsAssessed, icon: Clock, color: '#8b5cf6' },
               { label: 'Topics Mastered', val: metrics.topicsMastered, icon: Award, color: '#22c55e' },
-              { label: 'MCQ Accuracy', val: `${metrics.mcqAccuracyPct}%`, icon: Code2, color: '#ec4899' },
+              { label: 'MCQ Accuracy', val: `${metrics.mcqAccuracyPct}%`, icon: Target, color: '#ec4899' },
+              { label: 'Quiz Avg Score', val: `${metrics.quizAvgPct || 0}%`, icon: Code2, color: '#8b5cf6' },
+              { label: 'Time Spent', val: totalMins >= 60 ? `${Math.floor(totalMins / 60)}h ${totalMins % 60}m` : `${totalMins}m`, icon: Clock, color: '#f59e0b' },
             ].map((item) => {
               const Icon = item.icon;
               return (
@@ -136,6 +160,78 @@ export default function StudentLearningDashboard() {
                 </Grid>
               );
             })}
+          </Grid>
+
+          {/* Weekly Learning Activity Chart & Subject-Wise Progress */}
+          <Grid container spacing={3} sx={{ mb: 4 }}>
+            <Grid item xs={12} md={6}>
+              <Paper sx={{ ...tokens.cardSx, p: 2.75, height: '100%' }}>
+                <Typography variant="h6" sx={{ fontWeight: 800, mb: 0.5 }}>
+                  Weekly Learning Activity (Minutes)
+                </Typography>
+                <Typography variant="caption" sx={{ color: tokens.textMuted, display: 'block', mb: 2 }}>
+                  Active reading &amp; study minutes across the last 7 days
+                </Typography>
+                <Box sx={{ width: '100%', height: 220 }}>
+                  <ResponsiveContainer width="100%" height="100%">
+                    <BarChart data={weeklyActivity}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={tokens.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'} />
+                      <XAxis dataKey="dayLabel" stroke={tokens.textMuted} fontSize={12} />
+                      <YAxis stroke={tokens.textMuted} fontSize={12} />
+                      <RechartsTooltip />
+                      <Bar dataKey="minutesSpent" name="Minutes Studied" fill="#0ea5e9" radius={[6, 6, 0, 0]} />
+                    </BarChart>
+                  </ResponsiveContainer>
+                </Box>
+              </Paper>
+            </Grid>
+
+            <Grid item xs={12} md={6}>
+              <Paper sx={{ ...tokens.cardSx, p: 2.75, height: '100%' }}>
+                <Typography variant="h6" sx={{ fontWeight: 800, mb: 1.5 }}>
+                  Subject-Wise Completion Progress
+                </Typography>
+                {subjectProgress.length === 0 ? (
+                  <Alert severity="info" sx={{ borderRadius: '10px' }}>
+                    Explore subjects in CSE, CSD, or CSM to see per-subject completion bars here.
+                  </Alert>
+                ) : (
+                  <Stack spacing={1.5}>
+                    {subjectProgress.slice(0, 5).map((sp: any) => (
+                      <Box key={sp.subjectSlug}>
+                        <Stack direction="row" justifyContent="space-between" sx={{ mb: 0.4 }}>
+                          <Typography
+                            component={Link}
+                            to={`/learning/subject/${sp.subjectSlug}`}
+                            variant="body2"
+                            sx={{ fontWeight: 700, color: tokens.textPrimary, textDecoration: 'none', '&:hover': { color: tokens.accent } }}
+                          >
+                            {sp.subjectTitle}
+                          </Typography>
+                          <Typography variant="caption" sx={{ fontWeight: 800, color: tokens.accent }}>
+                            {sp.readCount}/{sp.totalTopics} ({sp.progressPct}%)
+                          </Typography>
+                        </Stack>
+                        <LinearProgress variant="determinate" value={sp.progressPct} sx={{ height: 7, borderRadius: 99 }} />
+                      </Box>
+                    ))}
+                  </Stack>
+                )}
+
+                {recentlyViewedSubjects.length > 0 && (
+                  <Box sx={{ mt: 2.5, pt: 1.5, borderTop: `1px solid ${tokens.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}` }}>
+                    <Typography variant="caption" sx={{ fontWeight: 800, color: tokens.textMuted, display: 'block', mb: 1 }}>
+                      RECENTLY VIEWED SUBJECTS
+                    </Typography>
+                    <Stack direction="row" spacing={0.75} flexWrap="wrap" useFlexGap>
+                      {recentlyViewedSubjects.map((rs: any) => (
+                        <Chip key={rs.slug} component={Link} clickable to={`/learning/subject/${rs.slug}`} size="small" label={rs.title} variant="outlined" />
+                      ))}
+                    </Stack>
+                  </Box>
+                )}
+              </Paper>
+            </Grid>
           </Grid>
 
           <Grid container spacing={3} sx={{ mb: 4 }}>
@@ -329,6 +425,39 @@ export default function StudentLearningDashboard() {
               </TableContainer>
             )}
           </Paper>
+
+          {/* Subject Quiz Attempts & Practice History */}
+          {quizAttempts.length > 0 && (
+            <Paper sx={{ ...tokens.cardSx, p: 3, mb: 4 }}>
+              <Typography variant="h6" sx={{ fontWeight: 800, mb: 2 }}>
+                Subject Quiz History ({quizAttempts.length})
+              </Typography>
+              <TableContainer>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell sx={{ fontWeight: 800 }}>Subject</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Score</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Percentage</TableCell>
+                      <TableCell sx={{ fontWeight: 800 }}>Date</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {quizAttempts.map((qa: any) => (
+                      <TableRow key={qa.id} hover>
+                        <TableCell>
+                          <Link to={`/learning/subject/${qa.subjectSlug}`}>{qa.subjectTitle}</Link>
+                        </TableCell>
+                        <TableCell>{qa.correctCount} / {qa.totalQuestions}</TableCell>
+                        <TableCell><Chip size="small" label={`${qa.scorePct}%`} color={Number(qa.scorePct) >= 80 ? 'success' : 'default'} variant="outlined" /></TableCell>
+                        <TableCell>{new Date(qa.createdAt).toLocaleString()}</TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </TableContainer>
+            </Paper>
+          )}
 
           {/* Practice & Assessment History */}
           <Paper sx={{ ...tokens.cardSx, p: 3 }}>

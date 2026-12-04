@@ -11,6 +11,7 @@ const datasetRoutes     = require('./routes/datasets');
 const mlExecutionRoutes = require('./routes/mlExecution');
 const healthRoutes      = require('./routes/health');
 const learningRoutes    = require('./routes/learning');
+const { router: learningCurriculumRoutes } = require('./routes/learningCurriculum');
 const learningAdminRoutes = require('./routes/learningAdmin');
 const log               = require('./services/logger');
 require('./services/containerCleanup'); // auto-starts cleanup daemon on boot
@@ -202,6 +203,7 @@ app.use('/api/coding', codingRouter);
 app.use('/api/datasets', datasetRoutes);
 app.use('/api/ml-exec', mlExecutionRoutes);
 app.use('/api/learning/manage', learningAdminRoutes);
+app.use('/api/learning', learningCurriculumRoutes);
 app.use('/api/learning', learningRoutes);
 app.use('/api/health', healthRoutes);
 

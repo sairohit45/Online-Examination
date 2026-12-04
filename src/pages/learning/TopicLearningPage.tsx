@@ -25,12 +25,17 @@ import {
   Bookmark,
   BookmarkCheck,
   BookOpen,
+  Bot,
   CheckCircle2,
   Code2,
+  Download,
+  FileText,
   Flag,
   HelpCircle,
   Lightbulb,
   Menu,
+  Minus,
+  Plus,
   Printer,
   Share2,
 } from 'lucide-react';
@@ -39,10 +44,11 @@ import PublicBreadcrumbs from '@/components/PublicBreadcrumbs';
 import SeoHead from '@/components/SeoHead';
 import TopicSidebarTree from '@/components/learning/TopicSidebarTree';
 import TopicRightToc from '@/components/learning/TopicRightToc';
+import LearningAiAssistant from '@/components/learning/LearningAiAssistant';
 import MermaidOrDiagramBlock from '@/components/learning/MermaidOrDiagramBlock';
 import CodeExampleRunner from '@/components/learning/CodeExampleRunner';
 import TopicPracticeInline from '@/components/learning/TopicPracticeInline';
-import { learningAPI } from '@/lib/learning-api';
+import { LEARNING_API_BASE, learningAPI } from '@/lib/learning-api';
 import { useThemeContext } from '@/context/ThemeContext';
 import { getSurfaceTokens } from '@/theme/designTokens';
 import { useStudentAuth } from '@/context/StudentAuthContext';
@@ -53,7 +59,7 @@ export default function TopicLearningPage() {
   const { topicSlug } = useParams<{ topicSlug: string }>();
   const { mode } = useThemeContext();
   const tokens = getSurfaceTokens(mode);
-  const { isAuthenticated } = useStudentAuth();
+  const { isAuthenticated, student } = useStudentAuth();
   const { refreshDbProgress, setLastVisited } = useLearningProgress();
   const { toast } = useToast();
 
@@ -62,6 +68,12 @@ export default function TopicLearningPage() {
   const [notFound, setNotFound] = useState(false);
   const [scrollPct, setScrollPct] = useState(0);
   const [mobileTreeOpen, setMobileTreeOpen] = useState(false);
+  const [mobileAiOpen, setMobileAiOpen] = useState(false);
+  const [rightTab, setRightTab] = useState<'toc' | 'ai'>('toc');
+  const [fontScale, setFontScale] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('gnits_topic_font_scale') || 1);
+    return saved >= 0.85 && saved <= 1.4 ? saved : 1;
+  });
 
   // Student local optimistic mirrors updated on DB confirm
   const [isRead, setIsRead] = useState(false);
@@ -132,6 +144,58 @@ export default function TopicLearningPage() {
     return () => window.removeEventListener('scroll', onScroll);
   }, [isAuthenticated, data?.topic?.id, isRead, refreshDbProgress]);
 
+  useEffect(() => {
+    if (!isAuthenticated || !data?.topic?.id || !data?.topic?.subject_id) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        learningAPI.recordStudySession({
+          subjectId: data.topic.subject_id,
+          topicId: data.topic.id,
+          seconds: 30,
+        }).catch(() => {});
+      }
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [isAuthenticated, data?.topic?.id, data?.topic?.subject_id]);
+
+  const changeFontScale = (delta: number) => {
+    setFontScale((prev) => {
+      const next = Math.min(1.4, Math.max(0.85, Number((prev + delta).toFixed(2))));
+      localStorage.setItem('gnits_topic_font_scale', String(next));
+      return next;
+    });
+  };
+
+  const handleDownloadNotes = () => {
+    if (!data?.topic) return;
+    const t = data.topic;
+    const c = data.content;
+    const lines = [
+      `# ${t.title}`,
+      `Subject: ${t.subject_title} | Unit ${t.unit_number}: ${t.unit_title}`,
+      '',
+      c?.introduction ? `## Introduction\n${c.introduction}\n` : '',
+      c?.learningObjectives?.length ? `## Learning Objectives\n${c.learningObjectives.map((x: string) => `- ${x}`).join('\n')}\n` : '',
+      c?.detailedExplanation ? `## Detailed Explanation\n${c.detailedExplanation}\n` : '',
+      c?.stepByStepExplanation ? `## Step-by-Step Procedure\n${c.stepByStepExplanation}\n` : '',
+      c?.advantages?.length ? `## Advantages\n${c.advantages.map((x: string) => `- ${x}`).join('\n')}\n` : '',
+      c?.disadvantages?.length ? `## Disadvantages\n${c.disadvantages.map((x: string) => `- ${x}`).join('\n')}\n` : '',
+      c?.revisionNotes ? `## Quick Revision Notes\n${c.revisionNotes}\n` : '',
+      c?.summary ? `## Summary\n${c.summary}\n` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    const blob = new Blob([lines], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${t.slug}-notes.md`;
+    a.click();
+    URL.revokeObjectURL(url);
+    toast({ title: 'Notes Downloaded', description: `Saved ${t.slug}-notes.md` });
+  };
+
   const handleToggleRead = async () => {
     if (!isAuthenticated) {
       toast({ title: 'Sign in required', description: 'Please log in as a student to save reading progress.' });
@@ -192,7 +256,9 @@ export default function TopicLearningPage() {
       { id: 'step-by-step', label: 'Step-by-Step Guide', visible: Boolean(c?.stepByStepExplanation) },
       { id: 'diagrams', label: 'Visual Diagrams', visible: Boolean(c?.diagramSpecs?.length) },
       { id: 'examples', label: 'Worked & Code Examples', visible: Boolean(data?.examples?.length) },
-      { id: 'mistakes-points', label: 'Mistakes & Exam Points', visible: Boolean(c?.commonMistakes?.length || c?.importantPoints?.length) },
+      { id: 'pros-cons', label: 'Advantages & Disadvantages', visible: Boolean(c?.advantages?.length || c?.disadvantages?.length) },
+      { id: 'mistakes-points', label: 'Mistakes & Exam Points', visible: Boolean(c?.commonMistakes?.length || c?.importantPoints?.length || c?.importantExamQuestions?.length || c?.previousExamQuestions?.length) },
+      { id: 'materials-section', label: 'Notes & Downloads', visible: Boolean(data?.materials?.length) },
       { id: 'practice-inline', label: 'MCQs & Practice', visible: Boolean(data?.practiceQuestions?.length) },
       { id: 'coding-section', label: 'Coding Challenges', visible: Boolean(data?.codingProblems?.length) },
       { id: 'revision-summary', label: 'Revision Notes & Summary', visible: Boolean(c?.revisionNotes || c?.summary) },
@@ -225,8 +291,10 @@ export default function TopicLearningPage() {
     );
   }
 
-  const { topic, content, subtopics, examples, practiceQuestions, codingProblems, labExperiment, sidebarTree, prevTopic, nextTopic, relatedTopics } =
+  const { topic, content, subtopics, offerings = [], materials = [], assignments = [], examples, practiceQuestions, codingProblems, labExperiment, sidebarTree, prevTopic, nextTopic, relatedTopics } =
     data;
+  const firstCodeExample = (examples || []).find((ex: any) => ex.code_snippet)?.code_snippet || '';
+  const activeDepartment = String(student?.department || offerings?.[0]?.departmentCode || 'CSE').toUpperCase();
 
   return (
     <PublicPageLayout maxWidth="xl">
@@ -249,17 +317,28 @@ export default function TopicLearningPage() {
         />
       </Box>
 
-      {/* Mobile Sidebar Trigger */}
-      <Box className="no-print" sx={{ display: { xs: 'flex', lg: 'none' }, justifyContent: 'space-between', mb: 2, gap: 1 }}>
-        <Button
-          variant="outlined"
-          size="small"
-          startIcon={<Menu size={16} />}
-          onClick={() => setMobileTreeOpen(true)}
-          sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
-        >
-          Unit Topics
-        </Button>
+      {/* Mobile Sidebar & AI Triggers */}
+      <Box className="no-print" sx={{ display: { xs: 'flex', lg: 'none' }, justifyContent: 'space-between', mb: 2, gap: 1, flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={1}>
+          <Button
+            variant="outlined"
+            size="small"
+            startIcon={<Menu size={16} />}
+            onClick={() => setMobileTreeOpen(true)}
+            sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+          >
+            Unit Topics
+          </Button>
+          <Button
+            variant="contained"
+            size="small"
+            startIcon={<Bot size={16} />}
+            onClick={() => setMobileAiOpen(true)}
+            sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+          >
+            Ask AI
+          </Button>
+        </Stack>
         <Chip size="small" label={isMastered ? 'Mastered' : isRead ? 'Read' : topic.difficulty} color={isMastered ? 'success' : 'default'} />
       </Box>
 
@@ -271,6 +350,18 @@ export default function TopicLearningPage() {
           currentSubtopics={subtopics}
           units={sidebarTree}
           onNavigate={() => setMobileTreeOpen(false)}
+        />
+      </Drawer>
+
+      <Drawer anchor="right" open={mobileAiOpen} onClose={() => setMobileAiOpen(false)} PaperProps={{ sx: { width: { xs: '92vw', sm: 380 }, p: 2 } }}>
+        <LearningAiAssistant
+          department={activeDepartment}
+          subjectSlug={topic.subject_slug}
+          subjectTitle={topic.subject_title}
+          unitTitle={`Unit ${topic.unit_number}: ${topic.unit_title}`}
+          topicSlug={topic.slug}
+          topicTitle={topic.title}
+          codeSnippet={firstCodeExample}
         />
       </Drawer>
 
@@ -299,21 +390,24 @@ export default function TopicLearningPage() {
         </Box>
 
         {/* CENTER CANVAS */}
-        <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Box sx={{ flex: 1, minWidth: 0, fontSize: `${fontScale}rem` }}>
           <Paper sx={{ ...tokens.cardSx, p: { xs: 2.5, md: 4 }, mb: 3 }}>
             {/* Topic Header & Action Toolbar */}
             <Box id="overview" sx={{ mb: 3 }}>
               <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ mb: 1.5 }}>
                 <Chip size="small" label={`Unit ${topic.unit_number}: ${topic.unit_title}`} sx={{ fontWeight: 700, color: tokens.accent }} />
+                {offerings.slice(0, 2).map((o: any, idx: number) => (
+                  <Chip key={idx} size="small" variant="outlined" label={`${o.departmentCode} ${o.semesterCode} • ${o.courseCode}`} />
+                ))}
                 {isMastered && <Chip size="small" icon={<CheckCircle2 size={13} />} label="Mastered" color="success" />}
-                {isRead && !isMastered && <Chip size="small" label="Read Complete" color="info" variant="outlined" />}
+                {isRead && !isMastered && <Chip size="small" label="Completed" color="info" variant="outlined" />}
               </Stack>
 
               <Typography variant="h1" sx={{ fontSize: { xs: '1.65rem', md: '2.2rem' }, fontWeight: 900, color: tokens.textPrimary, mb: 2 }}>
                 {topic.title}
               </Typography>
 
-              <Stack className="no-print" direction="row" spacing={1} flexWrap="wrap" useFlexGap sx={{ pb: 2.5, borderBottom: `1px solid ${tokens.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}` }}>
+              <Stack className="no-print" direction="row" spacing={1} flexWrap="wrap" useFlexGap alignItems="center" sx={{ pb: 2.5, borderBottom: `1px solid ${tokens.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}` }}>
                 <Button
                   size="small"
                   variant={isRead ? 'contained' : 'outlined'}
@@ -322,7 +416,7 @@ export default function TopicLearningPage() {
                   onClick={handleToggleRead}
                   sx={{ borderRadius: '9px', textTransform: 'none', fontWeight: 700 }}
                 >
-                  {isRead ? 'Completed' : 'Mark as Read'}
+                  {isRead ? 'Completed' : 'Mark as Completed'}
                 </Button>
                 <Button
                   size="small"
@@ -333,24 +427,48 @@ export default function TopicLearningPage() {
                 >
                   {isBookmarked ? 'Bookmarked' : 'Bookmark'}
                 </Button>
+                <Button size="small" variant="outlined" startIcon={<Download size={15} />} onClick={handleDownloadNotes} sx={{ borderRadius: '9px', textTransform: 'none', fontWeight: 700 }}>
+                  Download Notes
+                </Button>
+                <Button
+                  size="small"
+                  variant="contained"
+                  color="secondary"
+                  startIcon={<Bot size={15} />}
+                  onClick={() => {
+                    setRightTab('ai');
+                    if (window.innerWidth < 900) setMobileAiOpen(true);
+                  }}
+                  sx={{ borderRadius: '9px', textTransform: 'none', fontWeight: 700 }}
+                >
+                  Ask AI to Explain
+                </Button>
                 <Button size="small" variant="outlined" startIcon={<Printer size={15} />} onClick={() => window.print()} sx={{ borderRadius: '9px', textTransform: 'none', fontWeight: 700 }}>
-                  Print Notes
+                  Print
                 </Button>
                 <Button size="small" variant="outlined" startIcon={<Share2 size={15} />} onClick={handleShare} sx={{ borderRadius: '9px', textTransform: 'none', fontWeight: 700 }}>
                   Share
                 </Button>
+                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ ml: 'auto' }}>
+                  <Button size="small" variant="outlined" onClick={() => changeFontScale(-0.1)} aria-label="Decrease font size" sx={{ minWidth: 32, px: 0.75, borderRadius: '8px' }}>
+                    <Minus size={13} />A
+                  </Button>
+                  <Button size="small" variant="outlined" onClick={() => changeFontScale(0.1)} aria-label="Increase font size" sx={{ minWidth: 32, px: 0.75, borderRadius: '8px' }}>
+                    <Plus size={13} />A
+                  </Button>
+                </Stack>
                 <Button size="small" variant="text" color="warning" startIcon={<Flag size={15} />} onClick={() => setReportOpen(true)} sx={{ borderRadius: '9px', textTransform: 'none', fontWeight: 700 }}>
-                  Report Issue
+                  Report
                 </Button>
               </Stack>
             </Box>
 
             {/* Full 25-Section Reviewed Content vs Official Syllabus Outline */}
             {content ? (
-              <Stack spacing={4}>
+              <Stack spacing={4} sx={{ '& p, & .MuiTypography-body1': { fontSize: `${fontScale}rem` } }}>
                 {/* Intro & Learning Objectives & Prerequisites */}
                 <Box>
-                  <Typography variant="body1" sx={{ fontSize: '1.05rem', lineHeight: 1.8, color: tokens.textPrimary, mb: 2.5 }}>
+                  <Typography variant="body1" sx={{ fontSize: `${1.05 * fontScale}rem`, lineHeight: 1.8, color: tokens.textPrimary, mb: 2.5 }}>
                     {content.introduction}
                   </Typography>
 
@@ -386,7 +504,7 @@ export default function TopicLearningPage() {
                   <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 900, mb: 1.5, color: tokens.textPrimary }}>
                     Detailed Concept Explanation
                   </Typography>
-                  <Typography variant="body1" sx={{ lineHeight: 1.85, color: tokens.textPrimary, whiteSpace: 'pre-line', mb: 2.5 }}>
+                  <Typography variant="body1" sx={{ fontSize: `${fontScale}rem`, lineHeight: 1.85, color: tokens.textPrimary, whiteSpace: 'pre-line', mb: 2.5 }}>
                     {content.detailedExplanation}
                   </Typography>
 
@@ -467,11 +585,46 @@ export default function TopicLearningPage() {
                   </Box>
                 )}
 
-                {/* Common Mistakes & Important Exam Points */}
-                {(content.commonMistakes?.length > 0 || content.importantPoints?.length > 0) && (
+                {/* Advantages & Disadvantages */}
+                {(content.advantages?.length > 0 || content.disadvantages?.length > 0) && (
+                  <Box id="pros-cons">
+                    <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 900, mb: 1.5, color: tokens.textPrimary }}>
+                      Advantages &amp; Disadvantages
+                    </Typography>
+                    <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+                      {content.advantages?.length > 0 && (
+                        <Paper variant="outlined" sx={{ flex: 1, p: 2, borderRadius: '12px', borderColor: 'rgba(34,197,94,0.35)' }}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#22c55e', mb: 0.75 }}>
+                            Advantages
+                          </Typography>
+                          {content.advantages.map((adv: string, i: number) => (
+                            <Typography key={i} variant="body2" sx={{ color: tokens.textPrimary, lineHeight: 1.6 }}>
+                              ✓ {adv}
+                            </Typography>
+                          ))}
+                        </Paper>
+                      )}
+                      {content.disadvantages?.length > 0 && (
+                        <Paper variant="outlined" sx={{ flex: 1, p: 2, borderRadius: '12px', borderColor: 'rgba(239,68,68,0.35)' }}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#ef4444', mb: 0.75 }}>
+                            Disadvantages / Limitations
+                          </Typography>
+                          {content.disadvantages.map((dis: string, i: number) => (
+                            <Typography key={i} variant="body2" sx={{ color: tokens.textPrimary, lineHeight: 1.6 }}>
+                              • {dis}
+                            </Typography>
+                          ))}
+                        </Paper>
+                      )}
+                    </Stack>
+                  </Box>
+                )}
+
+                {/* Common Mistakes, Important Exam Questions & Previous Exam Questions */}
+                {(content.commonMistakes?.length > 0 || content.importantPoints?.length > 0 || content.importantExamQuestions?.length > 0 || content.previousExamQuestions?.length > 0) && (
                   <Box id="mistakes-points">
                     <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 900, mb: 1.5, color: tokens.textPrimary }}>
-                      Common Pitfalls &amp; Exam Focus Points
+                      Exam Focus, Important &amp; Previous University Questions
                     </Typography>
                     <Stack spacing={1.5}>
                       {content.commonMistakes?.length > 0 && (
@@ -492,6 +645,30 @@ export default function TopicLearningPage() {
                           {content.importantPoints.map((pt: string, i: number) => (
                             <Typography key={i} variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.65 }}>
                               • {pt}
+                            </Typography>
+                          ))}
+                        </Paper>
+                      )}
+                      {content.importantExamQuestions?.length > 0 && (
+                        <Paper variant="outlined" sx={{ p: 2, borderRadius: '12px' }}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 800, color: tokens.textPrimary, mb: 0.75 }}>
+                            Important Examination Questions
+                          </Typography>
+                          {content.importantExamQuestions.map((q: string, i: number) => (
+                            <Typography key={i} variant="body2" sx={{ color: tokens.textSecondary, lineHeight: 1.65 }}>
+                              {i + 1}. {q}
+                            </Typography>
+                          ))}
+                        </Paper>
+                      )}
+                      {content.previousExamQuestions?.length > 0 && (
+                        <Paper variant="outlined" sx={{ p: 2, borderRadius: '12px', bgcolor: tokens.surfaceSubtle }}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 800, color: tokens.accent, mb: 0.75 }}>
+                            Previous University Examination Questions
+                          </Typography>
+                          {content.previousExamQuestions.map((q: string, i: number) => (
+                            <Typography key={i} variant="body2" sx={{ color: tokens.textPrimary, lineHeight: 1.65 }}>
+                              • {q}
                             </Typography>
                           ))}
                         </Paper>
@@ -545,6 +722,61 @@ export default function TopicLearningPage() {
                   </Paper>
                 )}
               </Stack>
+            )}
+
+            {/* Attached Study Materials & Assignments */}
+            {(materials.length > 0 || assignments.length > 0) && (
+              <Box id="materials-section" sx={{ mt: 4, pt: 3, borderTop: `1px solid ${tokens.isDark ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,42,0.08)'}` }}>
+                {materials.length > 0 && (
+                  <Box sx={{ mb: assignments.length > 0 ? 3 : 0 }}>
+                    <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 900, mb: 1.5, color: tokens.textPrimary }}>
+                      Downloadable Notes, PPTs &amp; Video Resources
+                    </Typography>
+                    <Stack spacing={1}>
+                      {materials.map((mat: any) => {
+                        const href = mat.externalUrl || `${LEARNING_API_BASE.replace(/\/api\/learning$/, '')}${mat.downloadUrl}`;
+                        return (
+                          <Paper key={mat.id} variant="outlined" sx={{ p: 1.5, borderRadius: '10px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.5 }}>
+                            <Stack direction="row" spacing={1.25} alignItems="center">
+                              <FileText size={16} color={tokens.accent} />
+                              <Box>
+                                <Typography variant="subtitle2" sx={{ fontWeight: 800, color: tokens.textPrimary }}>{mat.title}</Typography>
+                                <Typography variant="caption" sx={{ color: tokens.textMuted }}>
+                                  {mat.materialType.replace('_', ' ').toUpperCase()} {mat.examYear ? `• ${mat.examYear}` : ''}
+                                </Typography>
+                              </Box>
+                            </Stack>
+                            <Button component="a" href={href} target="_blank" rel="noreferrer" size="small" variant="outlined" startIcon={<Download size={14} />} sx={{ borderRadius: '8px', textTransform: 'none', fontWeight: 700 }}>
+                              {mat.materialType === 'video' ? 'Watch' : 'Download'}
+                            </Button>
+                          </Paper>
+                        );
+                      })}
+                    </Stack>
+                  </Box>
+                )}
+
+                {assignments.length > 0 && (
+                  <Box>
+                    <Typography variant="h2" sx={{ fontSize: '1.35rem', fontWeight: 900, mb: 1.5, color: tokens.textPrimary }}>
+                      Topic Practice Exercises &amp; Assignments
+                    </Typography>
+                    <Stack spacing={1.25}>
+                      {assignments.map((a: any) => (
+                        <Paper key={a.id} variant="outlined" sx={{ p: 1.75, borderRadius: '12px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1.5 }}>
+                          <Box>
+                            <Typography variant="subtitle2" sx={{ fontWeight: 800 }}>{a.title}</Typography>
+                            <Typography variant="caption" sx={{ color: tokens.textSecondary }}>{a.difficulty} • {a.maxMarks} Marks</Typography>
+                          </Box>
+                          <Button component={Link} to={`/learning/practice?subject=${encodeURIComponent(topic.subject_slug)}&tab=assignments`} size="small" variant="outlined" sx={{ borderRadius: '8px', textTransform: 'none', fontWeight: 700 }}>
+                            Open Assignment
+                          </Button>
+                        </Paper>
+                      ))}
+                    </Stack>
+                  </Box>
+                )}
+              </Box>
             )}
 
             {/* Inline MCQs, Written Practice & Interview Q&As */}
@@ -649,27 +881,63 @@ export default function TopicLearningPage() {
           </Paper>
         </Box>
 
-        {/* RIGHT COLUMN */}
+        {/* RIGHT COLUMN: Tabbed Table of Contents & Ollama AI Learning Assistant */}
         <Box
           className="no-print"
           sx={{
             display: { xs: 'none', md: 'block' },
-            width: 260,
+            width: 310,
             flexShrink: 0,
             position: 'sticky',
             top: 82,
+            maxHeight: 'calc(100vh - 96px)',
+            overflowY: 'auto',
           }}
         >
-          <TopicRightToc
-            topicSlug={topic.slug}
-            difficulty={topic.difficulty}
-            estimatedReadMins={topic.estimated_read_mins || 12}
-            scrollPct={scrollPct}
-            sections={tocSections}
-            hasPractice={practiceQuestions.length > 0}
-            hasCoding={codingProblems.length > 0}
-            relatedTopics={relatedTopics || []}
-          />
+          <Stack direction="row" spacing={1} sx={{ mb: 1.5 }}>
+            <Button
+              fullWidth
+              size="small"
+              variant={rightTab === 'toc' ? 'contained' : 'outlined'}
+              onClick={() => setRightTab('toc')}
+              sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+            >
+              On This Page
+            </Button>
+            <Button
+              fullWidth
+              size="small"
+              variant={rightTab === 'ai' ? 'contained' : 'outlined'}
+              startIcon={<Bot size={14} />}
+              onClick={() => setRightTab('ai')}
+              sx={{ borderRadius: '10px', textTransform: 'none', fontWeight: 700 }}
+            >
+              AI Tutor
+            </Button>
+          </Stack>
+
+          {rightTab === 'toc' ? (
+            <TopicRightToc
+              topicSlug={topic.slug}
+              difficulty={topic.difficulty}
+              estimatedReadMins={topic.estimated_read_mins || 12}
+              scrollPct={scrollPct}
+              sections={tocSections}
+              hasPractice={practiceQuestions.length > 0}
+              hasCoding={codingProblems.length > 0}
+              relatedTopics={relatedTopics || []}
+            />
+          ) : (
+            <LearningAiAssistant
+              department={activeDepartment}
+              subjectSlug={topic.subject_slug}
+              subjectTitle={topic.subject_title}
+              unitTitle={`Unit ${topic.unit_number}: ${topic.unit_title}`}
+              topicSlug={topic.slug}
+              topicTitle={topic.title}
+              codeSnippet={firstCodeExample}
+            />
+          )}
         </Box>
       </Box>
 

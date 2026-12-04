@@ -8,6 +8,51 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getUnifiedCatalog } = require('../data/catalog');
 const { stripInternalAuditFields } = require('../middleware/learningAuth');
+const { buildAcademicPrompt } = require('../services/ollamaService');
+
+test('Unified syllabus catalog covers CSE, CSD, and CSM offerings across semesters with electives flagged', () => {
+  const catalog = getUnifiedCatalog();
+  const branches = new Set();
+  const yearSems = new Set();
+  let electiveCount = 0;
+  let coreCount = 0;
+
+  for (const subj of catalog) {
+    for (const src of subj.sources || []) {
+      branches.add(src.branch);
+      yearSems.add(src.yearSem);
+      if (/^(PE|OE)/.test(src.group)) electiveCount += 1;
+      else coreCount += 1;
+    }
+  }
+
+  assert.deepEqual([...branches].sort(), ['CSD', 'CSE', 'CSM']);
+  assert.equal(yearSems.size, 8);
+  assert.ok(electiveCount > 0 && coreCount > 0, 'Both core and elective offerings must exist');
+});
+
+test('Ollama buildAcademicPrompt constructs grounded context for Telugu, MCQs, and line-by-line code explanation', () => {
+  const teluguPrompt = buildAcademicPrompt({
+    action: 'telugu',
+    department: 'CSM',
+    subject: 'Operating Systems',
+    unit: 'Unit 4: Synchronization',
+    topic: 'Semaphores',
+  });
+  assert.match(teluguPrompt, /B\.Tech CSM/);
+  assert.match(teluguPrompt, /Operating Systems/);
+  assert.match(teluguPrompt, /Telugu/);
+
+  const codePrompt = buildAcademicPrompt({
+    action: 'explain_code',
+    department: 'CSE',
+    subject: 'Data Structures',
+    topic: 'Binary Search',
+    codeSnippet: 'int mid = l + (r - l) / 2;',
+  });
+  assert.match(codePrompt, /line by line/);
+  assert.match(codePrompt, /int mid = l \+ \(r - l\) \/ 2;/);
+});
 
 test('Unified syllabus catalog contains exact 143 canonical subjects and 27 labs without duplicate slugs', () => {
   const catalog = getUnifiedCatalog();

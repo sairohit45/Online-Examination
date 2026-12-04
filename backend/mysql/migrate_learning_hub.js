@@ -432,6 +432,185 @@ const DDL_STATEMENTS = [
     errors_count      INT NOT NULL DEFAULT 0,
     error_details     JSON NULL,
     created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_departments (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    code          VARCHAR(16) NOT NULL UNIQUE,
+    name          VARCHAR(180) NOT NULL,
+    short_name    VARCHAR(80) NOT NULL,
+    description   TEXT NULL,
+    display_order INT NOT NULL DEFAULT 0,
+    is_active     TINYINT(1) NOT NULL DEFAULT 1,
+    created_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_academic_years (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    year_number TINYINT UNSIGNED NOT NULL UNIQUE,
+    roman_label VARCHAR(32) NOT NULL,
+    title       VARCHAR(64) NOT NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_semesters (
+    id               INT AUTO_INCREMENT PRIMARY KEY,
+    academic_year_id INT NOT NULL,
+    semester_number  TINYINT UNSIGNED NOT NULL UNIQUE,
+    sem_in_year      TINYINT UNSIGNED NOT NULL,
+    year_sem_code    VARCHAR(16) NOT NULL UNIQUE,
+    label            VARCHAR(80) NOT NULL,
+    CONSTRAINT fk_lsem_year FOREIGN KEY (academic_year_id) REFERENCES learning_academic_years(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_subject_offerings (
+    id                   INT AUTO_INCREMENT PRIMARY KEY,
+    department_id        INT NOT NULL,
+    semester_id          INT NOT NULL,
+    subject_id           INT NOT NULL,
+    subject_code         VARCHAR(32) NOT NULL,
+    course_group         VARCHAR(24) NOT NULL DEFAULT 'PC',
+    is_elective          TINYINT(1) NOT NULL DEFAULT 0,
+    elective_bucket      VARCHAR(32) NULL,
+    credits              DECIMAL(4,2) NOT NULL DEFAULT 3.00,
+    is_active            TINYINT(1) NOT NULL DEFAULT 1,
+    verified_against_pdf TINYINT(1) NOT NULL DEFAULT 1,
+    notes                VARCHAR(500) NULL,
+    created_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at           TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_lso_dept_sem_subj_code (department_id, semester_id, subject_id, subject_code),
+    INDEX idx_lso_dept_sem (department_id, semester_id, is_active),
+    INDEX idx_lso_subj (subject_id),
+    CONSTRAINT fk_lso_dept FOREIGN KEY (department_id) REFERENCES learning_departments(id) ON DELETE CASCADE,
+    CONSTRAINT fk_lso_sem FOREIGN KEY (semester_id) REFERENCES learning_semesters(id) ON DELETE CASCADE,
+    CONSTRAINT fk_lso_subj FOREIGN KEY (subject_id) REFERENCES learning_subjects(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_materials (
+    id             INT AUTO_INCREMENT PRIMARY KEY,
+    department_id  INT NULL,
+    semester_id    INT NULL,
+    subject_id     INT NOT NULL,
+    unit_id        INT NULL,
+    topic_id       INT NULL,
+    material_type  ENUM('pdf','ppt','notes','image','video','previous_paper','assignment','reference') NOT NULL DEFAULT 'notes',
+    title          VARCHAR(255) NOT NULL,
+    description    TEXT NULL,
+    file_name      VARCHAR(255) NULL,
+    stored_path    VARCHAR(500) NULL,
+    external_url   VARCHAR(600) NULL,
+    mime_type      VARCHAR(120) NULL,
+    file_size      BIGINT UNSIGNED NOT NULL DEFAULT 0,
+    exam_year      VARCHAR(32) NULL,
+    is_published   TINYINT(1) NOT NULL DEFAULT 1,
+    download_count INT UNSIGNED NOT NULL DEFAULT 0,
+    uploaded_by    VARCHAR(128) NULL,
+    uploaded_role  VARCHAR(32) NULL,
+    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_lm_subj_type (subject_id, material_type, is_published),
+    INDEX idx_lm_recent (is_published, created_at),
+    CONSTRAINT fk_lm_dept FOREIGN KEY (department_id) REFERENCES learning_departments(id) ON DELETE SET NULL,
+    CONSTRAINT fk_lm_sem FOREIGN KEY (semester_id) REFERENCES learning_semesters(id) ON DELETE SET NULL,
+    CONSTRAINT fk_lm_subj FOREIGN KEY (subject_id) REFERENCES learning_subjects(id) ON DELETE CASCADE,
+    CONSTRAINT fk_lm_unit FOREIGN KEY (unit_id) REFERENCES learning_units(id) ON DELETE SET NULL,
+    CONSTRAINT fk_lm_topic FOREIGN KEY (topic_id) REFERENCES learning_topics(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_assignments (
+    id             INT AUTO_INCREMENT PRIMARY KEY,
+    subject_id     INT NOT NULL,
+    unit_id        INT NULL,
+    topic_id       INT NULL,
+    title          VARCHAR(255) NOT NULL,
+    description    MEDIUMTEXT NOT NULL,
+    difficulty     ENUM('Beginner','Easy','Medium','Hard','Advanced') NOT NULL DEFAULT 'Medium',
+    max_marks      INT UNSIGNED NOT NULL DEFAULT 10,
+    due_label      VARCHAR(80) NULL,
+    starter_notes  TEXT NULL,
+    publish_status ENUM('draft','in_review','published') NOT NULL DEFAULT 'published',
+    created_by     VARCHAR(128) NULL,
+    created_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at     TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    INDEX idx_la_subj (subject_id, publish_status),
+    CONSTRAINT fk_la_subj FOREIGN KEY (subject_id) REFERENCES learning_subjects(id) ON DELETE CASCADE,
+    CONSTRAINT fk_la_unit FOREIGN KEY (unit_id) REFERENCES learning_units(id) ON DELETE SET NULL,
+    CONSTRAINT fk_la_topic FOREIGN KEY (topic_id) REFERENCES learning_topics(id) ON DELETE SET NULL
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_assignment_submissions (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    assignment_id   INT NOT NULL,
+    student_roll    VARCHAR(64) NOT NULL,
+    student_id      INT NULL,
+    submission_text MEDIUMTEXT NULL,
+    submission_url  VARCHAR(500) NULL,
+    status          ENUM('submitted','reviewed','graded') NOT NULL DEFAULT 'submitted',
+    score           DECIMAL(5,2) NULL,
+    feedback        TEXT NULL,
+    submitted_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_las_assign_roll (assignment_id, student_roll),
+    CONSTRAINT fk_las_assign FOREIGN KEY (assignment_id) REFERENCES learning_assignments(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_quiz_attempts (
+    id              INT AUTO_INCREMENT PRIMARY KEY,
+    student_roll    VARCHAR(64) NOT NULL,
+    student_id      INT NULL,
+    subject_id      INT NOT NULL,
+    topic_id        INT NULL,
+    quiz_mode       ENUM('topic','subject','practice') NOT NULL DEFAULT 'subject',
+    total_questions INT UNSIGNED NOT NULL DEFAULT 0,
+    correct_count   INT UNSIGNED NOT NULL DEFAULT 0,
+    score_pct       DECIMAL(5,2) NOT NULL DEFAULT 0,
+    time_taken_sec  INT UNSIGNED NOT NULL DEFAULT 0,
+    answers_json    JSON NULL,
+    created_at      TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_lqa_roll_subj (student_roll, subject_id, created_at),
+    CONSTRAINT fk_lqa_subj FOREIGN KEY (subject_id) REFERENCES learning_subjects(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_coding_submissions (
+    id                INT AUTO_INCREMENT PRIMARY KEY,
+    coding_problem_id INT NOT NULL,
+    subject_id        INT NOT NULL,
+    topic_id          INT NOT NULL,
+    student_roll      VARCHAR(64) NULL,
+    student_id        INT NULL,
+    language          VARCHAR(32) NOT NULL,
+    source_code       MEDIUMTEXT NOT NULL,
+    verdict           VARCHAR(64) NOT NULL,
+    passed_cases      INT UNSIGNED NOT NULL DEFAULT 0,
+    total_cases       INT UNSIGNED NOT NULL DEFAULT 0,
+    score_pct         DECIMAL(5,2) NOT NULL DEFAULT 0,
+    is_submit         TINYINT(1) NOT NULL DEFAULT 0,
+    created_at        TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_lcs_roll_prob (student_roll, coding_problem_id, created_at),
+    CONSTRAINT fk_lcs_prob FOREIGN KEY (coding_problem_id) REFERENCES learning_coding_problems(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_study_sessions (
+    id            INT AUTO_INCREMENT PRIMARY KEY,
+    student_roll  VARCHAR(64) NOT NULL,
+    subject_id    INT NOT NULL,
+    topic_id      INT NULL,
+    study_date    DATE NOT NULL,
+    seconds_spent INT UNSIGNED NOT NULL DEFAULT 0,
+    visits_count  INT UNSIGNED NOT NULL DEFAULT 1,
+    updated_at    TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uq_lss_roll_subj_topic_day (student_roll, subject_id, topic_id, study_date),
+    INDEX idx_lss_roll_date (student_roll, study_date),
+    CONSTRAINT fk_lss_subj FOREIGN KEY (subject_id) REFERENCES learning_subjects(id) ON DELETE CASCADE
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+
+  `CREATE TABLE IF NOT EXISTS learning_subject_views (
+    id             INT AUTO_INCREMENT PRIMARY KEY,
+    student_roll   VARCHAR(64) NOT NULL,
+    subject_id     INT NOT NULL,
+    last_viewed_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    view_count     INT UNSIGNED NOT NULL DEFAULT 1,
+    UNIQUE KEY uq_lsv_roll_subj (student_roll, subject_id),
+    INDEX idx_lsv_roll_recent (student_roll, last_viewed_at),
+    CONSTRAINT fk_lsv_subj FOREIGN KEY (subject_id) REFERENCES learning_subjects(id) ON DELETE CASCADE
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
 ];
 
@@ -443,6 +622,40 @@ async function ensureColumn(table, column, ddl) {
   );
   if (rows.length === 0) {
     await db.query(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  }
+}
+
+async function ensureDifficultyEnums() {
+  const specs = [
+    {
+      table: 'learning_practice_questions',
+      col: 'difficulty',
+      enumList: "'Beginner','Easy','Medium','Hard','Advanced'",
+      def: "'Medium'",
+    },
+    {
+      table: 'learning_coding_problems',
+      col: 'difficulty',
+      enumList: "'Beginner','Easy','Medium','Hard','Advanced'",
+      def: "'Medium'",
+    },
+    {
+      table: 'learning_topics',
+      col: 'difficulty',
+      enumList: "'Beginner','Easy','Intermediate','Medium','Hard','Advanced'",
+      def: "'Intermediate'",
+    },
+  ];
+  for (const s of specs) {
+    const [rows] = await db.query(
+      `SELECT COLUMN_TYPE FROM information_schema.columns
+       WHERE table_schema = DATABASE() AND table_name = ? AND column_name = ? LIMIT 1`,
+      [s.table, s.col]
+    );
+    const colType = String(rows[0]?.COLUMN_TYPE || '');
+    if (colType && !colType.includes("'Advanced'")) {
+      await db.query(`ALTER TABLE ${s.table} MODIFY COLUMN ${s.col} ENUM(${s.enumList}) NOT NULL DEFAULT ${s.def}`);
+    }
   }
 }
 
@@ -458,7 +671,13 @@ async function migrate() {
       // Forward-compatibility column guards if earlier schema existed
       await ensureColumn('learning_topics', 'has_full_content', 'has_full_content TINYINT(1) NOT NULL DEFAULT 0');
       await ensureColumn('learning_topics', 'content_batch', 'content_batch VARCHAR(64) NULL');
-      console.log('[migrate_learning_hub] All 21 Learning Hub tables verified/created');
+      await ensureColumn('learning_content', 'advantages', 'advantages JSON NULL');
+      await ensureColumn('learning_content', 'disadvantages', 'disadvantages JSON NULL');
+      await ensureColumn('learning_content', 'important_exam_questions', 'important_exam_questions JSON NULL');
+      await ensureColumn('learning_content', 'previous_exam_questions', 'previous_exam_questions JSON NULL');
+      await ensureColumn('learning_student_progress', 'time_spent_sec', 'time_spent_sec INT UNSIGNED NOT NULL DEFAULT 0');
+      await ensureDifficultyEnums();
+      console.log('[migrate_learning_hub] All Learning Hub tables & upgrades verified/created');
       return { ok: true };
     } catch (err) {
       migrationPromise = null;
