@@ -9,7 +9,6 @@ import { useToast } from '@/hooks/use-toast';
 import { useStudentAuth } from '@/context/StudentAuthContext';
 import { studentAuthAPI } from '@/lib/student-auth-api';
 import LoginLayout from '@/components/LoginLayout';
-import { openAiChatbot } from '@/components/learning/FloatingAiChatbot';
 import { z } from 'zod';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useAdmin } from '@/context/AdminContext';
@@ -551,7 +550,7 @@ export function PortalLoginCard() {
               size="small"
               variant="outlined"
               startIcon={<Sparkles size={15} />}
-              onClick={() => openAiChatbot()}
+              onClick={() => window.dispatchEvent(new CustomEvent('gnits:open-assistant'))}
               sx={{
                 borderRadius: '10px',
                 textTransform: 'none',
