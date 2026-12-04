@@ -4,6 +4,8 @@
 
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP TABLE IF EXISTS learning_contact_enquiries;
+DROP TABLE IF EXISTS learning_assistant_messages;
 DROP TABLE IF EXISTS learning_import_logs;
 DROP TABLE IF EXISTS learning_faculty_assignments;
 DROP TABLE IF EXISTS learning_faculty_users;

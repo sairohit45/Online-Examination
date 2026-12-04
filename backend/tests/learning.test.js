@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { getUnifiedCatalog } = require('../data/catalog');
 const { stripInternalAuditFields } = require('../middleware/learningAuth');
+<<<<<<< HEAD
 const { buildAcademicPrompt } = require('../services/ollamaService');
 
 test('Unified syllabus catalog covers CSE, CSD, and CSM offerings across semesters with electives flagged', () => {
@@ -53,6 +54,9 @@ test('Ollama buildAcademicPrompt constructs grounded context for Telugu, MCQs, a
   assert.match(codePrompt, /line by line/);
   assert.match(codePrompt, /int mid = l \+ \(r - l\) \/ 2;/);
 });
+=======
+const { getAssistantConfig } = require('../services/aiAssistantService');
+>>>>>>> c232211 (Redesign GNITS Learning Portal homepage and add AI Learning Assistant UI)
 
 test('Unified syllabus catalog contains exact 143 canonical subjects and 27 labs without duplicate slugs', () => {
   const catalog = getUnifiedCatalog();
@@ -128,4 +132,36 @@ test('stripInternalAuditFields recursively removes all restricted academic metad
   assert.equal(clean.nested.source_pdf, undefined);
   assert.equal(clean.nested.pdf_pages, undefined);
   assert.equal(clean.nested.credits, undefined);
+});
+
+test('aiAssistantService resolves server-to-server provider config cleanly without exposing secrets', () => {
+  const prevWebhook = process.env.N8N_WEBHOOK_URL;
+  const prevOllama = process.env.OLLAMA_BASE_URL;
+  const prevModel = process.env.OLLAMA_MODEL;
+  const prevProvider = process.env.AI_PROVIDER;
+
+  try {
+    delete process.env.N8N_WEBHOOK_URL;
+    delete process.env.OLLAMA_BASE_URL;
+    delete process.env.AI_PROVIDER;
+    const unconf = getAssistantConfig();
+    assert.equal(unconf.configured, false);
+    assert.equal(unconf.provider, 'unconfigured');
+
+    process.env.N8N_WEBHOOK_URL = 'https://n8n.example.com/webhook/gnits-ai';
+    process.env.OLLAMA_MODEL = 'qwen2.5-coder';
+    const n8nCfg = getAssistantConfig();
+    assert.equal(n8nCfg.configured, true);
+    assert.equal(n8nCfg.provider, 'n8n');
+    assert.equal(n8nCfg.model, 'qwen2.5-coder');
+  } finally {
+    if (prevWebhook !== undefined) process.env.N8N_WEBHOOK_URL = prevWebhook;
+    else delete process.env.N8N_WEBHOOK_URL;
+    if (prevOllama !== undefined) process.env.OLLAMA_BASE_URL = prevOllama;
+    else delete process.env.OLLAMA_BASE_URL;
+    if (prevModel !== undefined) process.env.OLLAMA_MODEL = prevModel;
+    else delete process.env.OLLAMA_MODEL;
+    if (prevProvider !== undefined) process.env.AI_PROVIDER = prevProvider;
+    else delete process.env.AI_PROVIDER;
+  }
 });

@@ -1,0 +1,72 @@
+{
+  "name": "GNITS AI Learning Assistant (Ollama + Webhook)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "gnits-learning-assistant",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "webhook-trigger",
+      "name": "Backend AI Chat Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = $input.first().json.body || $input.first().json;\nconst history = Array.isArray(body.history) ? body.history.slice(-12) : [];\nconst messages = [\n  { role: 'system', content: body.systemPrompt || 'You are the GNITS AI Learning Assistant for Computer Science engineering students.' },\n  ...history.map(m => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: String(m.content || '') })),\n  { role: 'user', content: String(body.message || '') }\n];\nreturn [{ json: { model: body.model || 'llama3.1', messages, stream: false } }];"
+      },
+      "id": "build-ollama-messages",
+      "name": "Format Ollama Messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.OLLAMA_INTERNAL_URL || 'http://127.0.0.1:11434'}}/api/chat",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 45000
+        }
+      },
+      "id": "call-ollama",
+      "name": "Call Local/Private Ollama Model",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 300]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { reply: $json.message?.content || $json.response || 'No response generated.', model: $json.model || 'llama3.1', provider: 'ollama' } }}",
+        "options": {}
+      },
+      "id": "respond-webhook",
+      "name": "Respond to Backend",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [980, 300]
+    }
+  ],
+  "connections": {
+    "Backend AI Chat Webhook": {
+      "main": [[{ "node": "Format Ollama Messages", "type": "main", "index": 0 }]]
+    },
+    "Format Ollama Messages": {
+      "main": [[{ "node": "Call Local/Private Ollama Model", "type": "main", "index": 0 }]]
+    },
+    "Call Local/Private Ollama Model": {
+      "main": [[{ "node": "Respond to Backend", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -18,6 +18,7 @@ import { ProtectedRoute } from '@/components/ProtectedRoute';
 import { ITAdminProtectedRoute } from '@/components/ITAdminProtectedRoute';
 import { StudentProtectedRoute } from '@/components/StudentProtectedRoute';
 import { PrivateRouteSeoGuard } from '@/components/SeoHead';
+import AiAssistantWidget from '@/components/assistant/AiAssistantWidget';
 
 /* Public Portal & Educational Pages (eagerly bundled for fast initial public crawl & paint) */
 import Home from './pages/Home';
@@ -141,6 +142,7 @@ const App = () => (
                       <Toaster />
                       <Sonner />
                       <PrivateRouteSeoGuard />
+                      <AiAssistantWidget />
                       <Suspense fallback={<PageLoader />}>
                         <Routes>
                           {/* Public Educational Portal */}

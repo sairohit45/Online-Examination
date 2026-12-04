@@ -13,6 +13,8 @@ const healthRoutes      = require('./routes/health');
 const learningRoutes    = require('./routes/learning');
 const { router: learningCurriculumRoutes } = require('./routes/learningCurriculum');
 const learningAdminRoutes = require('./routes/learningAdmin');
+const assistantRoutes   = require('./routes/assistant');
+const contactRoutes     = require('./routes/contact');
 const log               = require('./services/logger');
 require('./services/containerCleanup'); // auto-starts cleanup daemon on boot
 
@@ -69,6 +71,22 @@ const mlExecLimiter = rateLimit({
   windowMs: 60 * 1000,
   max: 30,  // 30 runs/min per IP
   message: { error: 'ML execution rate limit exceeded. Please wait before running again.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const assistantLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: 40,
+  message: { error: true, message: 'Too many AI Assistant messages. Please wait a minute before sending more.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
+
+const contactLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 15,
+  message: { error: true, message: 'Too many contact enquiries submitted. Please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
 });
@@ -205,6 +223,8 @@ app.use('/api/ml-exec', mlExecutionRoutes);
 app.use('/api/learning/manage', learningAdminRoutes);
 app.use('/api/learning', learningCurriculumRoutes);
 app.use('/api/learning', learningRoutes);
+app.use('/api/assistant', assistantLimiter, assistantRoutes);
+app.use('/api/contact', contactLimiter, contactRoutes);
 app.use('/api/health', healthRoutes);
 
 // Static artifact serving for AI graphs and generated metrics

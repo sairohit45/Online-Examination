@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   Box,
   Button,
@@ -10,10 +10,12 @@ import {
   List,
   ListItemButton,
   ListItemText,
+  Menu,
+  MenuItem,
   Stack,
   Typography,
 } from '@mui/material';
-import { Menu as MenuIcon, Search, X } from 'lucide-react';
+import { ChevronDown, LogIn, Menu as MenuIcon, Search, X } from 'lucide-react';
 import gnitsLogo from '@/assets/gnits-logo.webp';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import CookieConsentBanner from '@/components/CookieConsentBanner';
@@ -21,31 +23,29 @@ import FloatingAiChatbot from '@/components/learning/FloatingAiChatbot';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useBranding } from '@/context/BrandingContext';
 import { useCookieConsent } from '@/context/CookieConsentContext';
+import { useStudentAuth } from '@/context/StudentAuthContext';
 import { SITE_NAME } from '@/config/siteConfig';
 
 interface PublicPageLayoutProps {
   children: React.ReactNode;
   maxWidth?: 'sm' | 'md' | 'lg' | 'xl';
+  hero?: React.ReactNode;
 }
 
 const NAV_LINKS = [
-  { label: 'Home', path: '/' },
-  { label: 'Learning Hub', path: '/learning' },
-  { label: 'Learn', path: '/learn' },
-  { label: 'Programming', path: '/programming' },
-  { label: 'Computer Science', path: '/computer-science' },
-  { label: 'Coding Practice', path: '/coding-practice' },
-  { label: 'Study Resources', path: '/resources' },
-  { label: 'Interview Prep', path: '/interview-preparation' },
-  { label: 'About', path: '/about' },
-  { label: 'Contact', path: '/contact' },
+  { label: 'Home', path: '/', sectionId: 'home-hero' },
+  { label: 'About', path: '/about', sectionId: 'about' },
+  { label: 'Programming Tutorials', path: '/programming', sectionId: 'programming-tutorials' },
+  { label: 'Subject Learning', path: '/learning', sectionId: 'subject-learning' },
+  { label: 'Learning Roadmap', path: '/#learning-roadmap', sectionId: 'learning-roadmap' },
+  { label: 'Contact Us', path: '/contact', sectionId: 'contact-us' },
 ];
 
 const FOOTER_LEGAL_LINKS = [
   { label: 'About', path: '/about' },
   { label: 'Contact', path: '/contact' },
   { label: 'Privacy Policy', path: '/privacy-policy' },
-  { label: 'Terms & Conditions', path: '/terms-and-conditions' },
+  { label: 'Terms and Conditions', path: '/terms-and-conditions' },
   { label: 'Disclaimer', path: '/disclaimer' },
 ];
 
@@ -53,21 +53,48 @@ const FOOTER_LEGAL_LINKS = [
  * Shared responsive shell for public educational, informational, and legal pages.
  * Includes full Part 4 navigation, accessible mobile drawer, skip link, and cookie banner.
  */
-export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPageLayoutProps) {
+export default function PublicPageLayout({ children, maxWidth = 'lg', hero }: PublicPageLayoutProps) {
   const { mode } = useThemeContext();
   const isDark = mode === 'dark';
   const location = useLocation();
+  const navigate = useNavigate();
   const { settings } = useBranding();
   const { openPreferences } = useCookieConsent();
+  const { isAuthenticated: isStudentLoggedIn, student } = useStudentAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [loginAnchor, setLoginAnchor] = useState<null | HTMLElement>(null);
 
   const brandTitle = settings.login_header_title || SITE_NAME;
-  const brandSubtitle = settings.login_header_subtitle || 'ONLINE EXAMINATION & LEARNING';
+  const brandSubtitle = settings.login_header_subtitle || 'GNITS QUIZ & LEARNING PORTAL';
 
   const isPathActive = (path: string) =>
     path === '/'
       ? location.pathname === '/'
+      : path.startsWith('/#')
+      ? location.pathname === '/' && location.hash === path.slice(1)
       : location.pathname === path || location.pathname.startsWith(`${path}/`);
+
+  const handleNavClick = (item: (typeof NAV_LINKS)[number], e?: React.MouseEvent) => {
+    setMobileOpen(false);
+    if (location.pathname === '/' && item.sectionId) {
+      const target = document.getElementById(item.sectionId);
+      if (target) {
+        e?.preventDefault();
+        target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
+      if (item.path === '/') {
+        e?.preventDefault();
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    } else if (item.path.startsWith('/#')) {
+      e?.preventDefault();
+      navigate('/');
+      setTimeout(() => {
+        document.getElementById(item.sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 120);
+    }
+  };
 
   return (
     <Box
@@ -192,36 +219,37 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
               component="nav"
               aria-label="Primary navigation"
               direction="row"
-              spacing={0.25}
+              spacing={0.5}
               alignItems="center"
-              sx={{ display: { xs: 'none', xl: 'flex' } }}
+              sx={{ display: { xs: 'none', lg: 'flex' } }}
             >
               {NAV_LINKS.map((item) => {
                 const active = isPathActive(item.path);
                 return (
                   <Button
-                    key={item.path}
+                    key={item.label}
                     component={Link}
                     to={item.path}
+                    onClick={(e) => handleNavClick(item, e)}
                     size="small"
                     sx={{
                       textTransform: 'none',
                       fontWeight: active ? 800 : 600,
-                      fontSize: '0.8rem',
-                      px: 1.0,
-                      py: 0.65,
+                      fontSize: '0.86rem',
+                      px: 1.35,
+                      py: 0.7,
                       minWidth: 'auto',
                       whiteSpace: 'nowrap',
                       borderRadius: '10px',
                       color: active
-                        ? (isDark ? '#2affff' : '#2563eb')
-                        : (isDark ? 'rgba(255,255,255,0.78)' : 'rgba(15,23,42,0.78)'),
+                        ? (isDark ? '#2affff' : '#1d4ed8')
+                        : (isDark ? 'rgba(255,255,255,0.82)' : '#1e293b'),
                       bgcolor: active
-                        ? (isDark ? 'rgba(42,255,255,0.09)' : 'rgba(37,99,235,0.09)')
+                        ? (isDark ? 'rgba(42,255,255,0.1)' : 'rgba(37,99,235,0.09)')
                         : 'transparent',
                       '&:hover': {
-                        color: isDark ? '#2affff' : '#2563eb',
-                        bgcolor: isDark ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)',
+                        color: isDark ? '#2affff' : '#1d4ed8',
+                        bgcolor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(37,99,235,0.06)',
                       },
                     }}
                   >
@@ -231,59 +259,18 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
               })}
             </Stack>
 
-            {/* Portal Actions & Mobile Trigger */}
+            {/* Portal Login & Utility Actions */}
             <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
-              <Button
-                component={Link}
-                to="/student/login"
-                variant="contained"
-                size="small"
-                sx={{
-                  display: { xs: 'none', sm: 'inline-flex' },
-                  borderRadius: '10px',
-                  textTransform: 'none',
-                  fontWeight: 800,
-                  fontSize: '0.78rem',
-                  whiteSpace: 'nowrap',
-                  bgcolor: isDark ? '#2affff' : '#2563eb',
-                  color: isDark ? '#0B1220' : '#ffffff',
-                  '&:hover': { bgcolor: isDark ? '#00e5e5' : '#1d4ed8' },
-                }}
-              >
-                Student Login
-              </Button>
-              <Button
-                component={Link}
-                to="/admin"
-                variant="outlined"
-                size="small"
-                sx={{
-                  display: { xs: 'none', md: 'inline-flex' },
-                  borderRadius: '10px',
-                  textTransform: 'none',
-                  fontWeight: 700,
-                  fontSize: '0.78rem',
-                  whiteSpace: 'nowrap',
-                  borderColor: isDark ? 'rgba(255,255,255,0.22)' : 'rgba(15,23,42,0.22)',
-                  color: isDark ? '#e2e8f0' : '#0f172a',
-                  '&:hover': {
-                    borderColor: isDark ? '#2affff' : '#2563eb',
-                    color: isDark ? '#2affff' : '#2563eb',
-                  },
-                }}
-              >
-                Admin Login
-              </Button>
               <IconButton
                 component={Link}
-                to="/search"
-                aria-label="Search educational resources"
+                to="/learning/search"
+                aria-label="Search syllabus and tutorials"
                 sx={{
-                  color: isDark ? '#e2e8f0' : '#0f172a',
-                  border: `1px solid ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,23,42,0.12)'}`,
+                  color: isDark ? '#e2e8f0' : '#0f2952',
+                  border: `1px solid ${isDark ? 'rgba(255,255,255,0.12)' : 'rgba(15,41,82,0.14)'}`,
                   borderRadius: '10px',
-                  minWidth: 44,
-                  minHeight: 44,
+                  minWidth: 40,
+                  minHeight: 40,
                   '&:hover': {
                     color: isDark ? '#2affff' : '#2563eb',
                     borderColor: isDark ? '#2affff' : '#2563eb',
@@ -292,14 +279,106 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
               >
                 <Search size={18} />
               </IconButton>
+
               <ThemeToggle variant="default" />
+
+              <Button
+                variant="contained"
+                size="small"
+                startIcon={<LogIn size={15} />}
+                endIcon={<ChevronDown size={14} />}
+                onClick={(e) => setLoginAnchor(e.currentTarget)}
+                aria-haspopup="menu"
+                aria-expanded={Boolean(loginAnchor)}
+                sx={{
+                  display: { xs: 'none', sm: 'inline-flex' },
+                  borderRadius: '10px',
+                  textTransform: 'none',
+                  fontWeight: 800,
+                  fontSize: '0.84rem',
+                  px: 2,
+                  py: 0.85,
+                  whiteSpace: 'nowrap',
+                  bgcolor: isDark ? '#2affff' : '#0f2952',
+                  color: isDark ? '#0B1220' : '#ffffff',
+                  boxShadow: isDark ? '0 4px 14px rgba(42,255,255,0.22)' : '0 4px 14px rgba(15,41,82,0.2)',
+                  '&:hover': { bgcolor: isDark ? '#00e5e5' : '#1d4ed8' },
+                }}
+              >
+                {isStudentLoggedIn ? 'Portal' : 'Login'}
+              </Button>
+              <Menu
+                anchorEl={loginAnchor}
+                open={Boolean(loginAnchor)}
+                onClose={() => setLoginAnchor(null)}
+                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+              >
+                {isStudentLoggedIn && student ? (
+                  <MenuItem
+                    onClick={() => {
+                      setLoginAnchor(null);
+                      navigate(student.isMaster ? '/student/master-dashboard' : '/student/dashboard');
+                    }}
+                    sx={{ fontWeight: 700 }}
+                  >
+                    Student Dashboard
+                  </MenuItem>
+                ) : (
+                  <MenuItem
+                    onClick={() => {
+                      setLoginAnchor(null);
+                      navigate('/student/login');
+                    }}
+                    sx={{ fontWeight: 700 }}
+                  >
+                    Student Login
+                  </MenuItem>
+                )}
+                {!isStudentLoggedIn && (
+                  <MenuItem
+                    onClick={() => {
+                      setLoginAnchor(null);
+                      navigate('/student/register');
+                    }}
+                  >
+                    Student Registration
+                  </MenuItem>
+                )}
+                <Divider />
+                <MenuItem
+                  onClick={() => {
+                    setLoginAnchor(null);
+                    navigate('/faculty');
+                  }}
+                >
+                  Faculty Authoring Login
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    setLoginAnchor(null);
+                    navigate('/admin');
+                  }}
+                >
+                  Admin / Coordinator Login
+                </MenuItem>
+                <MenuItem
+                  onClick={() => {
+                    setLoginAnchor(null);
+                    navigate('/it-admin');
+                  }}
+                >
+                  IT Admin Portal
+                </MenuItem>
+              </Menu>
+
               <IconButton
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open navigation menu"
                 aria-expanded={mobileOpen}
                 sx={{
-                  display: { xs: 'inline-flex', xl: 'none' },
-                  color: isDark ? '#f8fafc' : '#0f172a',
+                  display: { xs: 'inline-flex', lg: 'none' },
+                  color: isDark ? '#f8fafc' : '#0f2952',
                   minWidth: 44,
                   minHeight: 44,
                 }}
@@ -344,11 +423,11 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
             const active = isPathActive(item.path);
             return (
               <ListItemButton
-                key={item.path}
+                key={item.label}
                 component={Link}
                 to={item.path}
                 selected={active}
-                onClick={() => setMobileOpen(false)}
+                onClick={(e) => handleNavClick(item, e)}
                 sx={{ borderRadius: '12px', minHeight: 44, mb: 0.5 }}
               >
                 <ListItemText
@@ -361,29 +440,6 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
         </List>
         <Divider sx={{ my: 2 }} />
         <Stack spacing={1.2}>
-          <Stack direction="row" spacing={1}>
-            <Button
-              component={Link}
-              to="/search"
-              variant="outlined"
-              fullWidth
-              startIcon={<Search size={15} />}
-              onClick={() => setMobileOpen(false)}
-              sx={{ borderRadius: '12px', py: 1, fontWeight: 700, textTransform: 'none' }}
-            >
-              Search
-            </Button>
-            <Button
-              component={Link}
-              to="/progress"
-              variant="outlined"
-              fullWidth
-              onClick={() => setMobileOpen(false)}
-              sx={{ borderRadius: '12px', py: 1, fontWeight: 700, textTransform: 'none' }}
-            >
-              My Progress
-            </Button>
-          </Stack>
           <Button
             component={Link}
             to="/student/login"
@@ -395,22 +451,34 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
               py: 1.2,
               fontWeight: 800,
               textTransform: 'none',
-              bgcolor: isDark ? '#2affff' : '#2563eb',
+              bgcolor: isDark ? '#2affff' : '#0f2952',
               color: isDark ? '#0B1220' : '#ffffff',
             }}
           >
             Student Login
           </Button>
-          <Button
-            component={Link}
-            to="/admin"
-            variant="outlined"
-            fullWidth
-            onClick={() => setMobileOpen(false)}
-            sx={{ borderRadius: '12px', py: 1.2, fontWeight: 700, textTransform: 'none' }}
-          >
-            Admin Login
-          </Button>
+          <Stack direction="row" spacing={1}>
+            <Button
+              component={Link}
+              to="/faculty"
+              variant="outlined"
+              fullWidth
+              onClick={() => setMobileOpen(false)}
+              sx={{ borderRadius: '12px', py: 1, fontWeight: 700, textTransform: 'none' }}
+            >
+              Faculty
+            </Button>
+            <Button
+              component={Link}
+              to="/admin"
+              variant="outlined"
+              fullWidth
+              onClick={() => setMobileOpen(false)}
+              sx={{ borderRadius: '12px', py: 1, fontWeight: 700, textTransform: 'none' }}
+            >
+              Admin
+            </Button>
+          </Stack>
         </Stack>
       </Drawer>
 
@@ -419,9 +487,19 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
         component="main"
         id="main-content"
         tabIndex={-1}
-        sx={{ position: 'relative', zIndex: 1, flex: 1, py: { xs: 4, md: 6 }, outline: 'none' }}
+        sx={{
+          position: 'relative',
+          zIndex: 1,
+          flex: 1,
+          pt: hero ? 0 : { xs: 4, md: 6 },
+          pb: { xs: 4, md: 6 },
+          outline: 'none',
+        }}
       >
-        <Container maxWidth={maxWidth}>{children}</Container>
+        {hero}
+        <Container maxWidth={maxWidth} sx={hero ? { pt: { xs: 5, md: 7 } } : undefined}>
+          {children}
+        </Container>
       </Box>
 
       {/* Footer */}
@@ -453,14 +531,14 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
               </Typography>
               <Stack direction="row" spacing={2} flexWrap="wrap" useFlexGap sx={{ mt: 1 }}>
                 {[
-                  { label: 'Learn Hub', to: '/learn' },
-                  { label: '12 CS Subjects', to: '/computer-science' },
-                  { label: 'C / C++ / Java / Python', to: '/programming' },
+                  { label: 'Learning Hub', to: '/learning' },
+                  { label: 'All Subjects', to: '/learning/subjects' },
+                  { label: 'Lab Manuals', to: '/learning/labs' },
+                  { label: 'Learn Articles', to: '/learn' },
                   { label: 'Coding Playground', to: '/playground' },
                   { label: 'MCQ Practice', to: '/mcq-practice' },
                   { label: 'Interview Prep', to: '/interview-preparation' },
-                  { label: 'Search Portal', to: '/search' },
-                  { label: 'My Progress', to: '/progress' },
+                  { label: 'Search Portal', to: '/learning/search' },
                 ].map((quick) => (
                   <Typography
                     key={quick.to}
