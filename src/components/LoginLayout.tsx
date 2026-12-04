@@ -6,6 +6,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useBranding } from '@/context/BrandingContext';
 import ContactDialog from '@/components/ContactDialog';
+import FloatingAiChatbot from '@/components/learning/FloatingAiChatbot';
 import { workshopStore, fdpStore } from '@/lib/events-store';
 import collegeVideo from '@/assets/college-login-background.mp4.asset.json';
 
@@ -330,6 +331,7 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
         )}
       </Box>
       <ContactDialog open={contactOpen} onClose={() => setContactOpen(false)} />
+      <FloatingAiChatbot contextLabel="Login Help" />
     </Box>
   );
 };

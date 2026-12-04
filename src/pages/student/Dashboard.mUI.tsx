@@ -18,6 +18,7 @@ import {
   History as HistoryIcon,
   TrendingUp as TrendingUpIcon,
   HelpOutline as HelpIcon,
+  AutoAwesome as AutoAwesomeIcon,
   Cloud as CloudIcon,
   PlayArrow as PlayArrowIcon,
   EmojiEvents as TrophyIcon,
@@ -99,6 +100,15 @@ const quickActions = [
     color: '#fb7185',
     bg: 'rgba(251, 113, 133, 0.08)',
     border: 'rgba(251, 113, 133, 0.2)',
+  },
+  {
+    label: 'AI Study Chatbot',
+    description: 'Ask doubts, notes, Telugu explanations & MCQs',
+    icon: <AutoAwesomeIcon sx={{ fontSize: 28 }} />,
+    path: '/student/dashboard?ai=1',
+    color: '#38bdf8',
+    bg: 'rgba(56, 189, 248, 0.08)',
+    border: 'rgba(56, 189, 248, 0.22)',
   },
 ];
 

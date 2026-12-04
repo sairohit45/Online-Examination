@@ -17,6 +17,7 @@ import { Menu as MenuIcon, Search, X } from 'lucide-react';
 import gnitsLogo from '@/assets/gnits-logo.webp';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import CookieConsentBanner from '@/components/CookieConsentBanner';
+import FloatingAiChatbot from '@/components/learning/FloatingAiChatbot';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useBranding } from '@/context/BrandingContext';
 import { useCookieConsent } from '@/context/CookieConsentContext';
@@ -523,6 +524,7 @@ export default function PublicPageLayout({ children, maxWidth = 'lg' }: PublicPa
       </Box>
 
       <CookieConsentBanner />
+      <FloatingAiChatbot contextLabel="Learning Portal" />
     </Box>
   );
 }

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import FloatingAiChatbot from '@/components/learning/FloatingAiChatbot';
 import {
   AppBar,
   Toolbar,
@@ -583,6 +584,12 @@ const StudentLayout: React.FC<StudentLayoutProps> = ({ children, user, onLogout,
           </Button>
         </DialogActions>
       </Dialog>
+      {!hideNav && (
+        <FloatingAiChatbot
+          department={user?.department}
+          contextLabel="Student Portal"
+        />
+      )}
     </Box>
   );
 };
