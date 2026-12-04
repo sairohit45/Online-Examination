@@ -24,41 +24,7 @@ export default defineConfig(({ mode }) => {
       outDir: "dist",
       sourcemap: false,
       minify: "terser",
-      chunkSizeWarningLimit: 1000,
-      rollupOptions: {
-        output: {
-          manualChunks(id) {
-            if (!id.includes("node_modules")) return undefined;
-            if (
-              id.includes("jspdf") ||
-              id.includes("xlsx") ||
-              id.includes("mammoth") ||
-              id.includes("html2canvas")
-            ) {
-              return "vendor-docs";
-            }
-            if (id.includes("recharts") || id.includes("d3-")) {
-              return "vendor-charts";
-            }
-            if (id.includes("@monaco-editor") || id.includes("monaco-editor")) {
-              return "vendor-monaco";
-            }
-            if (id.includes("three")) {
-              return "vendor-three";
-            }
-            if (id.includes("@mui") || id.includes("@emotion")) {
-              return "vendor-mui";
-            }
-            if (
-              id.includes("react-router") ||
-              /[\\/]node_modules[\\/]react(-dom)?[\\/]/.test(id)
-            ) {
-              return "vendor-react";
-            }
-            return undefined;
-          },
-        },
-      },
+      chunkSizeWarningLimit: 1500,
     },
     plugins: ([
       react(),
