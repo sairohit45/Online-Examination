@@ -4,7 +4,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Box, TextField, Button, Typography, Stack, Link as MuiLink, Checkbox, FormControlLabel, Dialog, DialogTitle, DialogContent } from '@mui/material';
 import DialogActions from '@mui/material/DialogActions';
-import { Loader2, GraduationCap, Shield, Eye, EyeOff, Sparkles } from 'lucide-react';
+import { Loader2, GraduationCap, Shield, Eye, EyeOff } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { useStudentAuth } from '@/context/StudentAuthContext';
 import { studentAuthAPI } from '@/lib/student-auth-api';
@@ -524,47 +524,6 @@ export function PortalLoginCard() {
               ? <StudentForm isDark={isDark} onForgotPasswordClick={() => setFpOpen(true)} />
               : <AdminForm isDark={isDark} />
             }
-          </Box>
-
-          <Box
-            sx={{
-              mt: 3,
-              pt: 2.25,
-              borderTop: `1px solid ${isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.08)'}`,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 1.5,
-              flexWrap: 'wrap',
-            }}
-          >
-            <Box>
-              <Typography variant="caption" sx={{ display: 'block', fontWeight: 700, color: 'text.primary' }}>
-                GNITS AI Study Chatbot
-              </Typography>
-              <Typography variant="caption" sx={{ color: isDark ? 'rgba(255,255,255,0.5)' : 'rgba(0,0,0,0.55)' }}>
-                Instant help with CS topics & MCQs
-              </Typography>
-            </Box>
-            <Button
-              size="small"
-              variant="outlined"
-              startIcon={<Sparkles size={15} />}
-              onClick={() => window.dispatchEvent(new CustomEvent('gnits:open-assistant'))}
-              sx={{
-                borderRadius: '10px',
-                textTransform: 'none',
-                fontWeight: 700,
-                borderColor: isDark ? 'rgba(42,255,255,0.35)' : 'rgba(37,99,235,0.35)',
-                color: isDark ? '#2affff' : '#2563eb',
-                '&:hover': {
-                  borderColor: isDark ? '#2affff' : '#2563eb',
-                  bgcolor: isDark ? 'rgba(42,255,255,0.08)' : 'rgba(37,99,235,0.06)',
-                },
-              }}
-            >
-              Ask AI Tutor
-            </Button>
           </Box>
         </Box>
       </Box>

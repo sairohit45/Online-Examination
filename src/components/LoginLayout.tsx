@@ -64,14 +64,12 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
   return (
     <Box
       sx={{
-        position: 'fixed',
-        inset: 0,
-        height: '100vh',
-        width: '100vw',
-        overflow: 'hidden',
+        position: 'relative',
+        minHeight: '100vh',
+        width: '100%',
+        overflowX: 'hidden',
         display: 'flex',
         flexDirection: 'column',
-        justifyContent: 'space-between',
       }}
     >
       {/* ── GNITS campus video background ── */}
@@ -198,7 +196,7 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
       {/* ── Events Notification Marquee ── */}
       <EventsMarqueeBar />
 
-      {/* ── Main Content: Centered Card (Stationary without animations) ── */}
+      {/* ── Main Content: Centered Full Card ── */}
       <Box
         sx={{
           position: 'relative',
@@ -208,21 +206,13 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
           alignItems: 'center',
           justifyContent: 'center',
           px: 2,
-          py: { xs: 1, md: 2 },
-          overflow: 'hidden',
+          py: { xs: 2.5, md: 4 },
         }}
       >
         <Box
-          className="no-scrollbar"
           sx={{
             width: '100%',
-            maxWidth: { xs: '100%', sm: 540 },
-            maxHeight: 'calc(100vh - 110px)',
-            overflowX: 'hidden',
-            overflowY: 'auto',
-            msOverflowStyle: 'none',
-            scrollbarWidth: 'none',
-            '&::-webkit-scrollbar': { display: 'none !important' },
+            maxWidth: { xs: '100%', sm: 520 },
             position: 'relative',
           }}
         >
@@ -248,17 +238,19 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
 
       {/* Bottom Footer Links */}
       <Box
+        component="footer"
         sx={{
           position: 'relative',
           zIndex: 10,
+          mt: 'auto',
           textAlign: 'center',
-          pb: { xs: 2, md: 2.5 },
-          pt: 0.5,
+          pb: { xs: 2.5, md: 3 },
+          pt: 2,
           flexShrink: 0,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: 1.5,
+          gap: 1.25,
           px: 2,
         }}
       >
@@ -270,16 +262,16 @@ const LoginLayout: React.FC<LoginLayoutProps> = ({ children }) => {
             { label: 'About', path: '/about' }
           ].map((link) => {
             const commonSx = {
-              color: isDark ? 'rgba(255,255,255,0.3)' : 'rgba(0,0,0,0.35)',
-              fontSize: '0.7rem',
-              fontWeight: 800,
+              color: isDark ? 'rgba(255,255,255,0.64)' : 'rgba(15,23,42,0.68)',
+              fontSize: '0.75rem',
+              fontWeight: 700,
               textDecoration: 'none',
-              letterSpacing: '0.1em',
+              letterSpacing: '0.08em',
               textTransform: 'uppercase',
               cursor: 'pointer',
-              transition: 'all 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
+              transition: 'all 0.2s ease',
               '&:hover': {
-                color: isDark ? '#2affff' : '#3b82f6',
+                color: isDark ? '#38bdf8' : '#2563eb',
                 transform: 'translateY(-1px)'
               }
             } as const;
