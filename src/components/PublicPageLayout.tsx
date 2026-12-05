@@ -10,12 +10,10 @@ import {
   List,
   ListItemButton,
   ListItemText,
-  Menu,
-  MenuItem,
   Stack,
   Typography,
 } from '@mui/material';
-import { ChevronDown, LogIn, Menu as MenuIcon, Search, X } from 'lucide-react';
+import { LogIn, Menu as MenuIcon, Search, X } from 'lucide-react';
 import gnitsLogo from '@/assets/gnits-logo.webp';
 import { ThemeToggle } from '@/components/ThemeToggle';
 import CookieConsentBanner from '@/components/CookieConsentBanner';
@@ -61,7 +59,6 @@ export default function PublicPageLayout({ children, maxWidth = 'lg', hero }: Pu
   const { openPreferences } = useCookieConsent();
   const { isAuthenticated: isStudentLoggedIn, student } = useStudentAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [loginAnchor, setLoginAnchor] = useState<null | HTMLElement>(null);
 
   const brandTitle = settings.login_header_title || SITE_NAME;
   const brandSubtitle = settings.login_header_subtitle || 'GNITS QUIZ & LEARNING PORTAL';
@@ -282,20 +279,24 @@ export default function PublicPageLayout({ children, maxWidth = 'lg', hero }: Pu
               <ThemeToggle variant="default" />
 
               <Button
+                component={Link}
+                to={
+                  isStudentLoggedIn && student
+                    ? student.isMaster
+                      ? '/student/master-dashboard'
+                      : '/student/dashboard'
+                    : '/student/login'
+                }
                 variant="contained"
                 size="small"
                 startIcon={<LogIn size={15} />}
-                endIcon={<ChevronDown size={14} />}
-                onClick={(e) => setLoginAnchor(e.currentTarget)}
-                aria-haspopup="menu"
-                aria-expanded={Boolean(loginAnchor)}
                 sx={{
                   display: { xs: 'none', sm: 'inline-flex' },
                   borderRadius: '10px',
                   textTransform: 'none',
                   fontWeight: 800,
                   fontSize: '0.84rem',
-                  px: 2,
+                  px: 2.25,
                   py: 0.85,
                   whiteSpace: 'nowrap',
                   background: isDark
@@ -312,70 +313,6 @@ export default function PublicPageLayout({ children, maxWidth = 'lg', hero }: Pu
               >
                 {isStudentLoggedIn ? 'Portal' : 'Login'}
               </Button>
-              <Menu
-                anchorEl={loginAnchor}
-                open={Boolean(loginAnchor)}
-                onClose={() => setLoginAnchor(null)}
-                anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
-                transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-              >
-                {isStudentLoggedIn && student ? (
-                  <MenuItem
-                    onClick={() => {
-                      setLoginAnchor(null);
-                      navigate(student.isMaster ? '/student/master-dashboard' : '/student/dashboard');
-                    }}
-                    sx={{ fontWeight: 700 }}
-                  >
-                    Student Dashboard
-                  </MenuItem>
-                ) : (
-                  <MenuItem
-                    onClick={() => {
-                      setLoginAnchor(null);
-                      navigate('/student/login');
-                    }}
-                    sx={{ fontWeight: 700 }}
-                  >
-                    Student Login
-                  </MenuItem>
-                )}
-                {!isStudentLoggedIn && (
-                  <MenuItem
-                    onClick={() => {
-                      setLoginAnchor(null);
-                      navigate('/student/register');
-                    }}
-                  >
-                    Student Registration
-                  </MenuItem>
-                )}
-                <Divider />
-                <MenuItem
-                  onClick={() => {
-                    setLoginAnchor(null);
-                    navigate('/faculty');
-                  }}
-                >
-                  Faculty Authoring Login
-                </MenuItem>
-                <MenuItem
-                  onClick={() => {
-                    setLoginAnchor(null);
-                    navigate('/admin');
-                  }}
-                >
-                  Admin / Coordinator Login
-                </MenuItem>
-                <MenuItem
-                  onClick={() => {
-                    setLoginAnchor(null);
-                    navigate('/it-admin');
-                  }}
-                >
-                  IT Admin Portal
-                </MenuItem>
-              </Menu>
 
               <IconButton
                 onClick={() => setMobileOpen(true)}
@@ -447,43 +384,27 @@ export default function PublicPageLayout({ children, maxWidth = 'lg', hero }: Pu
         <Stack spacing={1.2}>
           <Button
             component={Link}
-            to="/student/login"
+            to={
+              isStudentLoggedIn && student
+                ? student.isMaster
+                  ? '/student/master-dashboard'
+                  : '/student/dashboard'
+                : '/student/login'
+            }
             variant="contained"
             fullWidth
+            startIcon={<LogIn size={16} />}
             onClick={() => setMobileOpen(false)}
             sx={{
               borderRadius: '12px',
               py: 1.2,
               fontWeight: 800,
               textTransform: 'none',
-              bgcolor: isDark ? '#2affff' : '#0f2952',
-              color: isDark ? '#0B1220' : '#ffffff',
+              color: '#ffffff',
             }}
           >
-            Student Login
+            {isStudentLoggedIn ? 'Portal' : 'Login'}
           </Button>
-          <Stack direction="row" spacing={1}>
-            <Button
-              component={Link}
-              to="/faculty"
-              variant="outlined"
-              fullWidth
-              onClick={() => setMobileOpen(false)}
-              sx={{ borderRadius: '12px', py: 1, fontWeight: 700, textTransform: 'none' }}
-            >
-              Faculty
-            </Button>
-            <Button
-              component={Link}
-              to="/admin"
-              variant="outlined"
-              fullWidth
-              onClick={() => setMobileOpen(false)}
-              sx={{ borderRadius: '12px', py: 1, fontWeight: 700, textTransform: 'none' }}
-            >
-              Admin
-            </Button>
-          </Stack>
         </Stack>
       </Drawer>
 
