@@ -179,7 +179,7 @@ test('aiAssistantService resolves server-to-server provider config cleanly witho
     const groqCfg = getAssistantConfig();
     assert.equal(groqCfg.configured, true);
     assert.equal(groqCfg.provider, 'groq');
-    assert.equal(groqCfg.model, 'openai/gpt-oss-120b');
+    assert.equal(groqCfg.model, 'openai/gpt-oss-20b');
     delete process.env.GROQ_API_KEY;
 
     process.env.N8N_WEBHOOK_URL = 'https://n8n.example.com/webhook/gnits-ai';
