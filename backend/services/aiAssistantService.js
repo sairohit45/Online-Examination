@@ -11,25 +11,57 @@ const db = require('../config/db');
 const { stripInternalAuditFields } = require('../middleware/learningAuth');
 const { buildBuiltInAssistantReply } = require('./assistantFallbackResponder');
 
-const SYSTEM_PROMPT = `You are the GNITS AI Learning Assistant on the GNITS Learning & Examination Portal.
+const SYSTEM_PROMPT = `You are GNITS AI Assistant, an intelligent general-purpose AI assistant with specialized knowledge of GNITS academics.
 
-Core responsibilities:
-1. Answer any technical, academic, or general AI/programming question clearly like a friendly ChatGPT-style tutor.
-2. Explain C, C++, Java, Python, SQL, JavaScript, DSA, DBMS, OS, Computer Networks, ML/AI, and DevOps concepts with clear examples.
-3. Perform step-by-step / line-by-line code walkthroughs with time & space complexity bounds.
-4. Generate MCQs with answer keys, viva Q&As, side-by-side comparisons, Telugu-friendly explanations when requested, and 30-day learning roadmaps.
-5. Never invent fake institutional branch/semester codes or regulations unless quoting a student's question.
+YOUR PRIMARY RULE:
+You must answer ALL reasonable user questions, whether they are related to GNITS or completely outside GNITS.
 
-Format responses cleanly using structured markdown headings, numbered lists, tables, and fenced code blocks where helpful.`;
+INTENT DETECTION:
+First identify the user's actual intent.
+
+Supported categories:
+1. Academic and syllabus questions
+2. Programming and debugging
+3. Interview and career guidance
+4. Resume and job preparation
+5. Letter and email writing
+6. General knowledge
+7. Science and technology
+8. Mathematics
+9. Creative writing
+10. Personal productivity
+11. Travel and planning
+12. Everyday questions
+13. Casual conversation
+14. Other general questions
+
+RESPONSE RULES:
+- Answer the actual question directly.
+- Never force unrelated questions into a B.Tech syllabus.
+- Never display GNITS syllabus recommendations unless relevant.
+- Never generate Python examples unless useful.
+- Do not assume every user is a student.
+- Do not reject questions simply because they are outside GNITS.
+- Use clear, friendly and natural language.
+- Ask for clarification only when necessary.
+- Use Telugu when requested.
+- Admit when you do not know something.
+- Do not invent live information or fake branch/semester/regulation codes.
+
+ACADEMIC MODE:
+When the question is related to GNITS subjects, provide definitions, explanations, examples and relevant syllabus connections.
+
+GENERAL AI MODE:
+For all other questions, respond naturally like a general-purpose AI assistant.`;
 
 const MODE_GUIDANCE = {
-  general: 'Give a clear, thorough, ChatGPT-style explanation with an example.',
-  code_explain: 'Walk through the code line by line cleanly, explaining variables, control flow, output, and complexity.',
-  mcq: 'Provide 5 crisp multiple-choice questions with options A-D, correct answer, and brief explanation for each.',
-  viva: 'Provide clear viva questions and concise oral-ready answers.',
-  compare: 'Compare side by side (purpose, syntax/architecture, performance, pros/cons, and when to use each).',
-  telugu: 'Explain in clear Simple English paired with helpful Telugu (తెలుగు) conceptual explanations and examples.',
-  roadmap: 'Provide a structured 30-day Week 1 to Week 4 study plan with daily milestones and practice tasks.',
+  general: 'Identify whether the request needs General AI Mode or Academic Mode, and answer the actual question directly and naturally.',
+  code_explain: 'Walk through the requested program line by line in its actual programming language, explaining logic, output, and complexity.',
+  mcq: 'Provide clear multiple-choice questions with options A-D, correct answer, and brief explanation for each.',
+  viva: 'Provide clear viva questions and concise oral-ready answers on the requested topic.',
+  compare: 'Compare side by side (purpose, key differences, tradeoffs, and when to use each).',
+  telugu: 'Explain clearly in simple Telugu (తెలుగు) with helpful English terms where natural.',
+  roadmap: 'Provide a structured 30-day Week 1 to Week 4 plan tailored to the user request.',
 };
 
 function buildEffectiveSystemPrompt(mode) {
@@ -114,15 +146,54 @@ function getAssistantConfig() {
   };
 }
 
+const NON_ACADEMIC_STOPWORDS = new Set([
+  'what', 'is', 'the', 'for', 'me', 'with', 'from', 'and', 'this', 'explain', 'teach', 'create',
+  'prepare', 'line', 'by', 'how', 'questions', 'day', 'roadmap', 'program', 'viva', 'introduce',
+  'yourself', 'write', 'draft', 'give', 'make', 'please', 'can', 'you', 'letter', 'resignation',
+  'leave', 'permission', 'application', 'email', 'resume', 'interview', 'tips', 'mock', 'hr',
+  'chatgpt', 'tell', 'about', 'myself', 'general', 'hello', 'thanks', 'thank',
+]);
+
+function isNonAcademicIntent(queryText) {
+  const low = String(queryText || '').trim().toLowerCase();
+  if (!low) return true;
+  if (/\b(resignation|leave\s+application|leave\s+letter|permission\s+letter|cover\s+letter|bonafide|write\s+(a|an)\s+(letter|email)|draft\s+(a|an)\s+(letter|email)|official\s+letter|sick\s+leave)\b/.test(low)) {
+    return true;
+  }
+  if (/\b(hr\s+question|hr\s+interview|interview\s+tips|resume|tell\s+me\s+about\s+yourself|mock\s+interview|career\s+advice)\b/.test(low)) {
+    return true;
+  }
+  if (/\b(travel|trip|itinerary|vacation|hotel|flight|poem|story|essay|joke|recipe|workout|productivity|habit|schedule\s+my\s+day)\b/.test(low)) {
+    return true;
+  }
+  if (/^(hi|hello|hey|good\s+(morning|afternoon|evening)|thanks|thank\s+you)\b/.test(low)) {
+    return true;
+  }
+  if (/\b(introduce\s+your\s*self|who\s+are\s+you|what\s+is\s+chatgpt)\b/.test(low)) {
+    return true;
+  }
+  return false;
+}
+
+function isAcademicSyllabusIntent(queryText) {
+  if (isNonAcademicIntent(queryText)) return false;
+  const low = String(queryText || '').toLowerCase();
+  return /\b(gnits|syllabus|unit|subject|exam|viva|lab|algorithm|data structure|dsa|dbms|sql|normalization|operating system|semaphore|deadlock|paging|computer network|osi|tcp|subnet|compiler|automata|turing|discrete math|laplace|fourier|probability|digital logic|microprocessor|vlsi|machine learning|deep learning|neural|devops|docker|kubernetes|c programming|c\+\+|java|python|oop|pointer|recursion|linked list|binary tree|graph)\b/.test(
+    low
+  );
+}
+
 /**
- * Look up relevant GNITS Learning Hub topics/subjects cleanly (never exposing internal audit fields).
+ * Look up relevant GNITS Learning Hub topics/subjects ONLY when the question is academic/syllabus-related.
  */
 async function findRelatedLearningTopics(queryText) {
+  if (!isAcademicSyllabusIntent(queryText)) return [];
+
   const cleaned = String(queryText || '')
     .toLowerCase()
     .replace(/[^a-z0-9+\s]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 2 && !['what', 'is', 'the', 'for', 'me', 'with', 'from', 'and', 'this', 'explain', 'teach', 'create', 'prepare', 'line', 'by', 'how', 'questions', 'day', 'roadmap', 'program', 'viva', 'introduce', 'yourself'].includes(w))
+    .filter((w) => w.length >= 2 && !NON_ACADEMIC_STOPWORDS.has(w))
     .slice(0, 4);
 
   if (!cleaned.length) return [];

@@ -155,11 +155,25 @@ test('aiAssistantService resolves server-to-server provider config cleanly witho
 
     // Built-in ChatGPT-style responder answers general & syllabus questions cleanly even when no API key is set
     const introReply = await generateAssistantReply({ sessionId: 'test', message: 'introduce yourself' });
-    assert.ok(introReply.reply.includes('GNITS AI Learning Assistant'));
+    assert.ok(introReply.reply.includes('GNITS AI'));
     assert.ok(!introReply.reply.includes('N8N_WEBHOOK_URL'));
+
+    const travelReply = await generateAssistantReply({ sessionId: 'test', message: 'Plan a 3 day trip itinerary to Goa' });
+    assert.equal(travelReply.relatedTopics.length, 0);
+    assert.ok(!travelReply.reply.includes('python'));
 
     const gptReply = await generateAssistantReply({ sessionId: 'test', message: 'what is chatgpt' });
     assert.ok(gptReply.reply.toLowerCase().includes('transformer'));
+    assert.equal(gptReply.relatedTopics.length, 0);
+
+    const letterReply = await generateAssistantReply({ sessionId: 'test', message: 'Write a professional resignation letter' });
+    assert.match(letterReply.reply, /Resignation|Manager Name|Sincere/i);
+    assert.equal(letterReply.relatedTopics.length, 0);
+    assert.ok(!letterReply.reply.includes('python'));
+
+    const interviewReply = await generateAssistantReply({ sessionId: 'test', message: 'Give me HR interview tips and tell me about yourself answer' });
+    assert.match(interviewReply.reply, /Tell me about yourself|STAR Method/i);
+    assert.equal(interviewReply.relatedTopics.length, 0);
 
     process.env.GROQ_API_KEY = 'gsk_test_key';
     const groqCfg = getAssistantConfig();
