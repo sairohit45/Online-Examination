@@ -1107,6 +1107,16 @@ export default function ITAdminDashboard() {
                             placeholder="e.g. © 2026 G. Narayanamma Institute of Technology & Science"
                           />
                         </Grid>
+                        <Grid item xs={12}>
+                          <TextField
+                            label="Campus / Hero Video URL (MP4 or YouTube)"
+                            fullWidth
+                            value={brandingForm.hero_video_url || ''}
+                            onChange={(e) => setBrandingForm((prev: any) => ({ ...prev, hero_video_url: e.target.value }))}
+                            placeholder="e.g. /college-campus.mp4 or https://www.youtube.com/watch?v=... or direct .mp4 URL"
+                            helperText="Plays automatically on the Homepage College Banner, Login background, and Student Dashboard. Defaults to /college-campus.mp4 if left blank."
+                          />
+                        </Grid>
                         <Grid item xs={12} sm={6}>
                           <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1, fontWeight: 600 }}>
                             Login Logo
