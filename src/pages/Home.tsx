@@ -446,7 +446,7 @@ export default function Home() {
         sx={{
           position: 'relative',
           width: '100%',
-          height: { xs: 190, sm: 250, md: 310 },
+          height: { xs: 200, sm: 270, md: 340 },
           overflow: 'hidden',
           borderBottom: '1px solid rgba(56, 189, 248, 0.22)',
         }}

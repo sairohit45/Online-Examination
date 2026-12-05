@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Box, Chip, Typography } from '@mui/material';
 import { useBranding } from '@/context/BrandingContext';
 import collegeVideo from '@/assets/college-login-background.mp4.asset.json';
+import gnitsCampusVideo from '../../gnits video.mp4';
 
 interface CampusBackgroundVideoProps {
   opacity?: number;
@@ -73,11 +74,11 @@ const CAMPUS_SHOWCASE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 
 </svg>`;
 
 /**
- * Campus video layer with cascading source fallback:
+ * Campus video layer with bundled GNITS campus MP4 playback and watermark crop:
  * 1. Admin-configured `settings.hero_video_url` (supports direct .mp4/.webm OR YouTube URLs)
  * 2. Build-time `VITE_CAMPUS_VIDEO_URL`
- * 3. Static hosted `/college-campus.mp4` / `/college-login-background.mp4` / `/campus-video.mp4`
- * 4. Bundled asset metadata reference
+ * 3. Bundled `gnits video.mp4` imported via Vite
+ * 4. Optional `/college-campus.mp4` fallback and asset metadata reference
  */
 export default function CampusBackgroundVideo({
   opacity = 1,
@@ -87,15 +88,15 @@ export default function CampusBackgroundVideo({
   const [sourceIdx, setSourceIdx] = useState(0);
   const [videoReady, setVideoReady] = useState(false);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const seekedRef = useRef(false);
 
   const candidates = useMemo(() => {
     const envUrl = import.meta.env.VITE_CAMPUS_VIDEO_URL as string | undefined;
     const raw = [
       settings.hero_video_url,
       envUrl,
+      gnitsCampusVideo,
       '/college-campus.mp4',
-      '/college-login-background.mp4',
-      '/campus-video.mp4',
       collegeVideo?.url,
     ];
     const unique: string[] = [];
@@ -111,6 +112,7 @@ export default function CampusBackgroundVideo({
   useEffect(() => {
     setSourceIdx(0);
     setVideoReady(false);
+    seekedRef.current = false;
   }, [candidates]);
 
   const activeSrc = candidates[sourceIdx];
@@ -207,7 +209,7 @@ export default function CampusBackgroundVideo({
             height: '56.25vw',
             minWidth: '100%',
             minHeight: '100%',
-            transform: 'translate(-50%, -50%)',
+            transform: 'translate(-50%, -50%) scale(1.18)',
             border: 0,
             opacity,
             pointerEvents: 'none',
@@ -227,6 +229,17 @@ export default function CampusBackgroundVideo({
             preload="auto"
             aria-hidden="true"
             tabIndex={-1}
+            onLoadedMetadata={() => {
+              const el = videoRef.current;
+              if (!el) return;
+              el.defaultMuted = true;
+              el.muted = true;
+              // Skip the black opening frame so the aerial campus shot shows right away
+              if (!seekedRef.current && Number.isFinite(el.duration) && el.duration > 2 && el.currentTime < 0.8) {
+                seekedRef.current = true;
+                el.currentTime = 1.0;
+              }
+            }}
             onLoadedData={() => {
               setVideoReady(true);
               videoRef.current?.play().catch(() => {});
@@ -244,12 +257,29 @@ export default function CampusBackgroundVideo({
               width: '100%',
               height: '100%',
               objectFit: 'cover',
-              objectPosition: 'center',
+              objectPosition: variant === 'showcase' ? '50% 34%' : '50% 22%',
+              // Scale downward from top-center so the bottom-right video watermark is cropped off across all viewports
+              transform: 'scale(1.22)',
+              transformOrigin: '50% 0%',
               opacity: videoReady ? opacity : 0,
               transition: 'opacity 0.35s ease',
             }}
           />
         )
+      )}
+
+      {variant === 'showcase' && videoReady && (
+        <Box
+          sx={{
+            position: 'absolute',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 36,
+            background: 'linear-gradient(180deg, transparent 0%, rgba(7, 19, 41, 0.72) 100%)',
+            pointerEvents: 'none',
+          }}
+        />
       )}
     </Box>
   );
