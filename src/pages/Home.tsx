@@ -438,38 +438,33 @@ export default function Home() {
     },
   ];
 
-  /* Full-Width Campus Video Hero */
+  /* Top Campus Video Showcase Strip + Welcome Hero Below (matches reference layout) */
   const videoHero = (
-    <Box
-      id="home-hero"
-      component="section"
-      sx={{
-        position: 'relative',
-        overflow: 'hidden',
-        minHeight: { xs: 480, md: 560 },
-        display: 'flex',
-        alignItems: 'center',
-        background: 'linear-gradient(135deg, #071329 0%, #0f2952 55%, #1d4ed8 100%)',
-        color: '#ffffff',
-        borderBottom: '1px solid rgba(255,255,255,0.12)',
-      }}
-    >
-      {/* Campus Background Video with Cascading Fallback */}
-      <CampusBackgroundVideo opacity={0.45} />
-
-      {/* Dark Navy Overlay for WCAG Contrast */}
+    <Box id="home-hero" component="section" sx={{ width: '100%', overflow: 'hidden' }}>
+      {/* Dedicated Full-Width Campus Video Banner right below Header */}
       <Box
-        aria-hidden="true"
         sx={{
-          position: 'absolute',
-          inset: 0,
-          zIndex: 1,
-          background:
-            'linear-gradient(180deg, rgba(7, 19, 41, 0.72) 0%, rgba(11, 18, 32, 0.84) 65%, rgba(11, 18, 32, 0.94) 100%)',
+          position: 'relative',
+          width: '100%',
+          height: { xs: 190, sm: 250, md: 310 },
+          overflow: 'hidden',
+          borderBottom: '1px solid rgba(56, 189, 248, 0.22)',
         }}
-      />
+      >
+        <CampusBackgroundVideo variant="showcase" opacity={1} />
+      </Box>
 
-      <Container maxWidth="lg" sx={{ position: 'relative', zIndex: 2, py: { xs: 6, md: 9 } }}>
+      {/* Hero Section Underneath Campus Video */}
+      <Box
+        sx={{
+          position: 'relative',
+          overflow: 'hidden',
+          background: 'linear-gradient(135deg, #071329 0%, #0f2952 55%, #0b1830 100%)',
+          color: '#ffffff',
+          borderBottom: '1px solid rgba(255,255,255,0.12)',
+        }}
+      >
+        <Container maxWidth="lg" sx={{ position: 'relative', zIndex: 2, py: { xs: 5, md: 7.5 } }}>
         <Grid container spacing={{ xs: 4, md: 5 }} alignItems="center">
           <Grid item xs={12} md={7}>
             <Chip
@@ -687,6 +682,7 @@ export default function Home() {
           </Grid>
         </Grid>
       </Container>
+      </Box>
     </Box>
   );
 

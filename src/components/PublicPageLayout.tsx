@@ -33,8 +33,6 @@ const NAV_LINKS = [
   { label: 'Home', path: '/', sectionId: 'home-hero' },
   { label: 'About', path: '/about', sectionId: 'about' },
   { label: 'Programming Tutorials', path: '/programming', sectionId: 'programming-tutorials' },
-  { label: 'Subject Learning', path: '/learning', sectionId: 'subject-learning' },
-  { label: 'Learning Roadmap', path: '/#learning-roadmap', sectionId: 'learning-roadmap' },
   { label: 'Contact Us', path: '/contact', sectionId: 'contact-us' },
 ];
 
