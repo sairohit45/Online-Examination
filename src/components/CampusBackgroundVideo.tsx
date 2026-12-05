@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Chip, Typography } from '@mui/material';
+import { Box, Typography } from '@mui/material';
 import { useBranding } from '@/context/BrandingContext';
 import collegeVideo from '@/assets/college-login-background.mp4.asset.json';
 import gnitsCampusVideo from '../../gnits video.mp4';
@@ -74,11 +74,10 @@ const CAMPUS_SHOWCASE_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 
 </svg>`;
 
 /**
- * Campus video layer with bundled GNITS campus MP4 playback and watermark crop:
- * 1. Admin-configured `settings.hero_video_url` (supports direct .mp4/.webm OR YouTube URLs)
- * 2. Build-time `VITE_CAMPUS_VIDEO_URL`
- * 3. Bundled `gnits video.mp4` imported via Vite
- * 4. Optional `/college-campus.mp4` fallback and asset metadata reference
+ * Campus video layer with bundled GNITS campus MP4 playback:
+ * - In `showcase` mode: renders the full uncropped 16:9 frame inside its exact aspect box
+ *   and cleanly covers the bottom-right watermark corner with an institutional GNITS badge.
+ * - In `ambient` mode: fills background banners (Login / Student Dashboard) smoothly.
  */
 export default function CampusBackgroundVideo({
   opacity = 1,
@@ -139,7 +138,7 @@ export default function CampusBackgroundVideo({
         pointerEvents: 'none',
         background:
           variant === 'showcase'
-            ? '#0b1830'
+            ? '#071329'
             : 'radial-gradient(circle at 18% 22%, rgba(37, 99, 235, 0.36) 0%, transparent 48%), radial-gradient(circle at 82% 76%, rgba(14, 165, 233, 0.28) 0%, transparent 45%), linear-gradient(135deg, #071329 0%, #0f2952 55%, #0b1630 100%)',
       }}
     >
@@ -166,32 +165,6 @@ export default function CampusBackgroundVideo({
                 'linear-gradient(180deg, rgba(7,19,41,0.12) 0%, rgba(7,19,41,0.08) 65%, rgba(7,19,41,0.65) 100%)',
             }}
           />
-          <Box
-            sx={{
-              position: 'absolute',
-              left: { xs: 16, md: 32 },
-              bottom: { xs: 14, md: 20 },
-              display: 'flex',
-              alignItems: 'center',
-              gap: 1.25,
-              flexWrap: 'wrap',
-            }}
-          >
-            <Chip
-              size="small"
-              label="GNITS Campus • Shaikpet, Hyderabad"
-              sx={{
-                fontWeight: 800,
-                bgcolor: 'rgba(7, 19, 41, 0.78)',
-                color: '#f8fafc',
-                backdropFilter: 'blur(8px)',
-                border: '1px solid rgba(125, 211, 252, 0.35)',
-              }}
-            />
-            <Typography variant="caption" sx={{ color: '#e2e8f0', fontWeight: 700, textShadow: '0 1px 4px rgba(0,0,0,0.6)' }}>
-              G. Narayanamma Institute of Technology &amp; Science
-            </Typography>
-          </Box>
         </>
       )}
 
@@ -203,13 +176,9 @@ export default function CampusBackgroundVideo({
           allow="autoplay; encrypted-media"
           sx={{
             position: 'absolute',
-            top: '50%',
-            left: '50%',
-            width: '100vw',
-            height: '56.25vw',
-            minWidth: '100%',
-            minHeight: '100%',
-            transform: 'translate(-50%, -50%) scale(1.18)',
+            inset: 0,
+            width: '100%',
+            height: '100%',
             border: 0,
             opacity,
             pointerEvents: 'none',
@@ -234,7 +203,6 @@ export default function CampusBackgroundVideo({
               if (!el) return;
               el.defaultMuted = true;
               el.muted = true;
-              // Skip the black opening frame so the aerial campus shot shows right away
               if (!seekedRef.current && Number.isFinite(el.duration) && el.duration > 2 && el.currentTime < 0.8) {
                 seekedRef.current = true;
                 el.currentTime = 1.0;
@@ -256,10 +224,9 @@ export default function CampusBackgroundVideo({
               position: 'relative',
               width: '100%',
               height: '100%',
-              objectFit: 'cover',
-              objectPosition: variant === 'showcase' ? '50% 34%' : '50% 22%',
-              // Scale downward from top-center so the bottom-right video watermark is cropped off across all viewports
-              transform: 'scale(1.22)',
+              objectFit: variant === 'showcase' ? 'contain' : 'cover',
+              objectPosition: 'center',
+              transform: variant === 'ambient' ? 'scale(1.16)' : 'none',
               transformOrigin: '50% 0%',
               opacity: videoReady ? opacity : 0,
               transition: 'opacity 0.35s ease',
@@ -268,18 +235,39 @@ export default function CampusBackgroundVideo({
         )
       )}
 
-      {variant === 'showcase' && videoReady && (
+      {variant === 'showcase' && videoReady && !youtubeId && (
         <Box
           sx={{
             position: 'absolute',
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: 36,
-            background: 'linear-gradient(180deg, transparent 0%, rgba(7, 19, 41, 0.72) 100%)',
-            pointerEvents: 'none',
+            right: '1.2%',
+            bottom: '2.2%',
+            width: '25.5%',
+            height: '11.5%',
+            minWidth: 108,
+            minHeight: 26,
+            px: 1.25,
+            borderRadius: '10px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: 'linear-gradient(135deg, rgba(7, 19, 41, 0.97) 0%, rgba(15, 41, 82, 0.97) 100%)',
+            border: '1px solid rgba(56, 189, 248, 0.35)',
+            boxShadow: '0 4px 16px rgba(2, 6, 23, 0.55)',
           }}
-        />
+        >
+          <Typography
+            variant="caption"
+            sx={{
+              color: '#e0f2fe',
+              fontWeight: 800,
+              letterSpacing: 0.4,
+              fontSize: { xs: '0.65rem', sm: '0.75rem' },
+              whiteSpace: 'nowrap',
+            }}
+          >
+            GNITS Campus
+          </Typography>
+        </Box>
       )}
     </Box>
   );
