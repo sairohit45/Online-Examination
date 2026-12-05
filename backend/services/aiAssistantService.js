@@ -1,53 +1,116 @@
 /**
  * backend/services/aiAssistantService.js
  * Modular server-to-server AI Learning Assistant gateway.
- * Architecture:
- *   Website Chatbot UI -> Backend /api/assistant/chat -> n8n Webhook -> Ollama -> Response
- * Keeps webhook URLs, secrets, and Ollama endpoints strictly on the server.
+ * Supports: n8n Webhook -> Ollama -> OpenAI -> Groq -> Gemini -> Hugging Face Router
+ * with an intelligent built-in academic fallback responder so students always receive
+ * structured ChatGPT-style explanations.
  */
 'use strict';
 
 const db = require('../config/db');
 const { stripInternalAuditFields } = require('../middleware/learningAuth');
+const { buildBuiltInAssistantReply } = require('./assistantFallbackResponder');
 
-const SYSTEM_PROMPT = `You are the GNITS AI Learning Assistant for Computer Science and Engineering students on the GNITS Learning & Examination Portal.
+const SYSTEM_PROMPT = `You are the GNITS AI Learning Assistant on the GNITS Learning & Examination Portal.
 
 Core responsibilities:
-1. Explain programming concepts clearly for B.Tech students (C, C++, Java, Python, SQL, JavaScript, DevOps).
-2. Explain C, C++, Java, Python, and DSA programs and perform clear line-by-line code walkthroughs with time/space complexity.
-3. Explain Data Structures & Algorithms, DBMS, Operating Systems, Computer Networks, OOP, Machine Learning, AI, and DevOps concepts with examples.
-4. Generate practical coding examples, sample outputs, MCQs with answer explanations, viva Q&As, 30-day learning roadmaps, and concise academic topic summaries in simple English.
-5. Never invent fake institutional academic classifications (do not mention branch codes, subject codes, semester numbers, or regulations unless quoting a student's question).
+1. Answer any technical, academic, or general AI/programming question clearly like a friendly ChatGPT-style tutor.
+2. Explain C, C++, Java, Python, SQL, JavaScript, DSA, DBMS, OS, Computer Networks, ML/AI, and DevOps concepts with clear examples.
+3. Perform step-by-step / line-by-line code walkthroughs with time & space complexity bounds.
+4. Generate MCQs with answer keys, viva Q&As, side-by-side comparisons, Telugu-friendly explanations when requested, and 30-day learning roadmaps.
+5. Never invent fake institutional branch/semester codes or regulations unless quoting a student's question.
 
-Format responses cleanly using structured headings, numbered steps, and fenced code blocks where helpful.`;
+Format responses cleanly using structured markdown headings, numbered lists, tables, and fenced code blocks where helpful.`;
+
+const MODE_GUIDANCE = {
+  general: 'Give a clear, thorough, ChatGPT-style explanation with an example.',
+  code_explain: 'Walk through the code line by line cleanly, explaining variables, control flow, output, and complexity.',
+  mcq: 'Provide 5 crisp multiple-choice questions with options A-D, correct answer, and brief explanation for each.',
+  viva: 'Provide clear viva questions and concise oral-ready answers.',
+  compare: 'Compare side by side (purpose, syntax/architecture, performance, pros/cons, and when to use each).',
+  telugu: 'Explain in clear Simple English paired with helpful Telugu (తెలుగు) conceptual explanations and examples.',
+  roadmap: 'Provide a structured 30-day Week 1 to Week 4 study plan with daily milestones and practice tasks.',
+};
+
+function buildEffectiveSystemPrompt(mode) {
+  const guidance = MODE_GUIDANCE[String(mode || 'general').toLowerCase()] || MODE_GUIDANCE.general;
+  return `${SYSTEM_PROMPT}\n\nActive Response Mode (${mode || 'general'}): ${guidance}`;
+}
 
 function getAssistantConfig() {
   const n8nWebhookUrl = String(process.env.N8N_WEBHOOK_URL || '').trim();
   const n8nWebhookSecret = String(process.env.N8N_WEBHOOK_SECRET || '').trim();
   const ollamaBaseUrl = String(process.env.OLLAMA_BASE_URL || '').trim().replace(/\/+$/, '');
   const ollamaModel = String(process.env.OLLAMA_MODEL || 'qwen2.5:7b').trim();
+
+  const openaiApiKey = String(process.env.OPENAI_API_KEY || '').trim();
+  const openaiBaseUrl = String(process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').trim().replace(/\/+$/, '');
+  const openaiModel = String(process.env.OPENAI_MODEL || 'gpt-4o-mini').trim();
+
+  const groqApiKey = String(process.env.GROQ_API_KEY || '').trim();
+  const groqModel = String(process.env.GROQ_MODEL || 'openai/gpt-oss-120b').trim();
+
+  const geminiApiKey = String(process.env.GEMINI_API_KEY || '').trim();
+  const geminiModel = String(process.env.GEMINI_MODEL || 'gemini-2.0-flash').trim();
+
+  const hfToken = String(process.env.HF_TOKEN || process.env.HUGGINGFACE_API_KEY || '').trim();
+  const hfModel = String(process.env.HF_MODEL || 'Qwen/Qwen2.5-7B-Instruct').trim();
+
   const preferredProvider = String(process.env.AI_PROVIDER || 'auto').trim().toLowerCase();
   const timeoutMs = Math.max(5000, parseInt(process.env.OLLAMA_TIMEOUT_MS || '90000', 10) || 90000);
+  const isLocalUrl = (url) => /^https?:\/\/(localhost|127\.0\.0\.1|0\.0\.0\.0)(:\d+)?(\/|$)/i.test(url || '');
+
+  const autoOrder = [];
+  if (n8nWebhookUrl && !isLocalUrl(n8nWebhookUrl)) autoOrder.push('n8n');
+  if (ollamaBaseUrl && !isLocalUrl(ollamaBaseUrl)) autoOrder.push('ollama');
+  if (openaiApiKey) autoOrder.push('openai');
+  if (groqApiKey) autoOrder.push('groq');
+  if (geminiApiKey) autoOrder.push('gemini');
+  if (hfToken) autoOrder.push('huggingface');
+  if (n8nWebhookUrl && isLocalUrl(n8nWebhookUrl) && process.env.NODE_ENV !== 'production') autoOrder.push('n8n');
+  if (ollamaBaseUrl && isLocalUrl(ollamaBaseUrl) && process.env.NODE_ENV !== 'production') autoOrder.push('ollama');
 
   let activeProvider = 'unconfigured';
-  if (preferredProvider === 'n8n' && n8nWebhookUrl) {
-    activeProvider = 'n8n';
-  } else if (preferredProvider === 'ollama' && ollamaBaseUrl) {
-    activeProvider = 'ollama';
-  } else if (preferredProvider === 'auto') {
-    if (n8nWebhookUrl) activeProvider = 'n8n';
-    else if (ollamaBaseUrl) activeProvider = 'ollama';
+  if (preferredProvider === 'n8n' && n8nWebhookUrl) activeProvider = 'n8n';
+  else if (preferredProvider === 'ollama' && ollamaBaseUrl) activeProvider = 'ollama';
+  else if (preferredProvider === 'openai' && openaiApiKey) activeProvider = 'openai';
+  else if (preferredProvider === 'groq' && groqApiKey) activeProvider = 'groq';
+  else if (preferredProvider === 'gemini' && geminiApiKey) activeProvider = 'gemini';
+  else if (preferredProvider === 'huggingface' && hfToken) activeProvider = 'huggingface';
+  else if (preferredProvider === 'auto' && autoOrder.length > 0) {
+    activeProvider = autoOrder[0];
   }
+
+  const activeModelMap = {
+    n8n: ollamaModel,
+    ollama: ollamaModel,
+    openai: openaiModel,
+    groq: groqModel,
+    gemini: geminiModel,
+    huggingface: hfModel,
+    unconfigured: ollamaModel,
+  };
 
   return {
     configured: activeProvider !== 'unconfigured',
     provider: activeProvider,
     preferredProvider,
-    model: ollamaModel,
+    fallbackOrder: autoOrder,
+    model: activeModelMap[activeProvider] || ollamaModel,
     timeoutMs,
     n8nWebhookUrl,
     n8nWebhookSecret,
     ollamaBaseUrl,
+    ollamaModel,
+    openaiApiKey,
+    openaiBaseUrl,
+    openaiModel,
+    groqApiKey,
+    groqModel,
+    geminiApiKey,
+    geminiModel,
+    hfToken,
+    hfModel,
   };
 }
 
@@ -59,7 +122,7 @@ async function findRelatedLearningTopics(queryText) {
     .toLowerCase()
     .replace(/[^a-z0-9+\s]/g, ' ')
     .split(/\s+/)
-    .filter((w) => w.length >= 2 && !['what', 'is', 'the', 'for', 'me', 'with', 'from', 'and', 'this', 'explain', 'teach', 'create', 'prepare', 'line', 'by', 'how', 'questions', 'day', 'roadmap', 'program', 'viva'].includes(w))
+    .filter((w) => w.length >= 2 && !['what', 'is', 'the', 'for', 'me', 'with', 'from', 'and', 'this', 'explain', 'teach', 'create', 'prepare', 'line', 'by', 'how', 'questions', 'day', 'roadmap', 'program', 'viva', 'introduce', 'yourself'].includes(w))
     .slice(0, 4);
 
   if (!cleaned.length) return [];
@@ -112,6 +175,17 @@ function extractN8nReply(payload) {
   return '';
 }
 
+function buildChatMessages({ systemPrompt, history, message }) {
+  return [
+    { role: 'system', content: systemPrompt },
+    ...history.map((m) => ({
+      role: m.role === 'assistant' ? 'assistant' : 'user',
+      content: String(m.content || '').slice(0, 4000),
+    })),
+    { role: 'user', content: message },
+  ];
+}
+
 async function callN8nWebhook({ config, sessionId, message, history, mode, studentContext }) {
   const headers = {
     'Content-Type': 'application/json',
@@ -130,8 +204,8 @@ async function callN8nWebhook({ config, sessionId, message, history, mode, stude
       message,
       history,
       mode: mode || 'general',
-      model: config.model,
-      systemPrompt: SYSTEM_PROMPT,
+      model: config.ollamaModel,
+      systemPrompt: buildEffectiveSystemPrompt(mode),
       studentContext: studentContext || null,
     }),
     signal: AbortSignal.timeout(config.timeoutMs || 90000),
@@ -157,26 +231,23 @@ async function callN8nWebhook({ config, sessionId, message, history, mode, stude
   return {
     reply,
     provider: 'n8n',
-    model: parsed?.model || config.model,
+    model: parsed?.model || config.ollamaModel,
     suggestedFollowUps: Array.isArray(parsed?.suggestedFollowUps) ? parsed.suggestedFollowUps : undefined,
   };
 }
 
-async function callDirectOllama({ config, message, history }) {
-  const messages = [
-    { role: 'system', content: SYSTEM_PROMPT },
-    ...history.map((m) => ({
-      role: m.role === 'assistant' ? 'assistant' : 'user',
-      content: String(m.content || '').slice(0, 4000),
-    })),
-    { role: 'user', content: message },
-  ];
+async function callDirectOllama({ config, message, history, mode }) {
+  const messages = buildChatMessages({
+    systemPrompt: buildEffectiveSystemPrompt(mode),
+    history,
+    message,
+  });
 
   const response = await fetch(`${config.ollamaBaseUrl}/api/chat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      model: config.model,
+      model: config.ollamaModel,
       messages,
       stream: false,
     }),
@@ -196,8 +267,146 @@ async function callDirectOllama({ config, message, history }) {
   return {
     reply,
     provider: 'ollama',
-    model: data?.model || config.model,
+    model: data?.model || config.ollamaModel,
   };
+}
+
+async function callOpenAiCompatibleChat({ endpoint, apiKey, model, systemPrompt, message, history, timeoutMs, provider }) {
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+    },
+    body: JSON.stringify({
+      model,
+      messages: buildChatMessages({ systemPrompt, history, message }),
+      temperature: 0.5,
+      max_tokens: 4096,
+    }),
+    signal: AbortSignal.timeout(timeoutMs || 60000),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`${provider} API responded with HTTP ${response.status}${errText ? `: ${errText.slice(0, 180)}` : ''}`);
+  }
+
+  const data = await response.json();
+  const reply = String(data?.choices?.[0]?.message?.content || '').trim();
+  if (!reply) {
+    throw new Error(`${provider} returned an empty message payload`);
+  }
+  return {
+    reply,
+    provider,
+    model: data?.model || model,
+  };
+}
+
+async function callGeminiChat({ config, message, history, mode }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(config.geminiModel)}:generateContent?key=${encodeURIComponent(config.geminiApiKey)}`;
+  const contents = [
+    ...history.map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: String(m.content || '').slice(0, 4000) }],
+    })),
+    { role: 'user', parts: [{ text: message }] },
+  ];
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      system_instruction: { parts: [{ text: buildEffectiveSystemPrompt(mode) }] },
+      contents,
+      generationConfig: { temperature: 0.5, maxOutputTokens: 1400 },
+    }),
+    signal: AbortSignal.timeout(config.timeoutMs || 60000),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`Gemini API responded with HTTP ${response.status}${errText ? `: ${errText.slice(0, 180)}` : ''}`);
+  }
+
+  const data = await response.json();
+  const reply = String(data?.candidates?.[0]?.content?.parts?.map((p) => p.text).join('') || '').trim();
+  if (!reply) {
+    throw new Error('Gemini returned an empty message payload');
+  }
+  return {
+    reply,
+    provider: 'gemini',
+    model: config.geminiModel,
+  };
+}
+
+async function invokeConfiguredProvider({ config, sessionId, message, history, mode, studentContext, providerOverride }) {
+  const providerName = providerOverride || config.provider;
+  const systemPrompt = buildEffectiveSystemPrompt(mode);
+  if (providerName === 'n8n') {
+    return callN8nWebhook({ config, sessionId, message, history, mode, studentContext });
+  }
+  if (providerName === 'ollama') {
+    return callDirectOllama({ config, message, history, mode });
+  }
+  if (providerName === 'openai') {
+    return callOpenAiCompatibleChat({
+      endpoint: `${config.openaiBaseUrl}/chat/completions`,
+      apiKey: config.openaiApiKey,
+      model: config.openaiModel,
+      systemPrompt,
+      message,
+      history,
+      timeoutMs: config.timeoutMs,
+      provider: 'openai',
+    });
+  }
+  if (providerName === 'groq') {
+    try {
+      return await callOpenAiCompatibleChat({
+        endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+        apiKey: config.groqApiKey,
+        model: config.groqModel,
+        systemPrompt,
+        message,
+        history,
+        timeoutMs: config.timeoutMs,
+        provider: 'groq',
+      });
+    } catch (err) {
+      if (config.groqModel !== 'llama-3.3-70b-versatile') {
+        return callOpenAiCompatibleChat({
+          endpoint: 'https://api.groq.com/openai/v1/chat/completions',
+          apiKey: config.groqApiKey,
+          model: 'llama-3.3-70b-versatile',
+          systemPrompt,
+          message,
+          history,
+          timeoutMs: config.timeoutMs,
+          provider: 'groq',
+        });
+      }
+      throw err;
+    }
+  }
+  if (providerName === 'gemini') {
+    return callGeminiChat({ config, message, history, mode });
+  }
+  if (providerName === 'huggingface') {
+    return callOpenAiCompatibleChat({
+      endpoint: 'https://router.huggingface.co/v1/chat/completions',
+      apiKey: config.hfToken,
+      model: config.hfModel,
+      systemPrompt,
+      message,
+      history,
+      timeoutMs: config.timeoutMs,
+      provider: 'huggingface',
+    });
+  }
+  throw new Error('No external AI provider configured');
 }
 
 async function generateAssistantReply({ sessionId, message, history = [], mode = 'general', studentContext = null }) {
@@ -207,38 +416,52 @@ async function generateAssistantReply({ sessionId, message, history = [], mode =
   if (!config.configured) {
     return {
       configured: false,
-      provider: 'unconfigured',
-      model: config.model,
-      reply:
-        'The **GNITS AI Learning Assistant** UI is active, and the backend gateway (`/api/assistant/chat`) is ready for your **n8n Webhook + Ollama** connection (`N8N_WEBHOOK_URL` or `OLLAMA_BASE_URL` in `backend/.env`). Once configured on the server, full interactive code walkthroughs, custom MCQs, viva prep, and personalized 30-day study plans will generate live here.' +
-        (relatedTopics.length > 0
-          ? '\n\nMeanwhile, here are matching official syllabus study pages you can explore right now:'
-          : '\n\nYou can continue exploring any tutorial track, 143 syllabus subjects, coding playground, or lab manual across the portal.'),
+      provider: 'assistant-kb',
+      model: 'gnits-academic-kb',
+      reply: buildBuiltInAssistantReply({ message, mode, relatedTopics }),
       relatedTopics,
     };
   }
 
-  if (config.provider === 'n8n') {
+  const providersToTry =
+    config.preferredProvider === 'auto' && Array.isArray(config.fallbackOrder) && config.fallbackOrder.length
+      ? config.fallbackOrder
+      : [config.provider];
+
+  let lastErr = null;
+  for (const providerName of providersToTry) {
     try {
-      const out = await callN8nWebhook({ config, sessionId, message, history, mode, studentContext });
+      const out = await invokeConfiguredProvider({
+        config,
+        sessionId,
+        message,
+        history,
+        mode,
+        studentContext,
+        providerOverride: providerName,
+      });
       return { configured: true, ...out, relatedTopics };
-    } catch (n8nErr) {
-      if (config.preferredProvider === 'auto' && config.ollamaBaseUrl) {
-        console.warn('[aiAssistantService] n8n webhook failed, falling back to OLLAMA_BASE_URL:', n8nErr.message);
-        const fallbackOut = await callDirectOllama({ config, message, history });
-        return { configured: true, ...fallbackOut, relatedTopics };
-      }
-      throw n8nErr;
+    } catch (err) {
+      lastErr = err;
+      console.warn(`[aiAssistantService] ${providerName} failed (${err.message})`);
     }
   }
 
-  const out = await callDirectOllama({ config, message, history });
-  return { configured: true, ...out, relatedTopics };
+  if (config.preferredProvider === 'auto') {
+    return {
+      configured: false,
+      provider: 'assistant-kb',
+      model: 'gnits-academic-kb',
+      reply: buildBuiltInAssistantReply({ message, mode, relatedTopics }),
+      relatedTopics,
+    };
+  }
+
+  throw lastErr || new Error('Unable to generate assistant response');
 }
 
 module.exports = {
   SYSTEM_PROMPT,
   getAssistantConfig,
-  findRelatedLearningTopics,
   generateAssistantReply,
 };

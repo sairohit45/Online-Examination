@@ -387,8 +387,8 @@ export default function AiAssistantWidget() {
                 </Typography>
                 <Typography variant="caption" sx={{ color: 'rgba(224,242,254,0.85)', fontWeight: 600 }}>
                   {status?.configured
-                    ? `Connected • ${status.provider.toUpperCase()} (${status.model})`
-                    : 'Ollama & n8n Modular Interface'}
+                    ? `Live AI • ${status.provider.toUpperCase()} (${status.model})`
+                    : 'Smart Academic Assistant'}
                 </Typography>
               </Box>
             </Stack>

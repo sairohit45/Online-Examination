@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const { getUnifiedCatalog } = require('../data/catalog');
 const { stripInternalAuditFields } = require('../middleware/learningAuth');
 const { buildAcademicPrompt } = require('../services/ollamaService');
-const { getAssistantConfig } = require('../services/aiAssistantService');
+const { getAssistantConfig, generateAssistantReply } = require('../services/aiAssistantService');
 const { enrichTopicPayload } = require('../services/topicKnowledgeEnricher');
 
 test('Unified syllabus catalog covers CSE, CSD, and CSM offerings across semesters with electives flagged', () => {
@@ -132,19 +132,41 @@ test('stripInternalAuditFields recursively removes all restricted academic metad
   assert.equal(clean.nested.credits, undefined);
 });
 
-test('aiAssistantService resolves server-to-server provider config cleanly without exposing secrets', () => {
-  const prevWebhook = process.env.N8N_WEBHOOK_URL;
-  const prevOllama = process.env.OLLAMA_BASE_URL;
-  const prevModel = process.env.OLLAMA_MODEL;
-  const prevProvider = process.env.AI_PROVIDER;
+test('aiAssistantService resolves server-to-server provider config cleanly without exposing secrets', async () => {
+  const keys = [
+    'N8N_WEBHOOK_URL',
+    'OLLAMA_BASE_URL',
+    'OLLAMA_MODEL',
+    'AI_PROVIDER',
+    'GROQ_API_KEY',
+    'GROQ_MODEL',
+    'GEMINI_API_KEY',
+    'OPENAI_API_KEY',
+    'HF_TOKEN',
+    'HUGGINGFACE_API_KEY',
+  ];
+  const saved = Object.fromEntries(keys.map((k) => [k, process.env[k]]));
 
   try {
-    delete process.env.N8N_WEBHOOK_URL;
-    delete process.env.OLLAMA_BASE_URL;
-    delete process.env.AI_PROVIDER;
+    for (const k of keys) delete process.env[k];
     const unconf = getAssistantConfig();
     assert.equal(unconf.configured, false);
     assert.equal(unconf.provider, 'unconfigured');
+
+    // Built-in ChatGPT-style responder answers general & syllabus questions cleanly even when no API key is set
+    const introReply = await generateAssistantReply({ sessionId: 'test', message: 'introduce yourself' });
+    assert.ok(introReply.reply.includes('GNITS AI Learning Assistant'));
+    assert.ok(!introReply.reply.includes('N8N_WEBHOOK_URL'));
+
+    const gptReply = await generateAssistantReply({ sessionId: 'test', message: 'what is chatgpt' });
+    assert.ok(gptReply.reply.toLowerCase().includes('transformer'));
+
+    process.env.GROQ_API_KEY = 'gsk_test_key';
+    const groqCfg = getAssistantConfig();
+    assert.equal(groqCfg.configured, true);
+    assert.equal(groqCfg.provider, 'groq');
+    assert.equal(groqCfg.model, 'openai/gpt-oss-120b');
+    delete process.env.GROQ_API_KEY;
 
     process.env.N8N_WEBHOOK_URL = 'https://n8n.example.com/webhook/gnits-ai';
     process.env.OLLAMA_MODEL = 'qwen2.5-coder';
@@ -153,14 +175,10 @@ test('aiAssistantService resolves server-to-server provider config cleanly witho
     assert.equal(n8nCfg.provider, 'n8n');
     assert.equal(n8nCfg.model, 'qwen2.5-coder');
   } finally {
-    if (prevWebhook !== undefined) process.env.N8N_WEBHOOK_URL = prevWebhook;
-    else delete process.env.N8N_WEBHOOK_URL;
-    if (prevOllama !== undefined) process.env.OLLAMA_BASE_URL = prevOllama;
-    else delete process.env.OLLAMA_BASE_URL;
-    if (prevModel !== undefined) process.env.OLLAMA_MODEL = prevModel;
-    else delete process.env.OLLAMA_MODEL;
-    if (prevProvider !== undefined) process.env.AI_PROVIDER = prevProvider;
-    else delete process.env.AI_PROVIDER;
+    for (const k of keys) {
+      if (saved[k] !== undefined) process.env[k] = saved[k];
+      else delete process.env[k];
+    }
   }
 });
 
