@@ -12,6 +12,7 @@ export const SUBJECTS_CATALOG_PART_2: SubjectPageData[] = [
     detailedExplanation: [
       'The OS kernel creates an isolated execution abstraction called a process (and lightweight threads sharing a process address space). Preemptive schedulers slice CPU bursts across ready processes according to latency, throughput, and fairness criteria.',
       'To protect memory across multiple applications, virtual memory translates logical addresses via page tables to physical RAM frames. When processes share locks or files simultaneously, careful synchronization using mutexes and semaphores prevents race conditions and circular deadlocks.',
+      'Scheduling questions become clearer when every process is tracked with arrival, first-run, and completion times. From those values, response time, waiting time, and turnaround time can be calculated consistently and used to compare fairness against throughput.',
     ],
     learningObjectives: [
       'Compare CPU scheduling algorithms (FCFS, SJF, SRTF, Priority, Round Robin) using turnaround and waiting metrics.',
@@ -109,6 +110,7 @@ print(round_robin([("P1", 5), ("P2", 3), ("P3", 2)], quantum=2))`,
     detailedExplanation: [
       'Layered models (the 7-layer OSI reference and 4/5-layer TCP/IP stack) separate hardware modulation from network addressing (IPv4/IPv6), end-to-end transport reliability (TCP/UDP), and application protocols (HTTP/DNS/SMTP).',
       'Every browser visit begins with DNS resolution to translate a hostname into an IP address, establishes a reliable TCP connection via the 3-way handshake, negotiates encryption over TLS for HTTPS, and exchanges structured HTTP request/response messages.',
+      'When a network request fails, check the layers in order: name resolution, IP reachability, transport connection, TLS certificate, and finally the application response. This narrows the cause instead of treating every failure as an HTTP problem.',
     ],
     learningObjectives: [
       'Map protocols, headers, and devices cleanly to OSI and TCP/IP layers.',
@@ -199,6 +201,7 @@ Usable hosts: 62 (192.168.10.1 .. 192.168.10.62)`,
     detailedExplanation: [
       'Procedural scripts struggle once dozens of functions mutate shared global variables. Encapsulation bundles data and validation invariants behind private fields and cohesive public methods so illegal states cannot leak into callers.',
       'Abstraction hides internal implementation behind clean interfaces, inheritance models genuine "is-a" specializations, and runtime polymorphism enables extensible modules where callers invoke uniform contracts without conditional switch chains.',
+      'For example, a payment or grading workflow can depend on a small shared interface while separate classes implement different policies. Composition is often safer than inheritance when a behavior may be swapped independently or reused by unrelated classes.',
     ],
     learningObjectives: [
       'Apply Encapsulation, Abstraction, Inheritance, and Polymorphism in Java, C++, and Python.',
@@ -305,6 +308,7 @@ public class AssessmentPolicy {
     detailedExplanation: [
       'Unlike hard-coded conditional rules, supervised learning minimizes a loss function over labeled training examples (regression for continuous outputs, classification for discrete labels), while unsupervised learning discovers hidden clusters or low-dimensional manifolds from unlabeled features.',
       'Reliable ML engineering depends heavily on evaluation hygiene: splitting data strictly into training, validation, and held-out test sets, computing scalers or encoders ONLY on training splits to prevent data leakage, and inspecting precision/recall/F1 alongside accuracy on imbalanced datasets.',
+      'A model is useful only if its evaluation resembles the data it will meet later. Keep the final test set untouched during model selection, compare against a simple baseline, and choose metrics based on the cost of false positives and false negatives.',
     ],
     learningObjectives: [
       'Differentiate supervised (regression/classification), unsupervised (clustering/PCA), and reinforcement learning.',
@@ -390,6 +394,7 @@ print(f"Precision={precision:.2f}, Recall={recall:.2f}, F1={f1:.2f}")`,
     detailedExplanation: [
       'Classical AI formulates problem solving as searching a state-space graph from an initial state to a goal state. Uninformed algorithms (BFS, DFS, Uniform-Cost Search) explore systematically without domain clues, whereas informed algorithms like Greedy Best-First Search and A* leverage heuristic estimates h(n).',
       'In competitive two-player environments, Minimax evaluates optimal opponent responses across game trees while Alpha-Beta pruning eliminates provably irrelevant branches. Logical inference, Bayesian uncertainty reasoning, and Constraint Satisfaction complete the classical AI toolkit.',
+      'For A*, keep the two costs separate: g(n) is the cost already paid and h(n) estimates the remaining distance. The priority f(n) = g(n) + h(n) balances progress with promise, while an admissible heuristic preserves the shortest-path guarantee.',
     ],
     learningObjectives: [
       'Formalize problems via PEAS descriptors, states, actions, transition models, and goal tests.',
@@ -489,6 +494,7 @@ print("Shortest steps:", astar(grid, (0, 0), (2, 0)))`,
     detailedExplanation: [
       'A web platform succeeds only when frontend UX and backend APIs cooperate cleanly: semantic landmarks (<header>, <nav>, <main>, <article>, <footer>) empower search crawlers and screen readers, while mobile-first CSS and code splitting safeguard Core Web Vitals (LCP, INP, CLS).',
       'On the server side, Express REST endpoints validate inputs cleanly, return accurate HTTP status semantics (200/201, 400 validation, 401 unauthenticated, 403 forbidden, 404 not found, 429 rate-limited), enforce explicit CORS origin allowlists, and protect relational data via parameterized queries.',
+      'A typical request travels from an accessible interface to an API, through validation and authorization, and then to stored data. Clear boundaries make failures easier to explain: the browser handles presentation, the server enforces trusted rules, and the database preserves durable records.',
     ],
     learningObjectives: [
       'Structure semantic HTML5 documents with proper heading hierarchy, landmarks, and WCAG 2.2 AA navigation.',

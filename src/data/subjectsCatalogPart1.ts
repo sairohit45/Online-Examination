@@ -44,6 +44,7 @@ export const SUBJECTS_CATALOG_PART_1: SubjectPageData[] = [
     detailedExplanation: [
       'A C program begins execution inside main() and organizes instructions into functions with explicit parameter types and return values. Because arguments are passed by value by default, pointers (& and *) let functions share or mutate caller state without copying entire arrays or structures.',
       'Unlike managed runtimes, C makes memory lifetimes explicit: local automatic variables reside on the call stack and are reclaimed on return, while heap allocations via malloc/calloc persist until explicitly released with free(). Understanding this model prevents memory leaks, buffer overflows, and segmentation faults.',
+      'When tracing a pointer, follow three questions: which object does it refer to, how many elements are valid from that address, and who is responsible for releasing the storage? Checking those facts before dereferencing is a practical way to prevent out-of-bounds access and use-after-free bugs.',
     ],
     learningObjectives: [
       'Write clean procedural C programs using control flow, loops, and modular header/source functions.',
@@ -158,6 +159,7 @@ int main(void) {
     detailedExplanation: [
       'Modern C++ eliminates manual malloc/free bookkeeping in everyday code through constructors, destructors, and RAII (Resource Acquisition Is Initialization): containers such as std::vector and std::string manage their own buffers deterministically when going out of scope.',
       'Passing large containers by const reference (const vector<int>&) prevents expensive O(N) deep copies during function calls. Meanwhile, STL algorithms (<algorithm>) combined with iterators provide concise, battle-tested implementations of sorting, binary search, and partitioning.',
+      'Container choice should follow the operations the program performs most: vector is a strong default for indexed sequences, map keeps keys ordered, and unordered_map favors average-case lookup speed when order is irrelevant. Pair that choice with the required complexity before optimizing.',
     ],
     learningObjectives: [
       'Distinguish references from pointers and use const-correct parameter passing cleanly.',
@@ -265,6 +267,7 @@ int main() {
     detailedExplanation: [
       'Java source files (.java) compile via javac into platform-independent bytecode (.class) inside the JDK. At runtime, the JVM translates bytecode using a Just-In-Time (JIT) compiler while managing heap allocation and garbage collection automatically.',
       'Because Java passes object references by value, reassigning a parameter reference inside a method leaves the caller untouched, while mutating fields or collections affects the shared object. Understanding String immutability vs. StringBuilder and Collection interfaces (List, Set, Map) prevents classic performance and equality bugs.',
+      'A useful debugging habit is to separate the reference from the object it points to: assigning a new object to a local parameter changes only that local reference, but calling a mutating method can change the shared object. This distinction explains many surprising method-call results.',
     ],
     learningObjectives: [
       'Explain how JDK, JRE, and JVM interact from compilation to bytecode execution.',
@@ -359,6 +362,7 @@ public class WordFrequency {
     detailedExplanation: [
       'Python is dynamically typed yet strongly typed: variable names bind references to typed runtime objects without implicit cross-type coercion between incompatible objects like int and str. Built-in lists, tuples, sets, and dictionaries form the backbone of daily problem solving.',
       'Comprehension expressions, slicing, generator pipelines, and modular packages allow engineers to write concise algorithmic solutions and transition smoothly into vectorized numerical computing with NumPy and tabular processing with Pandas.',
+      'For problem solving, first decide whether data should be ordered, unique, or associated with keys, then choose a list, tuple, set, or dictionary. This makes membership checks and updates easier to reason about and often improves a solution from repeated scans to near-constant-time lookups.',
     ],
     learningObjectives: [
       'Master Python primitive types, slicing, comprehensions, functions, *args/**kwargs, and modules.',
@@ -449,6 +453,7 @@ print(averages)`,
     detailedExplanation: [
       'Choosing the right data structure turns brute-force nested loops into near-instant operations. Arrays provide O(1) indexed access, linked lists offer O(1) node relinking, stacks and queues enforce LIFO/FIFO discipline, trees organize hierarchical data, hash maps give average O(1) lookup, and graphs model arbitrary networks.',
       'Algorithmic design patterns—two pointers, sliding window, binary search on monotonic spaces, divide and conquer, greedy choice, and dynamic programming—allow engineers to prove runtime guarantees via Big-O asymptotic analysis before typing code.',
+      'A strong solution process is to write a simple correct approach first, estimate its cost against the input limits, and then identify repeated work that can be removed. For a fixed-size window, reusing the previous sum avoids recalculating all K values at every position.',
     ],
     learningObjectives: [
       'Evaluate worst-case and amortized Big-O time and space complexity for loops and recursion trees.',
@@ -539,6 +544,7 @@ print("Max sum of size 3:", max_window_sum([2, 1, 5, 1, 3, 2], 3))`,
     detailedExplanation: [
       'Relational databases organize data into normalized tables linked by primary and foreign keys. Normalization (1NF, 2NF, 3NF, BCNF) eliminates redundant attribute repetition so inserts, updates, and deletes do not leave contradictory partial records (anomalies).',
       'When multiple queries read and update shared tables concurrently, ACID transactions (Atomicity, Consistency, Isolation, Durability) and B+ Tree indexes allow applications to combine strict correctness with millisecond query latency.',
+      'Schema design and query writing solve different parts of the same problem: normalization keeps facts consistent, while joins bring related facts together for reports. Indexes should be added for real lookup and join patterns, because each extra index also makes writes more expensive.',
     ],
     learningObjectives: [
       'Design normalized relational schemas cleanly from ER models using keys and functional dependencies.',
