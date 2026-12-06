@@ -441,32 +441,19 @@ export default function Home() {
   /* Top Campus Video Showcase Strip + Welcome Hero Below (matches reference layout) */
   const videoHero = (
     <Box id="home-hero" component="section" sx={{ width: '100%', overflow: 'hidden' }}>
-      {/* Dedicated Uncropped 16:9 Campus Video Banner right below Header */}
+      {/* Dedicated Full-Width Watermark-Cropped Campus Video Banner right below Header */}
       <Box
         sx={{
           position: 'relative',
           width: '100%',
-          background: 'linear-gradient(180deg, #050d1e 0%, #071329 100%)',
+          aspectRatio: { xs: '16 / 7.8', sm: '16 / 7.5', md: '16 / 7.2' },
+          maxHeight: { xs: 'none', md: 540, lg: 600 },
+          overflow: 'hidden',
+          bgcolor: '#050d1e',
           borderBottom: '1px solid rgba(56, 189, 248, 0.22)',
-          py: { xs: 0, md: 1.75 },
-          px: { xs: 0, md: 2 },
         }}
       >
-        <Box
-          sx={{
-            position: 'relative',
-            width: '100%',
-            maxWidth: 920,
-            aspectRatio: '16 / 9',
-            mx: 'auto',
-            overflow: 'hidden',
-            borderRadius: { xs: 0, md: '16px' },
-            border: { xs: 'none', md: '1px solid rgba(56, 189, 248, 0.25)' },
-            boxShadow: { xs: 'none', md: '0 20px 50px rgba(2, 6, 23, 0.65)' },
-          }}
-        >
-          <CampusBackgroundVideo variant="showcase" opacity={1} />
-        </Box>
+        <CampusBackgroundVideo variant="showcase" opacity={1} />
       </Box>
 
       {/* Hero Section Underneath Campus Video */}

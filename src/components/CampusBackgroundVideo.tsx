@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Box, Typography } from '@mui/material';
+import { Box } from '@mui/material';
 import { useBranding } from '@/context/BrandingContext';
 import collegeVideo from '@/assets/college-login-background.mp4.asset.json';
 import gnitsCampusVideo from '../../gnits video.mp4';
@@ -221,53 +221,18 @@ export default function CampusBackgroundVideo({
               setSourceIdx((idx) => idx + 1);
             }}
             sx={{
-              position: 'relative',
+              position: 'absolute',
+              top: 0,
+              left: 0,
               width: '100%',
-              height: '100%',
-              objectFit: variant === 'showcase' ? 'contain' : 'cover',
-              objectPosition: 'center',
-              transform: variant === 'ambient' ? 'scale(1.16)' : 'none',
-              transformOrigin: '50% 0%',
+              height: '115%',
+              objectFit: 'cover',
+              objectPosition: variant === 'showcase' ? '50% 18%' : '50% 14%',
               opacity: videoReady ? opacity : 0,
               transition: 'opacity 0.35s ease',
             }}
           />
         )
-      )}
-
-      {variant === 'showcase' && videoReady && !youtubeId && (
-        <Box
-          sx={{
-            position: 'absolute',
-            right: '1.2%',
-            bottom: '2.2%',
-            width: '25.5%',
-            height: '11.5%',
-            minWidth: 108,
-            minHeight: 26,
-            px: 1.25,
-            borderRadius: '10px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            background: 'linear-gradient(135deg, rgba(7, 19, 41, 0.97) 0%, rgba(15, 41, 82, 0.97) 100%)',
-            border: '1px solid rgba(56, 189, 248, 0.35)',
-            boxShadow: '0 4px 16px rgba(2, 6, 23, 0.55)',
-          }}
-        >
-          <Typography
-            variant="caption"
-            sx={{
-              color: '#e0f2fe',
-              fontWeight: 800,
-              letterSpacing: 0.4,
-              fontSize: { xs: '0.65rem', sm: '0.75rem' },
-              whiteSpace: 'nowrap',
-            }}
-          >
-            GNITS Campus
-          </Typography>
-        </Box>
       )}
     </Box>
   );

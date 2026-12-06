@@ -2,20 +2,20 @@ require('dotenv').config({ path: require('path').join(__dirname, '.env') });
 
 const express = require('express');
 const cors = require('cors');
-const studentRoutes     = require('./routes/student');
-const adminRoutes       = require('./routes/admin');
-const itAdminRoutes     = require('./routes/itadmin');
+const studentRoutes = require('./routes/student');
+const adminRoutes = require('./routes/admin');
+const itAdminRoutes = require('./routes/itadmin');
 const studentAuthRoutes = require('./routes/studentAuth');
 const { router: codingRouter, runCodeHandler } = require('./routes/coding');
-const datasetRoutes     = require('./routes/datasets');
+const datasetRoutes = require('./routes/datasets');
 const mlExecutionRoutes = require('./routes/mlExecution');
-const healthRoutes      = require('./routes/health');
-const learningRoutes    = require('./routes/learning');
+const healthRoutes = require('./routes/health');
+const learningRoutes = require('./routes/learning');
 const { router: learningCurriculumRoutes } = require('./routes/learningCurriculum');
 const learningAdminRoutes = require('./routes/learningAdmin');
-const assistantRoutes   = require('./routes/assistant');
-const contactRoutes     = require('./routes/contact');
-const log               = require('./services/logger');
+const assistantRoutes = require('./routes/assistant');
+const contactRoutes = require('./routes/contact');
+const log = require('./services/logger');
 require('./services/containerCleanup'); // auto-starts cleanup daemon on boot
 
 // Idempotent DB migration: add question_type / options / accepted_answers columns
@@ -266,10 +266,10 @@ app.listen(PORT, async () => {
   try {
     const db = require('./config/db');
     console.log('🔄 Running database schema self-healing checks...');
-    
+
     // 1. Ensure all 7 ML execution tables exist
     console.log('📦 Verifying / creating ML tables...');
-    
+
     await db.query(`
       CREATE TABLE IF NOT EXISTS execution_results (
         id                 INT           NOT NULL AUTO_INCREMENT,
@@ -412,7 +412,7 @@ app.listen(PORT, async () => {
     const [cols] = await db.query('DESCRIBE execution_results').catch(() => [[]]);
     if (cols.length > 0) {
       const colNames = cols.map(c => c.Field);
-      
+
       const missingPatches = [
         { name: 'score', query: 'ALTER TABLE execution_results ADD COLUMN score FLOAT NOT NULL DEFAULT 0' },
         { name: 'ai_suspected', query: 'ALTER TABLE execution_results ADD COLUMN ai_suspected TINYINT(1) NOT NULL DEFAULT 0' },
@@ -441,7 +441,7 @@ app.listen(PORT, async () => {
           console.log('➕ Adding missing "admin_password" column to departments table...');
           await db.query('ALTER TABLE departments ADD COLUMN admin_password VARCHAR(255) NULL');
         }
-        
+
         // Optional seed logins when explicitly provided via environment variables
         if (process.env.SEED_CSE_ADMIN_USER && process.env.SEED_CSE_ADMIN_PASS) {
           await db.query(
@@ -468,7 +468,7 @@ app.listen(PORT, async () => {
         if (cols.length > 0) {
           const yearCol = cols.find(c => c.Field === 'year');
           const semCol = cols.find(c => c.Field === 'semester');
-          
+
           if (yearCol && (!yearCol.Type.toLowerCase().startsWith('varchar') || parseInt(yearCol.Type.replace(/\D/g, ''), 10) < 50)) {
             console.log(`➕ Altering column "year" in ${tableName} table to VARCHAR(50)...`);
             await db.query(`ALTER TABLE ${tableName} MODIFY COLUMN year VARCHAR(50) NOT NULL`);

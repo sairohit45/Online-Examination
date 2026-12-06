@@ -124,19 +124,19 @@ router.get('/history/:sessionId', optionalStudentAuth, async (req, res) => {
     const roll = req.student?.rollNumber || null;
     const [rows] = roll
       ? await db.query(
-          `SELECT id, role, content, provider, model, created_at
+        `SELECT id, role, content, provider, model, created_at
            FROM learning_assistant_messages
            WHERE session_id = ? AND (student_roll = ? OR student_roll IS NULL)
            ORDER BY id ASC LIMIT 60`,
-          [sessionId, roll]
-        )
+        [sessionId, roll]
+      )
       : await db.query(
-          `SELECT id, role, content, provider, model, created_at
+        `SELECT id, role, content, provider, model, created_at
            FROM learning_assistant_messages
            WHERE session_id = ? AND student_roll IS NULL
            ORDER BY id ASC LIMIT 60`,
-          [sessionId]
-        );
+        [sessionId]
+      );
     return res.json({ sessionId, messages: rows });
   } catch {
     return res.json({ sessionId: sanitizeSessionId(req.params.sessionId), messages: [] });
