@@ -10,8 +10,17 @@ const { getUnifiedCatalog } = require('../data/catalog');
 const { stripInternalAuditFields } = require('../middleware/learningAuth');
 const { buildAcademicPrompt } = require('../services/ollamaService');
 const { getAssistantConfig, generateAssistantReply } = require('../services/aiAssistantService');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
 const { enrichTopicPayload } = require('../services/topicKnowledgeEnricher');
-const { FEEDBACK_TABLE_DDL, ensureStudentFeedbackTable } = require('../utils/feedbackTable');
+const {
+  FEEDBACK_TABLE_DDL,
+  ensureStudentFeedbackTable,
+  saveStudentFeedback,
+  listStudentFeedback,
+  deleteStudentFeedback,
+} = require('../utils/feedbackTable');
 
 test('Unified syllabus catalog covers CSE, CSD, and CSM offerings across semesters with electives flagged', () => {
   const catalog = getUnifiedCatalog();
@@ -284,4 +293,42 @@ test('ensureStudentFeedbackTable validates schema DDL, caches per db handle, and
   await assert.rejects(() => ensureStudentFeedbackTable(flakyDb), /Transient DB error/);
   await ensureStudentFeedbackTable(flakyDb);
   assert.equal(flakyCalls, 2);
+
+  // Verify local fallback persistence when MySQL is unavailable locally
+  const tmpFile = path.join(os.tmpdir(), `gnits-feedback-test-${Date.now()}.json`);
+  const offlineDb = {
+    async query() {
+      const err = new Error('connect ECONNREFUSED 127.0.0.1:3306');
+      err.code = 'ECONNREFUSED';
+      throw err;
+    },
+  };
+  try {
+    const saved = await saveStudentFeedback(
+      offlineDb,
+      {
+        rollNumber: '23251A6601',
+        studentName: 'Test Student',
+        department: 'CSE(AI&ML)',
+        year: '3rd Year',
+        section: 'A',
+        message: 'Great coding playground and portal.',
+      },
+      { fallbackFile: tmpFile }
+    );
+    assert.equal(saved.storage, 'local');
+    assert.equal(saved.id, 1);
+
+    const rows = await listStudentFeedback(offlineDb, { fallbackFile: tmpFile });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].rollNumber, '23251A6601');
+
+    const deleted = await deleteStudentFeedback(offlineDb, saved.id, { fallbackFile: tmpFile });
+    assert.equal(deleted, true);
+
+    const afterDelete = await listStudentFeedback(offlineDb, { fallbackFile: tmpFile });
+    assert.equal(afterDelete.length, 0);
+  } finally {
+    fs.rmSync(tmpFile, { force: true });
+  }
 });

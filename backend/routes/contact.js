@@ -7,7 +7,7 @@
 const express = require('express');
 const router = express.Router();
 const db = require('../config/db');
-const { ensureStudentFeedbackTable } = require('../utils/feedbackTable');
+const { saveStudentFeedback } = require('../utils/feedbackTable');
 
 async function sendSupportNotification({ replyTo, subject, textContent }) {
   const BREVO_API_KEY = process.env.BREVO_API_KEY;
@@ -15,6 +15,8 @@ async function sendSupportNotification({ replyTo, subject, textContent }) {
   const SENDER_EMAIL = process.env.BREVO_SENDER_EMAIL || 'noreply@examportal.com';
 
   if (!BREVO_API_KEY || !SUPPORT_TO) return false;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 4000);
   try {
     const resp = await fetch('https://api.brevo.com/v3/smtp/email', {
       method: 'POST',
@@ -30,10 +32,13 @@ async function sendSupportNotification({ replyTo, subject, textContent }) {
         subject,
         textContent,
       }),
+      signal: controller.signal,
     });
     return resp.ok;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 
@@ -113,22 +118,18 @@ router.post('/feedback', async (req, res) => {
       return res.status(400).json({ error: true, message: 'Please enter your feedback message (at least 5 characters).' });
     }
 
-    await ensureStudentFeedbackTable(db);
-    const [result] = await db.query(
-      `INSERT INTO learning_student_feedback (roll_number, student_name, department, year, section, message)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      [
-        rollNumber.slice(0, 64),
-        studentName.slice(0, 150),
-        department.slice(0, 120),
-        year.slice(0, 32),
-        section.slice(0, 32),
-        message.slice(0, 4000),
-      ]
-    );
+    const saved = await saveStudentFeedback(db, {
+      rollNumber,
+      studentName,
+      department,
+      year,
+      section,
+      message,
+    });
 
-    const emailed = await sendSupportNotification({
-      subject: `[GNITS Feedback] ${department} (Year ${year}, Sec ${section}) - ${rollNumber}`,
+    // Notify support asynchronously so the student never waits on external SMTP relays
+    void sendSupportNotification({
+      subject: `[GNITS Feedback] ${department} (${year}, Sec ${section}) - ${rollNumber}`,
       textContent: [
         `Roll Number: ${rollNumber}`,
         `Student Name: ${studentName}`,
@@ -139,12 +140,12 @@ router.post('/feedback', async (req, res) => {
         'Feedback:',
         message,
       ].join('\n'),
-    });
+    }).catch(() => false);
 
     return res.status(201).json({
       success: true,
-      id: result?.insertId || null,
-      emailed,
+      id: saved.id,
+      storage: saved.storage,
       message: 'Thank you! Your feedback has been submitted to IT Admin.',
     });
   } catch (err) {

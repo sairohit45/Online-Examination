@@ -120,16 +120,27 @@ async function postContactEndpoint<T extends Record<string, unknown>>(
   fallbackError: string,
   networkError: string,
 ): Promise<{ error?: boolean; success?: boolean; id?: number | null; message: string }> {
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
   try {
     const res = await fetch(`${BASE_SERVER_URL}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal: controller.signal,
     });
     const data = await res.json().catch(() => ({ error: true, message: fallbackError }));
     if (!res.ok) return { error: true, message: data?.message || fallbackError };
     return data;
-  } catch {
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      return {
+        error: true,
+        message: 'Server timed out while submitting. Please verify the backend server is running and try again.',
+      };
+    }
     return { error: true, message: networkError };
+  } finally {
+    clearTimeout(timeoutId);
   }
 }

@@ -45,6 +45,7 @@ export default function StudentFeedbackForm({
   const [section, setSection] = useState('');
   const [message, setMessage] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [slowRequest, setSlowRequest] = useState(false);
   const [status, setStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const prefilledRef = useRef(false);
@@ -101,34 +102,43 @@ export default function StudentFeedbackForm({
     }
 
     setSubmitting(true);
+    setSlowRequest(false);
     setStatus(null);
+    const slowTimer = setTimeout(() => setSlowRequest(true), 4000);
 
-    const res = await assistantAPI.submitStudentFeedback({
-      rollNumber: trimmedRoll,
-      studentName: trimmedName,
-      department: trimmedDept,
-      year: trimmedYear,
-      section: trimmedSection,
-      message: trimmedMessage,
-    });
+    try {
+      const res = await assistantAPI.submitStudentFeedback({
+        rollNumber: trimmedRoll,
+        studentName: trimmedName,
+        department: trimmedDept,
+        year: trimmedYear,
+        section: trimmedSection,
+        message: trimmedMessage,
+      });
 
-    setSubmitting(false);
-    if (res.error) {
-      setStatus({ type: 'error', text: res.message || 'Unable to submit feedback right now.' });
-      return;
-    }
+      if (res.error) {
+        setStatus({ type: 'error', text: res.message || 'Unable to submit feedback right now.' });
+        return;
+      }
 
-    setStatus({
-      type: 'success',
-      text: res.message || 'Thank you! Your feedback has been submitted to IT Admin.',
-    });
-    setMessage('');
-    if (!student || student.isMaster) {
-      setRollNumber('');
-      setStudentName('');
-      setDepartment('');
-      setYear('');
-      setSection('');
+      setStatus({
+        type: 'success',
+        text: res.message || 'Thank you! Your feedback has been submitted to IT Admin.',
+      });
+      setMessage('');
+      if (!student || student.isMaster) {
+        setRollNumber('');
+        setStudentName('');
+        setDepartment('');
+        setYear('');
+        setSection('');
+      }
+    } catch {
+      setStatus({ type: 'error', text: 'Failed to submit feedback. Please try again.' });
+    } finally {
+      clearTimeout(slowTimer);
+      setSlowRequest(false);
+      setSubmitting(false);
     }
   };
 
@@ -147,7 +157,13 @@ export default function StudentFeedbackForm({
         </Alert>
       )}
 
-      <Stack component="form" onSubmit={handleSubmit} spacing={2}>
+      {slowRequest && submitting && (
+        <Alert severity="info" sx={{ mb: 2.25 }}>
+          Connecting to backend server — please wait a few seconds...
+        </Alert>
+      )}
+
+      <Stack component="form" onSubmit={handleSubmit} noValidate spacing={2}>
         <Grid container spacing={2}>
           <Grid item xs={12} sm={6}>
             <TextField

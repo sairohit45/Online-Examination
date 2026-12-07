@@ -13,21 +13,34 @@ async function fetchITAdmin(endpoint: string, options: RequestInit = {}) {
     ...options.headers,
   };
 
-  const response = await fetch(`${API_BASE_URL}/it-admin${endpoint}`, {
-    ...options,
-    headers,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 15000);
 
-  if (!response.ok) {
-    const payload = await response.json().catch(() => ({ message: 'Request failed' }));
-    if (response.status === 401) {
-      localStorage.removeItem('itAdminToken');
-      window.dispatchEvent(new CustomEvent('itadmin:logout', { detail: payload }));
+  try {
+    const response = await fetch(`${API_BASE_URL}/it-admin${endpoint}`, {
+      ...options,
+      headers,
+      signal: options.signal ?? controller.signal,
+    });
+
+    if (!response.ok) {
+      const payload = await response.json().catch(() => ({ message: 'Request failed' }));
+      if (response.status === 401) {
+        localStorage.removeItem('itAdminToken');
+        window.dispatchEvent(new CustomEvent('itadmin:logout', { detail: payload }));
+      }
+      return payload;
     }
-    return payload;
-  }
 
-  return response.json();
+    return response.json();
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Request timed out while contacting the backend server.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+  }
 }
 
 export interface LookupItem {

@@ -37,6 +37,7 @@ backend/.env
 backend/ml-venv/
 backend/.ml-python-path
 backend/executions/
+backend/data/*.local.json
 
 # Duplicate Backup Archive
 archive_duplicate/

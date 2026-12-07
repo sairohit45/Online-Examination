@@ -55,8 +55,13 @@ export default function ITAdminFeedbackPanel() {
     setLoading(true);
     setError(null);
     try {
-      const data = await itAdminAPI.getFeedback();
-      setItems(Array.isArray(data) ? data : []);
+      const data: any = await itAdminAPI.getFeedback();
+      if (!Array.isArray(data)) {
+        setItems([]);
+        setError(data?.message || 'Unable to load student feedback responses.');
+        return;
+      }
+      setItems(data);
     } catch (err: any) {
       setError(err?.message || 'Failed to load student feedback responses.');
     } finally {
