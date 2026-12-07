@@ -131,20 +131,12 @@ function getAssistantConfig() {
   if (geminiApiKey) autoOrder.push('gemini');
   if (hfToken) autoOrder.push('huggingface');
 
-  // Local services are allowed only outside production.
-  if (
-    n8nWebhookUrl &&
-    isLocalUrl(n8nWebhookUrl) &&
-    process.env.NODE_ENV !== 'production'
-  ) {
+  // Local services are tried after any external / cloud providers (works under PM2 too).
+  if (n8nWebhookUrl && isLocalUrl(n8nWebhookUrl)) {
     autoOrder.push('n8n');
   }
 
-  if (
-    ollamaBaseUrl &&
-    isLocalUrl(ollamaBaseUrl) &&
-    process.env.NODE_ENV !== 'production'
-  ) {
+  if (ollamaBaseUrl && isLocalUrl(ollamaBaseUrl)) {
     autoOrder.push('ollama');
   }
 
