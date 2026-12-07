@@ -34,7 +34,6 @@ import {
   MapPin,
   Phone,
   Search,
-  Send,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -43,8 +42,8 @@ import PublicPageLayout from '@/components/PublicPageLayout';
 import SeoHead from '@/components/SeoHead';
 import AdBanner from '@/components/AdBanner';
 import CampusBackgroundVideo from '@/components/CampusBackgroundVideo';
+import StudentFeedbackForm from '@/components/StudentFeedbackForm';
 import { learningAPI, LearningSubjectSummary } from '@/lib/learning-api';
-import { assistantAPI } from '@/lib/assistant-api';
 import { SUBJECT_PAGES } from '@/data/subjectCatalog';
 import { useThemeContext } from '@/context/ThemeContext';
 import { useStudentAuth } from '@/context/StudentAuthContext';
@@ -277,14 +276,6 @@ const LEARNING_ROADMAPS: RoadmapConfig[] = [
   },
 ];
 
-const ENQUIRY_TOPICS = [
-  'Learning Content & Subject Syllabus Inquiry',
-  'Student Account or Examination Support',
-  'Programming / Coding Lab Environment',
-  'AI Learning Assistant Feedback',
-  'General Portal Enquiry',
-];
-
 interface NormalizedSubjectCard {
   slug: string;
   title: string;
@@ -308,14 +299,6 @@ export default function Home() {
 
   // Per-roadmap active level state
   const [roadmapLevels, setRoadmapLevels] = useState<Record<string, RoadmapLevel>>({});
-
-  // Contact Enquiry Form state
-  const [contactName, setContactName] = useState('');
-  const [contactEmail, setContactEmail] = useState('');
-  const [contactTopic, setContactTopic] = useState(ENQUIRY_TOPICS[0]);
-  const [contactMessage, setContactMessage] = useState('');
-  const [contactStatus, setContactStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [sendingEnquiry, setSendingEnquiry] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -376,49 +359,6 @@ export default function Home() {
   }, [subjects, subjectSearch]);
 
   const displayedSubjects = showAllSubjects ? filteredSubjects : filteredSubjects.slice(0, 5);
-
-  const handleEnquirySubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setContactStatus(null);
-    if (contactName.trim().length < 2) {
-      setContactStatus({ type: 'error', text: 'Please enter your name (at least 2 characters).' });
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail.trim())) {
-      setContactStatus({ type: 'error', text: 'Please enter a valid email address.' });
-      return;
-    }
-    if (contactMessage.trim().length < 10) {
-      setContactStatus({ type: 'error', text: 'Please write an enquiry message of at least 10 characters.' });
-      return;
-    }
-
-    setSendingEnquiry(true);
-    const res = await assistantAPI.submitContactEnquiry({
-      name: contactName.trim(),
-      email: contactEmail.trim(),
-      topic: contactTopic,
-      subject: `${contactTopic} — Homepage Enquiry`,
-      message: contactMessage.trim(),
-    });
-    setSendingEnquiry(false);
-
-    if (res.error) {
-      setContactStatus({
-        type: 'error',
-        text: `${res.message} You can also email us directly at ${SUPPORT_EMAIL}.`,
-      });
-      return;
-    }
-
-    setContactStatus({
-      type: 'success',
-      text: res.message || 'Thank you! Your enquiry has been sent to our support team.',
-    });
-    setContactName('');
-    setContactEmail('');
-    setContactMessage('');
-  };
 
   const structuredData = [
     {
@@ -1182,13 +1122,13 @@ export default function Home() {
         </Grid>
       </Box>
 
-      {/* 8. Contact Us (Information + Location + Live Enquiry Form) */}
+      {/* 8. Contact Us (Information + Location + Student Feedback Form) */}
       <Box id="contact-us" component="section" sx={{ scrollMarginTop: 90, mb: 7 }}>
         <Typography variant="h3" component="h2" sx={{ fontWeight: 900, mb: 0.75, fontSize: { xs: '1.6rem', md: '2rem' } }}>
           Contact Us
         </Typography>
         <Typography variant="body1" sx={{ color: tokens.textSecondary, mb: 3.5 }}>
-          Have questions about courses, exam login, coding labs, or study material? Send us an enquiry directly.
+          Reach out directly via email or mobile number, or share your student feedback with the IT Admin team.
         </Typography>
 
         <Grid container spacing={3}>
@@ -1210,9 +1150,14 @@ export default function Home() {
                   </Box>
                   <Box>
                     <Typography variant="caption" sx={{ color: tokens.textMuted, fontWeight: 700 }}>
-                      Email Support
+                      Email ID
                     </Typography>
-                    <Typography variant="body2" sx={{ fontWeight: 800 }}>
+                    <Typography
+                      component="a"
+                      href={`mailto:${SUPPORT_EMAIL}`}
+                      variant="body2"
+                      sx={{ display: 'block', fontWeight: 800, color: tokens.accent, textDecoration: 'none' }}
+                    >
                       {SUPPORT_EMAIL}
                     </Typography>
                   </Box>
@@ -1230,9 +1175,14 @@ export default function Home() {
                   </Box>
                   <Box>
                     <Typography variant="caption" sx={{ color: tokens.textMuted, fontWeight: 700 }}>
-                      Academic Helpline
+                      Mobile Number
                     </Typography>
-                    <Typography variant="body2" sx={{ fontWeight: 800 }}>
+                    <Typography
+                      component="a"
+                      href={`tel:${SUPPORT_PHONE.replace(/\s+/g, '')}`}
+                      variant="body2"
+                      sx={{ display: 'block', fontWeight: 800, color: tokens.textPrimary, textDecoration: 'none' }}
+                    >
                       {SUPPORT_PHONE}
                     </Typography>
                   </Box>
@@ -1271,89 +1221,7 @@ export default function Home() {
           </Grid>
 
           <Grid item xs={12} md={7}>
-            <Paper sx={{ ...tokens.cardSx, p: 3.5 }}>
-              <Box component="form" onSubmit={handleEnquirySubmit}>
-                <Typography variant="h6" sx={{ fontWeight: 900, mb: 2 }}>
-                  Send an Enquiry
-                </Typography>
-
-                {contactStatus && (
-                  <Alert severity={contactStatus.type} sx={{ mb: 2.25, borderRadius: '12px' }}>
-                    {contactStatus.text}
-                  </Alert>
-                )}
-
-                <Grid container spacing={2}>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
-                      fullWidth
-                      size="small"
-                      label="Full Name"
-                      required
-                      value={contactName}
-                      onChange={(e) => setContactName(e.target.value)}
-                    />
-                  </Grid>
-                  <Grid item xs={12} sm={6}>
-                    <TextField
-                      fullWidth
-                      size="small"
-                      label="Email Address"
-                      type="email"
-                      required
-                      value={contactEmail}
-                      onChange={(e) => setContactEmail(e.target.value)}
-                    />
-                  </Grid>
-                  <Grid item xs={12}>
-                    <TextField
-                      select
-                      fullWidth
-                      size="small"
-                      label="Enquiry Topic"
-                      value={contactTopic}
-                      onChange={(e) => setContactTopic(e.target.value)}
-                    >
-                      {ENQUIRY_TOPICS.map((opt) => (
-                        <MenuItem key={opt} value={opt}>
-                          {opt}
-                        </MenuItem>
-                      ))}
-                    </TextField>
-                  </Grid>
-                  <Grid item xs={12}>
-                    <TextField
-                      fullWidth
-                      multiline
-                      rows={3}
-                      size="small"
-                      label="Your Message"
-                      required
-                      value={contactMessage}
-                      onChange={(e) => setContactMessage(e.target.value)}
-                    />
-                  </Grid>
-                  <Grid item xs={12}>
-                    <Button
-                      type="submit"
-                      variant="contained"
-                      disabled={sendingEnquiry}
-                      endIcon={<Send size={16} />}
-                      sx={{
-                        borderRadius: '12px',
-                        px: 3,
-                        py: 1.1,
-                        textTransform: 'none',
-                        fontWeight: 800,
-                        color: '#ffffff',
-                      }}
-                    >
-                      {sendingEnquiry ? 'Sending...' : 'Submit Enquiry'}
-                    </Button>
-                  </Grid>
-                </Grid>
-              </Box>
-            </Paper>
+            <StudentFeedbackForm />
           </Grid>
         </Grid>
       </Box>

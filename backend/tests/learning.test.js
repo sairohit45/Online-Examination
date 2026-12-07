@@ -11,6 +11,7 @@ const { stripInternalAuditFields } = require('../middleware/learningAuth');
 const { buildAcademicPrompt } = require('../services/ollamaService');
 const { getAssistantConfig, generateAssistantReply } = require('../services/aiAssistantService');
 const { enrichTopicPayload } = require('../services/topicKnowledgeEnricher');
+const { FEEDBACK_TABLE_DDL, ensureStudentFeedbackTable } = require('../utils/feedbackTable');
 
 test('Unified syllabus catalog covers CSE, CSD, and CSM offerings across semesters with electives flagged', () => {
   const catalog = getUnifiedCatalog();
@@ -250,4 +251,37 @@ test('enrichTopicPayload preserves manually authored content while adding subtop
   assert.equal(result.practiceQuestions[0].question_text, 'Manual Q');
   assert.equal(result.subtopicGuides.length, 1);
   assert.equal(result.subtopicGuides[0].anchorId, 'subtopic-bst-insertion');
+});
+
+test('ensureStudentFeedbackTable validates schema DDL, caches per db handle, and retries after failure', async () => {
+  assert.match(FEEDBACK_TABLE_DDL, /CREATE TABLE IF NOT EXISTS learning_student_feedback/);
+  for (const col of ['roll_number', 'student_name', 'department', 'year', 'section', 'message']) {
+    assert.ok(FEEDBACK_TABLE_DDL.includes(col), `DDL missing column: ${col}`);
+  }
+
+  let calls = 0;
+  const mockDb = {
+    async query(sql) {
+      calls += 1;
+      assert.equal(sql, FEEDBACK_TABLE_DDL);
+      return [[]];
+    },
+  };
+
+  await Promise.all([ensureStudentFeedbackTable(mockDb), ensureStudentFeedbackTable(mockDb)]);
+  await ensureStudentFeedbackTable(mockDb);
+  assert.equal(calls, 1);
+
+  let flakyCalls = 0;
+  const flakyDb = {
+    async query() {
+      flakyCalls += 1;
+      if (flakyCalls === 1) throw new Error('Transient DB error');
+      return [[]];
+    },
+  };
+
+  await assert.rejects(() => ensureStudentFeedbackTable(flakyDb), /Transient DB error/);
+  await ensureStudentFeedbackTable(flakyDb);
+  assert.equal(flakyCalls, 2);
 });

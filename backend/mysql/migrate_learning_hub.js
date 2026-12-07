@@ -8,6 +8,7 @@
 'use strict';
 
 const db = require('../config/db');
+const { FEEDBACK_TABLE_DDL } = require('../utils/feedbackTable');
 
 const DDL_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS learning_subjects (
@@ -635,7 +636,8 @@ const DDL_STATEMENTS = [
     message    TEXT NOT NULL,
     created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     INDEX idx_lce_created (created_at)
-  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  FEEDBACK_TABLE_DDL
 ];
 
 async function ensureColumn(table, column, ddl) {

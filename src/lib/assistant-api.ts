@@ -99,17 +99,37 @@ export const assistantAPI = {
     subject: string;
     message: string;
   }): Promise<{ error?: boolean; success?: boolean; message: string }> {
-    try {
-      const res = await fetch(`${BASE_SERVER_URL}/api/contact/enquiry`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json().catch(() => ({ error: true, message: 'Failed to submit enquiry' }));
-      if (!res.ok) return { error: true, message: data?.message || 'Enquiry submission failed' };
-      return data;
-    } catch {
-      return { error: true, message: 'Network error sending enquiry. Please use direct email if backend is offline.' };
-    }
+    return postContactEndpoint('/api/contact/enquiry', payload, 'Failed to submit enquiry', 'Network error sending enquiry. Please use direct email if backend is offline.');
+  },
+
+  async submitStudentFeedback(payload: {
+    rollNumber: string;
+    studentName: string;
+    department: string;
+    year: string;
+    section: string;
+    message: string;
+  }): Promise<{ error?: boolean; success?: boolean; id?: number | null; message: string }> {
+    return postContactEndpoint('/api/contact/feedback', payload, 'Failed to submit feedback', 'Network error submitting feedback. Please try again shortly.');
   },
 };
+
+async function postContactEndpoint<T extends Record<string, unknown>>(
+  path: string,
+  payload: T,
+  fallbackError: string,
+  networkError: string,
+): Promise<{ error?: boolean; success?: boolean; id?: number | null; message: string }> {
+  try {
+    const res = await fetch(`${BASE_SERVER_URL}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json().catch(() => ({ error: true, message: fallbackError }));
+    if (!res.ok) return { error: true, message: data?.message || fallbackError };
+    return data;
+  } catch {
+    return { error: true, message: networkError };
+  }
+}

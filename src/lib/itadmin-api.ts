@@ -131,7 +131,20 @@ export const itAdminAPI = {
   getSettings: () => fetchITAdmin('/settings'),
   saveSettings: (settings: Record<string, string>) =>
     fetchITAdmin('/settings', { method: 'PUT', body: JSON.stringify(settings) }),
+  getFeedback: (): Promise<StudentFeedbackItem[]> => fetchITAdmin('/feedback'),
+  deleteFeedback: (id: number) => fetchITAdmin(`/feedback/${id}`, { method: 'DELETE' }),
 };
+
+export interface StudentFeedbackItem {
+  id: number;
+  rollNumber: string;
+  studentName: string;
+  department: string;
+  year: string;
+  section: string;
+  message: string;
+  createdAt: string;
+}
 
 // ==================== PUBLIC LOOKUP API (no auth) ====================
 const PUBLIC_BASE = API_BASE_URL + '/it-admin/public';

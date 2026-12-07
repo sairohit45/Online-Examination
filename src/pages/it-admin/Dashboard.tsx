@@ -47,6 +47,8 @@ import { useITAdmin } from '@/context/ITAdminContext';
 import { itAdminAPI, LookupItem, SubjectItem } from '@/lib/itadmin-api';
 import ITAdminLayout from '@/components/layouts/ITAdminLayout';
 import ITAdminLearningPanel from '@/components/it-admin/ITAdminLearningPanel';
+import ITAdminFeedbackPanel from '@/components/it-admin/ITAdminFeedbackPanel';
+import { MessageSquare as FeedbackTabIcon } from 'lucide-react';
 import { useBranding } from '@/context/BrandingContext';
 
 // Generic CRUD section component
@@ -669,6 +671,7 @@ export default function ITAdminDashboard() {
               <Tab value="subjects" label="Subjects" icon={<FileTextIcon />} iconPosition="start" />
               <Tab value="students" label="Students" icon={<GraduationCapIcon />} iconPosition="start" />
               <Tab value="learning" label="Learning Hub" icon={<BookOpenIcon />} iconPosition="start" />
+              <Tab value="feedback" label="Feedback" icon={<FeedbackTabIcon size={18} />} iconPosition="start" />
               <Tab value="customization" label="Branding" icon={<SettingsIcon />} iconPosition="start" />
             </Tabs>
           </Box>
@@ -1288,6 +1291,10 @@ export default function ITAdminDashboard() {
 
             <TabPanel value={activeTab} index="learning">
               <ITAdminLearningPanel />
+            </TabPanel>
+
+            <TabPanel value={activeTab} index="feedback">
+              <ITAdminFeedbackPanel />
             </TabPanel>
           </CardContent>
         </Card>

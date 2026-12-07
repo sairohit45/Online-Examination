@@ -2,6 +2,7 @@ const express = require('express');
 const router = express.Router();
 const jwt = require('jsonwebtoken');
 const db = require('../config/db');
+const { ensureStudentFeedbackTable } = require('../utils/feedbackTable');
 
 // ==================== IT ADMIN AUTH ====================
 
@@ -316,6 +317,46 @@ router.put('/settings', itAdminAuth, async (req, res) => {
     res.json({ message: 'Settings updated successfully' });
   } catch (e) {
     res.status(500).json({ message: 'Failed to update settings', error: e.message });
+  }
+});
+
+// ==================== STUDENT FEEDBACK ====================
+router.get('/feedback', itAdminAuth, async (req, res) => {
+  try {
+    await ensureStudentFeedbackTable(db);
+    const [rows] = await db.query(
+      `SELECT id,
+              roll_number AS rollNumber,
+              student_name AS studentName,
+              department,
+              year,
+              section,
+              message,
+              created_at AS createdAt
+       FROM learning_student_feedback
+       ORDER BY created_at DESC, id DESC
+       LIMIT 500`
+    );
+    res.json(rows);
+  } catch (e) {
+    res.status(500).json({ message: 'Failed to fetch student feedback', error: e.message });
+  }
+});
+
+router.delete('/feedback/:id', itAdminAuth, async (req, res) => {
+  const id = Number.parseInt(req.params.id, 10);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: 'Invalid feedback id' });
+  }
+  try {
+    await ensureStudentFeedbackTable(db);
+    const [result] = await db.query('DELETE FROM learning_student_feedback WHERE id = ?', [id]);
+    if (!result || result.affectedRows === 0) {
+      return res.status(404).json({ message: 'Feedback entry not found' });
+    }
+    res.json({ message: 'Feedback deleted successfully' });
+  } catch (e) {
+    res.status(500).json({ message: 'Failed to delete feedback', error: e.message });
   }
 });
 
