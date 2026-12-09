@@ -239,9 +239,8 @@ export default function CodingExams() {
     setExamSettings(newSettings);
     
     try {
-      // Loop out and promise all updates to existing questions
-      await Promise.all(questions.map(q => {
-        let parsed = JSON.parse(q.question);
+      const results = await Promise.all(questions.map(q => {
+        let parsed = safeParseQuestion(q.question);
         parsed.isActive = newSettings.isLive;
         parsed.shuffleLogic = newSettings.shuffleLogic;
         parsed.timer = newSettings.timer;
@@ -264,6 +263,7 @@ export default function CodingExams() {
         };
         return adminAPI.updateQuestion(q.id, payload);
       }));
+      results.forEach(r => assertAdminApiSuccess(r, 'Failed to apply settings.'));
       toast({ title: 'Settings Applied', description: 'All questions in this exam profile have been updated with the new settings.' });
     } catch {
       toast({ title: 'Error', description: 'Failed to apply global settings.', variant: 'destructive' });
@@ -281,7 +281,10 @@ export default function CodingExams() {
           if (!Array.isArray(data)) {
             throw new Error(data?.message || 'Could not load students for this exam context.');
           }
-          const studentsWithMaster = [...data];
+          const studentsWithMaster = [...data].map((s: any) => ({
+            ...s,
+            roll_number: String(s.roll_number || '').trim().toUpperCase(),
+          }));
           const hasMaster = studentsWithMaster.some(s => s.roll_number === '22251A6601');
           if (!hasMaster) {
              studentsWithMaster.unshift({
@@ -305,7 +308,7 @@ export default function CodingExams() {
                 const parsed = JSON.parse(q.question);
                 if (parsed.assignedStudents && Array.isArray(parsed.assignedStudents)) {
                     parsed.assignedStudents.forEach((roll: string) => {
-                        const r = roll.toUpperCase();
+                        const r = String(roll || '').trim().toUpperCase();
                         if (!initialMap[r]) initialMap[r] = [];
                         initialMap[r].push(q.id);
                     });
@@ -365,14 +368,14 @@ export default function CodingExams() {
   const saveStudentAssignments = async () => {
       setLoading(true);
       try {
-          await Promise.all(questions.map(q => {
-             const parsed = JSON.parse(q.question);
+          const results = await Promise.all(questions.map(q => {
+             const parsed = safeParseQuestion(q.question);
              
              // Figure out which students have this question checked in bulkAssignments
              const newAssigned: string[] = [];
              Object.entries(bulkAssignments).forEach(([roll, qIds]) => {
                  if (qIds.includes(q.id)) {
-                     newAssigned.push(roll);
+                     newAssigned.push(roll.toUpperCase());
                  }
              });
              
@@ -395,6 +398,7 @@ export default function CodingExams() {
              };
              return adminAPI.updateQuestion(q.id, payload as any);
           }));
+          results.forEach(r => assertAdminApiSuccess(r, 'Failed to save student assignments.'));
           
           toast({ title: 'Assignments Saved', description: `Questions successfully assigned to selected students.` });
           await handleSearch(); // refresh

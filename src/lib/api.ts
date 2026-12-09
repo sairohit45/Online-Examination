@@ -85,9 +85,75 @@ export const BASE_SERVER_URL = (() => {
 const API_BASE_URL = `${BASE_SERVER_URL}/api`;
 console.log('[api] BASE_SERVER_URL =', BASE_SERVER_URL);
 
+type AuthActor = 'admin' | 'itadmin' | 'student';
+
+/**
+ * Selects the matching bearer token for the active portal/endpoint so a student
+ * session in another browser tab does not override admin requests (or vice versa).
+ */
+function resolveAuthContext(endpointOrPath: string, area: 'api' | 'coding' | 'ml' = 'api'): { token: string | null; actor: AuthActor } {
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+  const cleanPath = String(endpointOrPath || '').toLowerCase();
+
+  const isExplicitAdminEndpoint =
+    cleanPath.startsWith('/admin') ||
+    cleanPath.startsWith('/student-auth/all') ||
+    cleanPath.startsWith('/student-auth/promote') ||
+    (area !== 'api' && (cleanPath === '/stats' || cleanPath.startsWith('/analytics/exam') || cleanPath.startsWith('/plagiarism/')));
+
+  const isExplicitStudentEndpoint =
+    area === 'api' &&
+    (cleanPath.startsWith('/student-auth/login') ||
+      cleanPath.startsWith('/student-auth/register') ||
+      cleanPath.startsWith('/student-auth/available-coding-exams') ||
+      cleanPath.startsWith('/student-auth/previous-scores') ||
+      cleanPath.startsWith('/student-auth/score-details') ||
+      cleanPath.startsWith('/student-auth/coding-score-details') ||
+      cleanPath.startsWith('/student-auth/update-email') ||
+      cleanPath.startsWith('/questions') ||
+      cleanPath.startsWith('/coding-questions') ||
+      cleanPath.startsWith('/submit-exam'));
+
+  if (pathname.startsWith('/it-admin') && !isExplicitStudentEndpoint) {
+    const itToken = localStorage.getItem('itAdminToken');
+    if (itToken) return { token: itToken, actor: 'itadmin' };
+    const admToken = localStorage.getItem('adminToken');
+    if (admToken) return { token: admToken, actor: 'admin' };
+    return { token: null, actor: 'itadmin' };
+  }
+
+  if (isExplicitAdminEndpoint || (pathname.startsWith('/admin') && !isExplicitStudentEndpoint)) {
+    const admToken = localStorage.getItem('adminToken');
+    if (admToken) return { token: admToken, actor: 'admin' };
+    const itToken = localStorage.getItem('itAdminToken');
+    if (itToken) return { token: itToken, actor: 'itadmin' };
+    return { token: null, actor: 'admin' };
+  }
+
+  const stuToken = localStorage.getItem('studentToken');
+  if (stuToken) return { token: stuToken, actor: 'student' };
+  const admToken = localStorage.getItem('adminToken');
+  if (admToken) return { token: admToken, actor: 'admin' };
+  return { token: null, actor: 'student' };
+}
+
+function handleUnauthorized(actor: AuthActor, payload: unknown) {
+  if (actor === 'itadmin') {
+    localStorage.removeItem('itAdminToken');
+    window.dispatchEvent(new CustomEvent('itadmin:logout', { detail: payload }));
+  } else if (actor === 'admin') {
+    localStorage.removeItem('adminToken');
+    window.dispatchEvent(new CustomEvent('admin:logout', { detail: payload }));
+  } else {
+    localStorage.removeItem('studentToken');
+    localStorage.removeItem('studentData');
+    window.dispatchEvent(new CustomEvent('student:logout', { detail: payload }));
+  }
+}
+
 // ==================== GENERIC FETCH ====================
 async function fetchAPI(endpoint: string, options: RequestInit = {}) {
-  const token = localStorage.getItem('studentToken') || localStorage.getItem('adminToken');
+  const { token, actor } = resolveAuthContext(endpoint, 'api');
 
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
@@ -107,9 +173,7 @@ async function fetchAPI(endpoint: string, options: RequestInit = {}) {
     }));
 
     if (response.status === 401) {
-      // Token expired/invalid → force logout everywhere
-      localStorage.removeItem('adminToken');
-      window.dispatchEvent(new CustomEvent('admin:logout', { detail: payload }));
+      handleUnauthorized(actor, payload);
     }
 
     return payload;
@@ -277,7 +341,7 @@ export const studentAPI = {
 const CODING_BASE = `${BASE_SERVER_URL}/api/coding`;
 
 async function codingFetch(path: string, opts: RequestInit = {}) {
-  const token = localStorage.getItem('studentToken') || localStorage.getItem('adminToken') || '';
+  const { token, actor } = resolveAuthContext(path, 'coding');
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -288,10 +352,7 @@ async function codingFetch(path: string, opts: RequestInit = {}) {
   if (!r.ok) {
     const payload = await r.json().catch(() => ({ message: 'Request failed' }));
     if (r.status === 401) {
-      localStorage.removeItem('adminToken');
-      localStorage.removeItem('studentToken');
-      window.dispatchEvent(new CustomEvent('admin:logout', { detail: payload }));
-      window.dispatchEvent(new CustomEvent('student:logout', { detail: payload }));
+      handleUnauthorized(actor, payload);
     }
     throw new Error(payload.message || 'Request failed');
   }
@@ -437,7 +498,7 @@ export const codingAPI = {
 const ML_EXEC_BASE = `${BASE_SERVER_URL}/api/ml-exec`;
 
 async function mlExecFetch(path: string, opts: RequestInit = {}) {
-  const token = localStorage.getItem('studentToken') || localStorage.getItem('adminToken') || '';
+  const { token } = resolveAuthContext(path, 'ml');
   const headers: HeadersInit = {
     'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
