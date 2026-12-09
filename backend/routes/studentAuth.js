@@ -12,15 +12,12 @@ const {
   isMasterConfigured,
   isMasterRoll,
 } = require('../utils/masterStudent');
-<<<<<<< HEAD
 const { matchesStudentContext, normalizeDepartment } = require('../utils/studentContextFilters');
-=======
 const {
   loadExamQuestions,
   countAssignedQuestionsForExam,
   computeCodingExamScore,
 } = require('../utils/codingExamScoring');
->>>>>>> 2f29661 (Show X/Y coding exam scores (2/2, 1/2) in student and admin views)
 
 const otpStore = {}; // Temporary memory store for OTPs
 const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
