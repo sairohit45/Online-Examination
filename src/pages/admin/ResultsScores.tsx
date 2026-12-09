@@ -4,13 +4,15 @@ import {
   Download as DownloadIcon, Delete as DeleteIcon, Search as SearchIcon,
   FilterList as FilterListIcon, Code as CodeIcon, Assessment as AssessmentIcon,
   CheckCircle as CheckCircleIcon, Cancel as CancelIcon,
+  Visibility as VisibilityIcon, ContentCopy as CopyIcon, Check as CheckIcon,
 } from '@mui/icons-material';
+import Editor from '@monaco-editor/react';
 import * as XLSX from 'xlsx';
 
 import { useToast } from '@/hooks/use-toast';
 import { useAdmin } from '@/context/AdminContext';
 import { adminAPI, codingAPI, Response } from '@/lib/api';
-import { summarizeCodingExamSubmissions } from '@/lib/coding-exam-summary';
+import { summarizeCodingExamSubmissions, toMonacoLanguage } from '@/lib/coding-exam-summary';
 import { useLookupData, useLookupSubjectsForFilter } from '@/hooks/use-lookup-data';
 import AdminLayout from '@/components/layouts/AdminLayout';
 
@@ -58,6 +60,14 @@ export default function ResultsScores() {
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(25);
+
+  // Student Code Modal state (for Coding Responses tab)
+  const [codeModalOpen, setCodeModalOpen] = useState(false);
+  const [codeModalStudent, setCodeModalStudent] = useState<{ name: string; rollNumber: string; subject: string } | null>(null);
+  const [codeSubmissions, setCodeSubmissions] = useState<any[]>([]);
+  const [activeCodeIdx, setActiveCodeIdx] = useState(0);
+  const [codeLoading, setCodeLoading] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
 
   // Filters
   const [filterDate, setFilterDate] = useState(() => {
@@ -161,20 +171,35 @@ export default function ResultsScores() {
       const codingList = codingResult && Array.isArray(codingResult.submissions)
         ? codingResult.submissions
         : [];
-      const parsedCoding = summarizeCodingExamSubmissions(codingList).map(summary => ({
-        id: summary.representative.id,
-        roll_number: summary.rollNumber,
-        name: summary.name,
-        department: summary.department,
-        section: summary.section,
-        subject: summary.subject,
-        score: summary.passedCount,
-        total_marks: summary.totalQuestions,
-        tab_switched: summary.tabSwitched,
-        submitted_at: summary.submittedAt,
-        type: 'coding',
-        attempts: summary.attemptCount,
-      }));
+      const subIdMap = new Map<string, number[]>();
+      codingList.forEach((raw: any) => {
+        const rk = String(raw.roll_number || raw.student_id || '').trim().toUpperCase();
+        const ek = String(raw.exam_id || 'practice').trim();
+        const mapKey = `${rk}_${ek}`;
+        const prev = subIdMap.get(mapKey) || [];
+        prev.push(raw.id);
+        subIdMap.set(mapKey, prev);
+      });
+      const parsedCoding = summarizeCodingExamSubmissions(codingList).map(summary => {
+        const rk = String(summary.rollNumber || summary.representative?.student_id || '').trim().toUpperCase();
+        const ek = String(summary.examId || 'practice').trim();
+        return {
+          id: summary.representative.id,
+          exam_id: summary.examId,
+          submission_ids: subIdMap.get(`${rk}_${ek}`) || [summary.representative.id],
+          roll_number: summary.rollNumber,
+          name: summary.name,
+          department: summary.department,
+          section: summary.section,
+          subject: summary.subject,
+          score: summary.passedCount,
+          total_marks: summary.totalQuestions,
+          tab_switched: summary.tabSwitched,
+          submitted_at: summary.submittedAt,
+          type: 'coding',
+          attempts: summary.attemptCount,
+        };
+      });
 
       const updatedData = [...parsedQuiz, ...parsedCoding];
       setResponses(updatedData);
@@ -208,6 +233,40 @@ export default function ResultsScores() {
     localStorage.removeItem('results_filterSubject');
     // Automatically re-apply empty filters to show all
     setTimeout(handleApply, 0);
+  };
+
+  const handleViewCodingSubmission = async (row: any) => {
+    const ids: number[] = Array.isArray(row.submission_ids) && row.submission_ids.length > 0
+      ? row.submission_ids
+      : [row.id];
+    setCodeModalStudent({
+      name: row.name || 'Student',
+      rollNumber: row.roll_number || '',
+      subject: row.subject || 'Coding Assessment',
+    });
+    setCodeSubmissions([]);
+    setActiveCodeIdx(0);
+    setCopiedCode(false);
+    setCodeModalOpen(true);
+    setCodeLoading(true);
+    try {
+      const details = await Promise.all(
+        ids.map((subId) =>
+          codingAPI.getSubmissionDetail(subId)
+            .then((res) => res?.submission)
+            .catch(() => null)
+        )
+      );
+      const valid = details.filter(Boolean);
+      if (valid.length === 0) {
+        toast({ title: 'No Code Found', description: 'Could not load source code for this submission.', variant: 'destructive' });
+      }
+      setCodeSubmissions(valid);
+    } catch {
+      toast({ title: 'Error', description: 'Failed to load student code.', variant: 'destructive' });
+    } finally {
+      setCodeLoading(false);
+    }
   };
 
   const handleDeleteResponse = async (row: any) => {
@@ -589,6 +648,16 @@ export default function ResultsScores() {
                                 onChange={() => handleToggleSelect(key)}
                                 className="w-4 h-4 rounded border-gray-300 dark:border-gray-600 text-[var(--primary)] focus:ring-[var(--primary)] cursor-pointer"
                               />
+                              {(r as any).type === 'coding' && (
+                                <button
+                                  onClick={() => handleViewCodingSubmission(r)}
+                                  className="px-2.5 py-1 hover:bg-blue-100 dark:hover:bg-blue-900/40 rounded-lg transition-colors flex items-center gap-1 text-blue-600 dark:text-blue-400 text-xs font-bold"
+                                  title="View Student Code"
+                                >
+                                  <VisibilityIcon style={{ fontSize: 16 }} />
+                                  <span>View Code</span>
+                                </button>
+                              )}
                               <button onClick={() => handleDeleteResponse(r)}
                                 className="p-2 hover:bg-red-100 dark:hover:bg-red-900/40 rounded-lg transition-colors" title="Delete">
                                 <DeleteIcon className="text-red-600 dark:text-red-400" style={{ fontSize: 18 }} />
@@ -679,6 +748,139 @@ export default function ResultsScores() {
           </div>
         )}
       </div>
+
+      {/* Student Code Viewer Modal */}
+      {codeModalOpen && codeModalStudent && (
+        <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50 p-4">
+          <div className="bg-[var(--surface)] rounded-2xl border border-[var(--border)] shadow-[var(--shadow-large)] max-w-5xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="p-5 border-b border-[var(--border)] flex items-center justify-between flex-shrink-0">
+              <div>
+                <h2 className="text-lg font-bold text-[var(--text-primary)]">Student Submitted Code</h2>
+                <p className="text-sm text-[var(--text-secondary)]">
+                  {codeModalStudent.name} ({codeModalStudent.rollNumber}) • {codeModalStudent.subject}
+                </p>
+              </div>
+              <button
+                onClick={() => setCodeModalOpen(false)}
+                className="p-2 hover:bg-[var(--border)] rounded-lg transition-colors text-[var(--text-primary)]"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
+              {codeSubmissions.length > 0 && (
+                <div className="w-full md:w-64 border-r border-[var(--border)] bg-[rgba(99,102,241,0.02)] overflow-y-auto max-h-[22vh] md:max-h-full flex-shrink-0">
+                  <div className="p-3.5 border-b border-[var(--border)] bg-[var(--surface)]">
+                    <p className="text-xs font-bold text-[var(--text-secondary)] uppercase">
+                      Attempted Questions ({codeSubmissions.length})
+                    </p>
+                  </div>
+                  <div className="flex flex-col">
+                    {codeSubmissions.map((s, i) => (
+                      <button
+                        key={s.id}
+                        onClick={() => { setActiveCodeIdx(i); setCopiedCode(false); }}
+                        className={`p-3.5 text-left border-b border-[var(--border)] transition-colors hover:bg-[rgba(99,102,241,0.05)] ${activeCodeIdx === i ? 'bg-white dark:bg-gray-800 border-l-4 border-l-[var(--primary)] shadow-sm' : ''}`}
+                      >
+                        <p className={`text-sm font-bold truncate ${activeCodeIdx === i ? 'text-[var(--primary)]' : 'text-[var(--text-primary)]'}`}>
+                          {s.question_title || `Question #${s.question_id}`}
+                        </p>
+                        <p className="text-xs text-[var(--text-secondary)] truncate mt-0.5">{s.question_subject || 'Coding'}</p>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-500 uppercase">
+                            {s.language || '-'}
+                          </span>
+                          <span className="text-[10px] font-bold text-[var(--text-secondary)]">{s.score ?? 0}%</span>
+                          <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400">
+                            TC: {s.passed_test_cases || 0}/{s.total_test_cases || 0}
+                          </span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="flex-1 overflow-y-auto p-5">
+                {codeLoading ? (
+                  <div className="h-64 flex flex-col items-center justify-center gap-3 text-[var(--text-secondary)]">
+                    <div className="w-7 h-7 border-2 border-[var(--primary)] border-t-transparent rounded-full animate-spin" />
+                    <span className="text-sm font-medium">Loading student code...</span>
+                  </div>
+                ) : codeSubmissions.length === 0 ? (
+                  <div className="h-64 flex items-center justify-center text-sm text-[var(--text-secondary)]">
+                    No source code found for this submission.
+                  </div>
+                ) : (() => {
+                  const cur = codeSubmissions[activeCodeIdx] || codeSubmissions[0];
+                  return (
+                    <div className="space-y-4">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h3 className="text-sm font-bold text-[var(--text-primary)]">
+                            {cur.question_title || `Question #${cur.question_id}`}
+                          </h3>
+                          <p className="text-xs text-[var(--text-secondary)]">
+                            Status: <span className="font-semibold">{cur.status}</span> • Score: <span className="font-semibold">{cur.score}%</span> • Test Cases: <span className="font-semibold">{cur.passed_test_cases || 0}/{cur.total_test_cases || 0}</span>
+                          </p>
+                        </div>
+                        <button
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(cur.code || '');
+                              setCopiedCode(true);
+                              setTimeout(() => setCopiedCode(false), 1800);
+                            } catch {}
+                          }}
+                          disabled={!cur.code}
+                          className="px-3 py-1.5 text-xs font-bold rounded-lg border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--border)] disabled:opacity-40 flex items-center gap-1.5"
+                        >
+                          {copiedCode ? <CheckIcon style={{ fontSize: 14 }} /> : <CopyIcon style={{ fontSize: 14 }} />}
+                          <span>{copiedCode ? 'Copied' : 'Copy Code'}</span>
+                        </button>
+                      </div>
+
+                      <div className="h-[46vh] border border-[var(--border)] rounded-xl overflow-hidden bg-[#1e1e1e]">
+                        <Editor
+                          height="100%"
+                          language={toMonacoLanguage(cur.language)}
+                          value={cur.code || '// No source code recorded for this submission.'}
+                          theme="vs-dark"
+                          options={{
+                            readOnly: true,
+                            minimap: { enabled: false },
+                            fontSize: 13,
+                            lineNumbers: 'on',
+                            scrollBeyondLastLine: false,
+                          }}
+                        />
+                      </div>
+
+                      {cur.stdout && (
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)] mb-1">Output</p>
+                          <pre className="bg-[#0d0d0f] border border-[rgba(42,255,255,0.15)] rounded-xl p-3 text-xs font-mono text-[#22d3ee] overflow-x-auto whitespace-pre-wrap max-h-40 overflow-y-auto">
+                            {cur.stdout}
+                          </pre>
+                        </div>
+                      )}
+                      {cur.stderr && (
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-wider text-red-400 mb-1">Error / Stderr</p>
+                          <pre className="bg-[#0d0d0f] border border-[rgba(248,113,113,0.2)] rounded-xl p-3 text-xs font-mono text-red-400 overflow-x-auto whitespace-pre-wrap max-h-40 overflow-y-auto">
+                            {cur.stderr}
+                          </pre>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </AdminLayout>
   );
 }

@@ -818,7 +818,9 @@ export default function CodingExams() {
                   score: finalStatus === 'success' ? 100 : 0,
                   executionTime: 0,
                   memory: 0,
-                  tabSwitched: forceNavigate
+                  tabSwitched: forceNavigate,
+                  stdout: res.stdout || undefined,
+                  stderr: (res.error ? res.message : res.stderr) || undefined
               });
               toast({ title: 'Submission Logged', description: finalStatus === 'success' ? 'Code is correct. Full marks assigned.' : 'Code execution failed.' });
               const nextSolved: Record<number, 'solved' | 'failed'> = {
@@ -866,6 +868,14 @@ export default function CodingExams() {
       setRunSummary({ passed: passedCount, total: testCases.length });
 
       if (isSub) {
+          const combinedStdout = detailedResults
+            .map((r: any) => r.actualOutput ? `TC ${r.testCase}: ${r.actualOutput}` : '')
+            .filter(Boolean)
+            .join('\n');
+          const combinedStderr = detailedResults
+            .map((r: any) => r.error ? `TC ${r.testCase}: ${r.error}` : '')
+            .filter(Boolean)
+            .join('\n');
           await codingAPI.saveSubmission({
               studentId: String(student.id),
               questionId: String(curQ.id),
@@ -877,7 +887,9 @@ export default function CodingExams() {
               score: Math.round((passedCount / testCases.length) * 100),
               executionTime: 0,
               memory: 0,
-              tabSwitched: forceNavigate
+              tabSwitched: forceNavigate,
+              stdout: combinedStdout || undefined,
+              stderr: combinedStderr || undefined
           });
           toast({ title: 'Submission Logged', description: `Result: ${passedCount}/${testCases.length} test cases passed.` });
           const nextSolved: Record<number, 'solved' | 'failed'> = {

@@ -25,12 +25,14 @@ import {
   Download as DownloadIcon,
   Delete as DeleteIcon,
   Search as SearchIcon,
-  Close as CloseIcon
+  Close as CloseIcon,
+  ContentCopy as CopyIcon,
+  Check as CheckIcon
 } from '@mui/icons-material';
 import Editor from '@monaco-editor/react';
 
 import { codingAPI, mlExecAPI } from '@/lib/api';
-import { summarizeCodingExamSubmissions } from '@/lib/coding-exam-summary';
+import { summarizeCodingExamSubmissions, toMonacoLanguage } from '@/lib/coding-exam-summary';
 import { useAdmin } from '@/context/AdminContext';
 import { useToast } from '@/hooks/use-toast';
 import { useLookupData, useLookupSubjectsForFilter } from '@/hooks/use-lookup-data';
@@ -48,6 +50,8 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
   const [selectedSub, setSelectedSub] = useState<any>(null);
   const [activeSubIdx, setActiveSubIdx] = useState(0);
   const [codeModalOpen, setCodeModalOpen] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
   // Pagination states
@@ -179,28 +183,56 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
   }, [filteredSubmissions, currentPage, itemsPerPage]);
 
   const handleViewCode = async (sub: any) => {
+    setMlExecData(null);
+    setCopiedCode(false);
     if (sub.isAggregated) {
-        const group = submissions.filter(s => s.roll_number === sub.roll_number && s.exam_id === sub.exam_id);
+        const rollKey = (x: any) => String(x.roll_number || x.student_id || '').trim().toUpperCase();
+        const examKey = (x: any) => String(x.exam_id || '').trim();
+        const baseGroup = submissions.filter(
+          s => rollKey(s) === rollKey(sub) && examKey(s) === examKey(sub)
+        );
+        const group = baseGroup.length > 0 ? baseGroup : [sub];
+
         setSelectedSub({ ...sub, group });
         setActiveSubIdx(0);
-        setMlExecData(null);
+        setEditingScore(String(group[0]?.score ?? ''));
         setCodeModalOpen(true);
-        // Fetch ML execution for first question in group
-        const first = group[0];
-        if (first) fetchMlExec(first.student_id, first.question_id, first.exam_id);
+        setDetailLoading(true);
+        try {
+          const detailedGroup = await Promise.all(
+            group.map((s) =>
+              codingAPI.getSubmissionDetail(s.id)
+                .then((res) => (res?.submission ? { ...s, ...res.submission } : s))
+                .catch(() => s)
+            )
+          );
+          setSelectedSub((prev: any) => prev ? { ...prev, group: detailedGroup } : prev);
+          const first = detailedGroup[0];
+          if (first) {
+            setEditingScore(String(first.score ?? ''));
+            fetchMlExec(first.student_id, first.question_id, first.exam_id);
+          }
+        } finally {
+          setDetailLoading(false);
+        }
         return;
     }
 
+    setDetailLoading(true);
     try {
       const res = await codingAPI.getSubmissionDetail(sub.id);
+      if (!res?.submission) {
+        throw new Error(res?.error || 'Submission details not found');
+      }
       setSelectedSub(res.submission);
       setActiveSubIdx(0);
-      setEditingScore(String(res.submission.score));
-      setMlExecData(null);
+      setEditingScore(String(res.submission.score ?? ''));
       setCodeModalOpen(true);
       fetchMlExec(res.submission.student_id, res.submission.question_id, res.submission.exam_id);
     } catch {
       toast({ title: 'Error', description: 'Failed to fetch submission details', variant: 'destructive' });
+    } finally {
+      setDetailLoading(false);
     }
   };
 
@@ -459,13 +491,14 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                         {new Date(sub.created_at).toLocaleString()}
                       </td>
                       <td className="px-6 py-4">
-                        <div className="flex gap-2">
+                        <div className="flex items-center gap-2">
                           <button
                             onClick={() => handleViewCode(sub)}
-                            className="p-2 hover:bg-blue-100 dark:hover:bg-blue-900 rounded-lg transition-colors"
-                            title="View Code"
+                            className="px-2.5 py-1.5 hover:bg-blue-100 dark:hover:bg-blue-900/40 rounded-lg transition-colors flex items-center gap-1 text-blue-600 dark:text-blue-400 text-xs font-bold whitespace-nowrap"
+                            title="View Student Code"
                           >
-                            <VisibilityIcon className="text-blue-600 dark:text-blue-400 text-lg" />
+                            <VisibilityIcon style={{ fontSize: 16 }} />
+                            <span>View Code</span>
                           </button>
                           <button
                             onClick={() => handleDelete(sub.id)}
@@ -563,8 +596,8 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
       {/* Code Modal */}
       {codeModalOpen && selectedSub && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-          <div className="bg-[var(--surface)] rounded-2xl border border-[var(--border)] shadow-[var(--shadow-large)] max-w-4xl w-full mx-4 max-h-[90vh] overflow-hidden">
-            <div className="p-6 border-b border-[var(--border)] flex items-center justify-between">
+          <div className="bg-[var(--surface)] rounded-2xl border border-[var(--border)] shadow-[var(--shadow-large)] max-w-5xl w-full mx-4 max-h-[90vh] flex flex-col overflow-hidden">
+            <div className="p-6 border-b border-[var(--border)] flex items-center justify-between flex-shrink-0">
               <div>
                 <h2 className="text-xl font-bold text-[var(--text-primary)]">Submission Details</h2>
                 <p className="text-[var(--text-secondary)] mt-1">
@@ -578,10 +611,10 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                 ✕
               </button>
             </div>
-            <div className="flex flex-col md:flex-row h-full overflow-hidden">
+            <div className="flex flex-col md:flex-row flex-1 min-h-0 overflow-hidden">
               {/* Question Sidebar for Aggregated View */}
               {selectedSub.group && selectedSub.group.length > 0 && (
-                <div className="w-full md:w-64 border-r border-[var(--border)] bg-[rgba(99,102,241,0.02)] overflow-y-auto max-h-[20vh] md:max-h-full">
+                <div className="w-full md:w-64 border-r border-[var(--border)] bg-[rgba(99,102,241,0.02)] overflow-y-auto max-h-[20vh] md:max-h-full flex-shrink-0">
                   <div className="p-4 border-b border-[var(--border)] bg-[var(--surface)]">
                     <p className="text-xs font-bold text-[var(--text-secondary)] uppercase">Attempted Questions ({selectedSub.group.length})</p>
                   </div>
@@ -591,11 +624,16 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                         key={s.id}
                         onClick={() => {
                             setActiveSubIdx(i);
-                            setEditingScore(String(s.score));
+                            setEditingScore(String(s.score ?? ''));
+                            setMlExecData(null);
+                            setCopiedCode(false);
+                            fetchMlExec(s.student_id, s.question_id, s.exam_id);
                         }}
                         className={`p-4 text-left border-b border-[var(--border)] transition-colors hover:bg-[rgba(99,102,241,0.05)] ${activeSubIdx === i ? 'bg-white dark:bg-gray-800 border-l-4 border-l-[var(--primary)] shadow-sm' : ''}`}
                       >
-                        <p className={`text-sm font-bold ${activeSubIdx === i ? 'text-[var(--primary)]' : 'text-[var(--text-primary)]'}`}>QID: {s.question_id}</p>
+                        <p className={`text-sm font-bold truncate ${activeSubIdx === i ? 'text-[var(--primary)]' : 'text-[var(--text-primary)]'}`}>
+                          {s.question_title || `QID: ${s.question_id}`}
+                        </p>
                         <p className="text-xs text-[var(--text-secondary)] truncate mt-1">{s.question_subject || s.subject || 'Coding Problem'}</p>
                         <div className="flex flex-wrap items-center gap-1.5 mt-2">
                            <span className={`px-2 py-0.5 text-[10px] rounded-full font-bold ${getStatusColor(s.status)}`}>{s.status}</span>
@@ -617,7 +655,7 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                   
                   return (
                     <div className="p-6">
-                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-4">
                         <div>
                           <span className="text-xs font-bold text-[var(--text-secondary)] uppercase">Status</span>
                           <div className={`mt-1 px-2 py-1 text-xs font-medium rounded-full inline-block ${getStatusColor(current.status)}`}>
@@ -672,20 +710,48 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                           </p>
                         </div>
                       </div>
-                      <div className="h-[45vh] border border-[var(--border)] rounded-xl overflow-hidden">
-                        <Editor
-                          height="100%"
-                          language={current.language?.toLowerCase() || 'javascript'}
-                          value={current.code || ''}
-                          theme="vs-dark"
-                          options={{
-                            readOnly: true,
-                            minimap: { enabled: false },
-                            fontSize: 13,
-                            lineNumbers: 'on',
-                            scrollBeyondLastLine: false,
+
+                      <div className="flex items-center justify-between mb-2">
+                        <span className="text-xs font-bold text-[var(--text-secondary)] uppercase">
+                          Submitted Code {current.question_title ? `— ${current.question_title}` : ''}
+                        </span>
+                        <button
+                          onClick={async () => {
+                            try {
+                              await navigator.clipboard.writeText(current.code || '');
+                              setCopiedCode(true);
+                              setTimeout(() => setCopiedCode(false), 1800);
+                            } catch {}
                           }}
-                        />
+                          disabled={!current.code}
+                          className="px-2.5 py-1 text-xs font-bold rounded-md border border-[var(--border)] text-[var(--text-primary)] hover:bg-[var(--border)] disabled:opacity-40 flex items-center gap-1"
+                        >
+                          {copiedCode ? <CheckIcon style={{ fontSize: 14 }} /> : <CopyIcon style={{ fontSize: 14 }} />}
+                          <span>{copiedCode ? 'Copied' : 'Copy Code'}</span>
+                        </button>
+                      </div>
+
+                      <div className="h-[45vh] border border-[var(--border)] rounded-xl overflow-hidden bg-[#1e1e1e]">
+                        {detailLoading ? (
+                          <div className="h-full flex flex-col items-center justify-center text-gray-300 text-sm gap-2">
+                            <div className="w-6 h-6 border-2 border-[var(--primary)] border-t-transparent rounded-full animate-spin" />
+                            <span>Loading student code...</span>
+                          </div>
+                        ) : (
+                          <Editor
+                            height="100%"
+                            language={toMonacoLanguage(current.language)}
+                            value={current.code || '// No source code recorded for this submission.'}
+                            theme="vs-dark"
+                            options={{
+                              readOnly: true,
+                              minimap: { enabled: false },
+                              fontSize: 13,
+                              lineNumbers: 'on',
+                              scrollBeyondLastLine: false,
+                            }}
+                          />
+                        )}
                       </div>
 
                       {/* ── Execution Output Section ── */}

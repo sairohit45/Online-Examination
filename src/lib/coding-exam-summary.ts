@@ -1,3 +1,13 @@
+export function toMonacoLanguage(lang?: string): string {
+  const v = String(lang || '').trim().toLowerCase();
+  if (v === 'js' || v === 'javascript' || v === 'node') return 'javascript';
+  if (v === 'py' || v === 'python' || v === 'python3') return 'python';
+  if (v === 'c++' || v === 'cpp') return 'cpp';
+  if (v === 'c') return 'c';
+  if (v === 'java') return 'java';
+  return v || 'plaintext';
+}
+
 export interface RawCodingSubmission {
   id: number;
   student_id?: string | number;
