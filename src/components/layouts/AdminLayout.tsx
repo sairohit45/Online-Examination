@@ -144,9 +144,26 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ children, onLogout }) => {
   }
 
   const isCollapsed = !drawerOpen;
+  const isDashboard = location.pathname === '/admin/dashboard';
 
   const drawerContent = (
     <div className="flex flex-col h-full overflow-hidden">
+      {!isDashboard && (
+        <div className={`px-3 pt-3 pb-1 flex items-center ${isCollapsed ? 'justify-center' : 'justify-between'}`}>
+          {!isCollapsed && (
+            <span className="text-xs font-extrabold uppercase tracking-wider text-[var(--text-secondary)] px-1">
+              Admin Menu
+            </span>
+          )}
+          <button
+            onClick={handleDrawerToggle}
+            title={drawerOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+            className="p-2 rounded-xl text-[var(--text-secondary)] hover:text-[var(--primary)] hover:bg-[rgba(99,102,241,0.08)] transition-colors"
+          >
+            {drawerOpen ? <CloseIcon style={{ fontSize: 18 }} /> : <MenuIcon style={{ fontSize: 18 }} />}
+          </button>
+        </div>
+      )}
       {/* Nav items */}
       <div className="px-3 flex-1 overflow-y-auto">
         {adminMenu.map((group) => (
@@ -260,123 +277,114 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ children, onLogout }) => {
 
   return (
     <div className="flex min-h-screen bg-[var(--background)]">
-      {/* Top Navbar */}
-      <div
-        className="bg-gradient-to-r from-[var(--primary)] via-blue-500 to-green-500 shadow-lg"
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: '100%',
-          height: '72px',
-          zIndex: 1000,
-          display: 'flex',
-          alignItems: 'center'
-        }}
-      >
+      {/* Top Navbar (only on Dashboard) */}
+      {isDashboard && (
         <div
-          className="flex items-center justify-between px-6 w-full"
+          className="bg-gradient-to-r from-[var(--primary)] via-blue-500 to-green-500 shadow-lg"
           style={{
-            overflow: 'hidden',
-            whiteSpace: 'nowrap'
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            width: '100%',
+            height: '72px',
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center'
           }}
         >
-          {/* Left: Toggle & Marquee */}
-          <div className="flex items-center gap-4 flex-1 overflow-hidden pr-4">
-            <button
-              onClick={handleDrawerToggle}
-              className="bg-[rgba(255,255,255,0.12)] text-white rounded-xl p-2 hover:bg-[rgba(255,255,255,0.22)] border border-[rgba(255,255,255,0.15)] transition-all duration-200 z-10 relative flex-shrink-0"
-            >
-              {drawerOpen ? <CloseIcon style={{ fontSize: 20 }} /> : <MenuIcon style={{ fontSize: 20 }} />}
-            </button>
+          <div
+            className="flex items-center justify-between px-6 w-full"
+            style={{
+              overflow: 'hidden',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            {/* Left: Toggle & Marquee */}
+            <div className="flex items-center gap-4 flex-1 overflow-hidden pr-4 min-w-0">
+              <button
+                onClick={handleDrawerToggle}
+                className="bg-[rgba(255,255,255,0.12)] text-white rounded-xl p-2 hover:bg-[rgba(255,255,255,0.22)] border border-[rgba(255,255,255,0.15)] transition-all duration-200 z-10 relative flex-shrink-0"
+              >
+                {drawerOpen ? <CloseIcon style={{ fontSize: 20 }} /> : <MenuIcon style={{ fontSize: 20 }} />}
+              </button>
 
-            <div className="hidden sm:block flex-1 overflow-hidden relative h-[50px] min-w-[200px] group">
-              <style>{`
-                @keyframes marqueeScroll {
-                  0% { transform: translateX(0); left: 100%; }
-                  100% { transform: translateX(-100%); left: 0; }
-                }
-                .marquee-track { animation: marqueeScroll 22s linear infinite; }
-                .marquee-wrap:hover .marquee-track { animation-play-state: paused; }
-              `}</style>
-              <div className="marquee-wrap h-full overflow-hidden relative">
-                <div
-                  className="marquee-track flex items-center gap-3 absolute top-0 h-full whitespace-nowrap"
-                  style={{ width: 'max-content' }}
-                >
-                  <div className="bg-white p-1 rounded-xl shadow-md flex-shrink-0" style={{ width: 36, height: 36 }}>
-                    <img src={settings.admin_logo || gnitsLogo} alt="GNITS Logo" className="w-full h-full object-contain" />
+              <div className="flex-1 overflow-hidden min-w-0">
+                <div className="portal-marquee-wrap">
+                  <div className="portal-marquee-track">
+                    <div className="bg-white p-1 rounded-xl shadow-md flex-shrink-0" style={{ width: 36, height: 36 }}>
+                      <img src={settings.admin_logo || gnitsLogo} alt="GNITS Logo" className="w-full h-full object-contain" />
+                    </div>
+                    <span
+                      className="text-base sm:text-lg font-extrabold text-white tracking-wide"
+                      style={{ textShadow: '0 0 12px rgba(255,255,255,0.55), 0 0 24px rgba(99,102,241,0.45)' }}
+                    >
+                      {settings.admin_header_title || 'Welcome To GNITS Examination Admin Portal'}
+                    </span>
                   </div>
-                  <span
-                    className="text-base sm:text-lg font-extrabold text-white tracking-wide"
-                    style={{ textShadow: '0 0 12px rgba(255,255,255,0.55), 0 0 24px rgba(99,102,241,0.45)' }}
-                  >
-                    {settings.admin_header_title || 'Welcome To GNITS Examination Admin Portal'}
-                  </span>
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* Right: Theme toggle + Avatar */}
-          <div className="flex items-center gap-2">
-            <ThemeToggle />
-            <button 
-              onClick={handleProfileMenuOpen}
-              className="relative p-[3px] border-[2px] border-[rgba(42,255,255,0.3)] rounded-full hover:border-[rgba(42,255,255,0.6)] transition-all duration-200 hover:scale-105"
-            >
-              <div className="w-8 h-8 bg-gradient-to-br from-[#2affff] to-[#00a8a8] text-[#0f172a] rounded-full flex items-center justify-center font-black text-[0.8rem]">
-                {loginName.slice(0, 2).toUpperCase()}
-              </div>
-            </button>
-            <Menu
-              anchorEl={profileMenuAnchor}
-              open={Boolean(profileMenuAnchor)}
-              onClose={handleProfileMenuClose}
-              onClick={handleProfileMenuClose}
-              PaperProps={{
-                sx: {
-                  background: 'rgba(15, 23, 42, 0.95)',
-                  backdropFilter: 'blur(20px)',
-                  border: '1px solid rgba(42,255,255,0.12)',
-                  borderRadius: '16px',
-                  mt: 1.5,
-                  minWidth: 200,
-                  boxShadow: '0 20px 40px rgba(0,0,0,0.5)',
-                },
-              }}
-              transformOrigin={{ horizontal: 'right', vertical: 'top' }}
-              anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
-            >
-              <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
-                <Typography variant="subtitle2" sx={{ color: '#fff', fontWeight: 800 }}>
-                  {loginName.toUpperCase()}
-                </Typography>
-              </Box>
-              <MenuItem 
-                onClick={handleLogout}
-                sx={{ 
-                  color: '#fff', 
-                  fontWeight: 700, 
-                  borderRadius: '8px',
-                  mx: 1,
-                  my: 0.5,
-                  '&:hover': {
-                    backgroundColor: 'rgba(255,255,255,0.05)'
-                  }
-                }}
+            {/* Right: Theme toggle + Avatar */}
+            <div className="flex items-center gap-2 flex-shrink-0">
+              <ThemeToggle />
+              <button 
+                onClick={handleProfileMenuOpen}
+                className="relative p-[3px] border-[2px] border-[rgba(42,255,255,0.3)] rounded-full hover:border-[rgba(42,255,255,0.6)] transition-all duration-200 hover:scale-105"
               >
-                <LogoutIcon sx={{ mr: 1.5, fontSize: 18 }} />
-                <span>Sign Out</span>
-              </MenuItem>
-            </Menu>
+                <div className="w-8 h-8 bg-gradient-to-br from-[#2affff] to-[#00a8a8] text-[#0f172a] rounded-full flex items-center justify-center font-black text-[0.8rem]">
+                  {loginName.slice(0, 2).toUpperCase()}
+                </div>
+              </button>
+              <Menu
+                anchorEl={profileMenuAnchor}
+                open={Boolean(profileMenuAnchor)}
+                onClose={handleProfileMenuClose}
+                onClick={handleProfileMenuClose}
+                PaperProps={{
+                  sx: {
+                    background: 'rgba(15, 23, 42, 0.95)',
+                    backdropFilter: 'blur(20px)',
+                    border: '1px solid rgba(42,255,255,0.12)',
+                    borderRadius: '16px',
+                    mt: 1.5,
+                    minWidth: 200,
+                    boxShadow: '0 20px 40px rgba(0,0,0,0.5)',
+                  },
+                }}
+                transformOrigin={{ horizontal: 'right', vertical: 'top' }}
+                anchorOrigin={{ horizontal: 'right', vertical: 'bottom' }}
+              >
+                <Box sx={{ px: 2, py: 1.5, borderBottom: '1px solid rgba(255,255,255,0.05)' }}>
+                  <Typography variant="subtitle2" sx={{ color: '#fff', fontWeight: 800 }}>
+                    {loginName.toUpperCase()}
+                  </Typography>
+                </Box>
+                <MenuItem 
+                  onClick={handleLogout}
+                  sx={{ 
+                    color: '#fff', 
+                    fontWeight: 700, 
+                    borderRadius: '8px',
+                    mx: 1,
+                    my: 0.5,
+                    '&:hover': {
+                      backgroundColor: 'rgba(255,255,255,0.05)'
+                    }
+                  }}
+                >
+                  <LogoutIcon sx={{ mr: 1.5, fontSize: 18 }} />
+                  <span>Sign Out</span>
+                </MenuItem>
+              </Menu>
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Sidebar */}
       <div
-        className={`fixed left-0 top-[72px] h-[calc(100vh-72px)] bg-[var(--sidebar-bg)] border-r border-[var(--border)] transition-all duration-300 overflow-hidden z-40 ${isCollapsed ? 'w-20' : 'w-68'
+        className={`fixed left-0 ${isDashboard ? 'top-[72px] h-[calc(100vh-72px)]' : 'top-0 h-screen'} bg-[var(--sidebar-bg)] border-r border-[var(--border)] transition-all duration-300 overflow-hidden z-40 ${isCollapsed ? 'w-20' : 'w-68'
           }`}
       >
         {drawerContent}
@@ -387,12 +395,12 @@ const AdminLayout: React.FC<AdminLayoutProps> = ({ children, onLogout }) => {
         component="main"
         sx={{
           flexGrow: 1,
-          mt: '72px',
+          mt: isDashboard ? '72px' : 0,
           p: { xs: 2, md: 4 },
           width: '100%',
           marginLeft: isMobile ? '0px' : (drawerOpen ? '272px' : '80px'),
           transition: 'margin-left 0.3s cubic-bezier(0.4,0,0.2,1)',
-          minHeight: 'calc(100vh - 72px)',
+          minHeight: isDashboard ? 'calc(100vh - 72px)' : '100vh',
           background: 'radial-gradient(ellipse at 10% 0%, rgba(99,102,241,0.04) 0%, transparent 50%), radial-gradient(ellipse at 90% 100%, rgba(42,255,255,0.03) 0%, transparent 50%)',
         }}
       >

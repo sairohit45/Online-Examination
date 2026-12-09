@@ -23,7 +23,10 @@ const isSuperDept = (d) =>
 // ─────────────────────────────────────────────────────────────────
 // CONSTANTS  –  Judge0 CE (official community server, no API key!)
 // ─────────────────────────────────────────────────────────────────
-const JUDGE0_URL = 'https://ce.judge0.com/submissions?base64_encoded=false&wait=true';
+const rapidApiKey = (process.env.JUDGE0_API_KEY || '').trim();
+const JUDGE0_URL = rapidApiKey
+  ? 'https://judge0-ce.p.rapidapi.com/submissions?base64_encoded=false&wait=true'
+  : 'https://ce.judge0.com/submissions?base64_encoded=false&wait=true';
 
 // Judge0 language IDs — https://ce.judge0.com/languages
 const LANG_MAP = {
@@ -78,9 +81,17 @@ async function runJudge0(sourceCode, langId, stdin) {
     wall_time_limit : WALL_TIME_LIMIT,
   };
 
+  const headers = rapidApiKey
+    ? {
+        'Content-Type': 'application/json',
+        'X-RapidAPI-Key': rapidApiKey,
+        'X-RapidAPI-Host': 'judge0-ce.p.rapidapi.com',
+      }
+    : { 'Content-Type': 'application/json' };
+
   const response = await fetch(JUDGE0_URL, {
     method  : 'POST',
-    headers : { 'Content-Type': 'application/json' },
+    headers,
     body    : JSON.stringify(body),
     // 30s timeout to prevent hanging student sessions during peak load but allow slow Judge0 instances
     signal  : AbortSignal.timeout(30000), 
@@ -102,29 +113,49 @@ async function runJudge0(sourceCode, langId, stdin) {
   };
 }
 
+/** Normalize a single test case entry across possible JSON field names */
+function normalizeTestCase(tc = {}, isHidden = false) {
+  return {
+    input: String(tc?.input ?? tc?.stdin ?? ''),
+    output: String(tc?.output ?? tc?.expected ?? tc?.expectedOutput ?? tc?.expected_output ?? ''),
+    weight: Number(tc?.weight) || 1,
+    isHidden,
+  };
+}
+
 /** Parse test-case array from question JSON field */
 function parseTestCases(questionData, key) {
   const raw = questionData[key];
   if (!raw) return [];
   if (Array.isArray(raw)) return raw;
   if (typeof raw === 'string' && raw.trim().startsWith('[')) {
-    try { return JSON.parse(raw); } catch { return []; }
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
   }
   return [];
 }
 
-/** Resolve test-cases to run: visible + hidden on submit */
-function resolveTestCases(questionData, isSubmit) {
+/** Resolve test-cases to run: visible + hidden when submitting or includeHidden is set */
+function resolveTestCases(questionData, isSubmit, includeHidden = false) {
   const visible = parseTestCases(questionData, 'testCases')
     .concat(parseTestCases(questionData, 'cases'))
+    .concat(parseTestCases(questionData, 'visible_test_cases'))
+    .map(tc => normalizeTestCase(tc, false))
     // de-dup – prefer testCases over cases if both exist
-    .filter((tc, idx, arr) => arr.findIndex(x => x.input === tc.input) === idx);
+    .filter((tc, idx, arr) => arr.findIndex(x => x.input === tc.input && x.output === tc.output) === idx);
 
   const hidden = parseTestCases(questionData, 'hiddenCases')
-    .map(tc => ({ ...tc, isHidden: true }));
+    .concat(parseTestCases(questionData, 'hidden_test_cases'))
+    .concat(parseTestCases(questionData, 'hiddenTestCases'))
+    .map(tc => normalizeTestCase(tc, true))
+    .filter((tc, idx, arr) => arr.findIndex(x => x.input === tc.input && x.output === tc.output) === idx);
 
-  const all = isSubmit ? [...visible, ...hidden] : visible;
-  return all.length ? all : [{ input: '', output: '' }];
+  const all = (isSubmit || includeHidden) ? [...visible, ...hidden] : visible;
+  return all.length ? all : [{ input: '', output: '', weight: 1, isHidden: false }];
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -132,7 +163,7 @@ function resolveTestCases(questionData, isSubmit) {
 //     POST /api/coding/run-code and POST /api/execute
 //
 //  Body: { code, source_code, language, language_id, questionId, isSubmit=false,
-//          studentId?, examId?, customInput?, stdin? }
+//          includeHidden=false, studentId?, examId?, customInput?, stdin? }
 // ─────────────────────────────────────────────────────────────────
 
 function normalizeRunPayload(body = {}) {
@@ -140,7 +171,8 @@ function normalizeRunPayload(body = {}) {
     code: body.code || body.source_code || '',
     language: body.language || '',
     questionId: body.questionId || null,
-    isSubmit: body.isSubmit || false,
+    isSubmit: Boolean(body.isSubmit),
+    includeHidden: Boolean(body.includeHidden),
     studentId: body.studentId || null,
     examId: body.examId || null,
     customInput: body.customInput ?? body.stdin ?? null,
@@ -158,7 +190,7 @@ function normalizeRunPayload(body = {}) {
 async function runCodeHandler(req, res) {
   try {
     const payload = normalizeRunPayload(req.body);
-    const { code, language, questionId, isSubmit, customInput, studentId, examId } = payload;
+    const { code, language, questionId, isSubmit, includeHidden, customInput, studentId, examId } = payload;
 
     if (!code || !language) {
       return res.status(400).json({ error: 'code and language are required' });
@@ -179,7 +211,7 @@ async function runCodeHandler(req, res) {
     }
 
     // ── Custom / Run mode (no questionId supplied) ──
-    if (customInput !== null && customInput !== undefined || !questionId) {
+    if ((customInput !== null && customInput !== undefined) || !questionId) {
       const data = await runJudge0(code, langId, customInput || '');
       return res.json({
         customMode   : true,
@@ -204,7 +236,7 @@ async function runCodeHandler(req, res) {
     let questionData = {};
     try { questionData = JSON.parse(rows[0].question); } catch { /**/ }
 
-    const testCases = resolveTestCases(questionData, isSubmit);
+    const testCases = resolveTestCases(questionData, isSubmit, includeHidden);
     const total     = testCases.length;
 
     let passed            = 0;
@@ -277,7 +309,7 @@ async function runCodeHandler(req, res) {
         passed        : currentPass,
         input         : tc.isHidden ? '(hidden)' : (tc.input  || ''),
         expectedOutput: tc.isHidden ? '(hidden)' : (tc.output || ''),
-        actualOutput  : tc.isHidden && !currentPass ? '(hidden)' : stdout,
+        actualOutput  : tc.isHidden ? (currentPass ? 'Passed (hidden)' : '(hidden)') : stdout,
         compileError  : compilerError,
         runtimeError  : runtimeError,
         time          : '0',

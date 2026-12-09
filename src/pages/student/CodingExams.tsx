@@ -636,7 +636,7 @@ export default function CodingExams() {
     const isSub = mode === 'submit';
     isSub ? setIsSubmitting(true) : setIsRunning(true);
     setExecStatus('PENDING');
-    setBottomTab(1);
+    setBottomTab(0);
 
     setMlGraphs([]); setMlImages([]); setMlMetrics({}); setAutoGrade(null); setMlAudio([]);
 
@@ -783,123 +783,113 @@ export default function CodingExams() {
     }
 
 
-    let passedCount = 0;
-    const detailedResults = [];
-    let finalStatus: 'success' | 'error' = 'success';
-    
     try {
-      if (testCases.length === 0) {
-          const res = await studentAPI.runCode({ code, language, stdin: '' });
-          if (res.error) {
-              finalStatus = 'error';
-              detailedResults.push({ testCase: 1, status: 'Error', passed: false, error: res.message });
-          } else if (res.stderr) {
-              finalStatus = 'error';
-              detailedResults.push({ testCase: 1, status: 'Runtime Error', passed: false, error: res.stderr });
-          } else {
-              finalStatus = 'success';
-              detailedResults.push({ testCase: 1, status: 'Accepted', passed: true, actualOutput: res.stdout || 'Success', expectedOutput: 'No output expected' });
-          }
-          
-          setResults(detailedResults);
-          setStatusType(finalStatus);
-          setStatusText(finalStatus === 'success' ? 'Accepted' : 'Failed');
-          setRunSummary({ passed: finalStatus === 'success' ? 1 : 0, total: 1 });
-          
-          if (isSub) {
-              await codingAPI.saveSubmission({
-                  studentId: String(student.id),
-                  questionId: String(curQ.id),
-                  examId: String(selectedExam?.id),
-                  code, language,
-                  status: finalStatus === 'success' ? 'Accepted' : 'Failed',
-                  passedTestCases: 0,
-                  totalTestCases: 0,
-                  score: finalStatus === 'success' ? 100 : 0,
-                  executionTime: 0,
-                  memory: 0,
-                  tabSwitched: forceNavigate,
-                  stdout: res.stdout || undefined,
-                  stderr: (res.error ? res.message : res.stderr) || undefined
-              });
-              toast({ title: 'Submission Logged', description: finalStatus === 'success' ? 'Code is correct. Full marks assigned.' : 'Code execution failed.' });
-              const nextSolved: Record<number, 'solved' | 'failed'> = {
-                ...solvedStatus,
-                [idx]: finalStatus === 'success' ? 'solved' : 'failed',
-              };
-              handlePostSubmissionTransition(idx, nextSolved, forceNavigate);
-          }
-          setIsRunning(false); setIsSubmitting(false);
-          return;
-      }
+      setExecStatus('RUNNING');
+      const evalRes = await codingAPI.runCode({
+        code,
+        language,
+        questionId: curQ.id,
+        isSubmit: isSub,
+        includeHidden: true,
+        studentId: student.id,
+        examId: selectedExam?.id ? String(selectedExam.id) : undefined,
+      });
 
-      for (let i = 0; i < testCases.length; i++) {
-        const tc = testCases[i];
-        const res = await studentAPI.runCode({ code, language, stdin: tc.input });
-        
-        if (res.error) {
-            finalStatus = 'error';
-            detailedResults.push({ testCase: i + 1, status: 'Error', passed: false, error: res.message });
-            break;
-        }
+      const rawResults = Array.isArray(evalRes?.detailedResults) ? evalRes.detailedResults : [];
+      const detailedResults = rawResults.map((r: any) => ({
+        testCase: r.testCase,
+        passed: Boolean(r.passed),
+        status: r.status || (r.passed ? 'Accepted' : 'Wrong Answer'),
+        actualOutput: r.actualOutput || '',
+        expectedOutput: r.expectedOutput || '',
+        error: r.compileError || r.runtimeError || r.error || '',
+        isHidden: Boolean(r.isHidden),
+      }));
 
-        const rawOutput = (res.stdout || '').trim();
-        const expected = (tc.output || '').trim();
-        const isPassed = !res.stderr && rawOutput === expected;
+      const totalCount = Number(evalRes?.total) || detailedResults.length || 1;
+      const passedCount = Number(evalRes?.passed) || 0;
+      const allPassed =
+        evalRes?.result === 'Accepted' &&
+        passedCount >= totalCount &&
+        detailedResults.every((r: any) => r.passed);
+      const finalStatus: 'success' | 'error' = allPassed ? 'success' : 'error';
+      const overallStatusText = allPassed
+        ? 'Accepted'
+        : (evalRes?.result || detailedResults.find((r: any) => !r.passed)?.status || 'Wrong Answer');
 
-        if (isPassed) passedCount++;
-        else finalStatus = 'error';
-
-        detailedResults.push({
-          testCase: i + 1,
-          passed: isPassed,
-          status: isPassed ? 'Accepted' : (res.stderr ? 'Runtime Error' : 'Wrong Answer'),
-          actualOutput: res.stdout || '',
-          expectedOutput: tc.output,
-          error: res.stderr || '',
-        });
-
-        if (!isPassed && isSub) break;
-      }
-
+      setExecStatus(allPassed ? 'SUCCESS' : (overallStatusText === 'Time Limit Exceeded' ? 'TIMEOUT' : 'FAILED'));
       setResults(detailedResults);
       setStatusType(finalStatus);
-      setStatusText(finalStatus === 'success' ? 'Accepted' : 'Failed');
-      setRunSummary({ passed: passedCount, total: testCases.length });
+      setStatusText(overallStatusText);
+      setRunSummary({ passed: passedCount, total: totalCount });
+
+      const firstVisibleOut = detailedResults.find((r: any) => !r.isHidden && r.actualOutput)?.actualOutput || '';
+      const firstErr = detailedResults.find((r: any) => r.error)?.error || '';
+      setCustomOut({ stdout: firstVisibleOut, stderr: firstErr });
+
+      const hiddenFailed = detailedResults.some((r: any) => r.isHidden && !r.passed);
 
       if (isSub) {
-          const combinedStdout = detailedResults
-            .map((r: any) => r.actualOutput ? `TC ${r.testCase}: ${r.actualOutput}` : '')
-            .filter(Boolean)
-            .join('\n');
-          const combinedStderr = detailedResults
-            .map((r: any) => r.error ? `TC ${r.testCase}: ${r.error}` : '')
-            .filter(Boolean)
-            .join('\n');
-          await codingAPI.saveSubmission({
-              studentId: String(student.id),
-              questionId: String(curQ.id),
-              examId: String(selectedExam?.id),
-              code, language,
-              status: finalStatus === 'success' ? 'Accepted' : 'Failed',
-              passedTestCases: passedCount,
-              totalTestCases: testCases.length,
-              score: Math.round((passedCount / testCases.length) * 100),
-              executionTime: 0,
-              memory: 0,
-              tabSwitched: forceNavigate,
-              stdout: combinedStdout || undefined,
-              stderr: combinedStderr || undefined
-          });
-          toast({ title: 'Submission Logged', description: `Result: ${passedCount}/${testCases.length} test cases passed.` });
-          const nextSolved: Record<number, 'solved' | 'failed'> = {
-            ...solvedStatus,
-            [idx]: finalStatus === 'success' ? 'solved' : 'failed',
-          };
-          handlePostSubmissionTransition(idx, nextSolved, forceNavigate);
+        const combinedStdout = detailedResults
+          .map((r: any) => (!r.isHidden && r.actualOutput) ? `TC ${r.testCase}: ${r.actualOutput}` : '')
+          .filter(Boolean)
+          .join('\n');
+        const combinedStderr = detailedResults
+          .map((r: any) => r.error ? `TC ${r.testCase}: ${r.error}` : '')
+          .filter(Boolean)
+          .join('\n');
+
+        await codingAPI.saveSubmission({
+          studentId: String(student.id),
+          questionId: String(curQ.id),
+          examId: String(selectedExam?.id),
+          code,
+          language,
+          status: overallStatusText,
+          passedTestCases: passedCount,
+          totalTestCases: totalCount,
+          score: Math.round((passedCount / Math.max(totalCount, 1)) * 100),
+          executionTime: 0,
+          memory: 0,
+          tabSwitched: forceNavigate,
+          stdout: combinedStdout || undefined,
+          stderr: combinedStderr || undefined,
+        });
+
+        toast({
+          title: allPassed ? 'Submission Logged' : overallStatusText,
+          description: hiddenFailed
+            ? `${passedCount}/${totalCount} test cases passed (failed hidden test case).`
+            : `Result: ${passedCount}/${totalCount} test cases passed.`,
+          variant: allPassed ? 'default' : 'destructive',
+        });
+
+        const nextSolved: Record<number, 'solved' | 'failed'> = {
+          ...solvedStatus,
+          [idx]: allPassed ? 'solved' : 'failed',
+        };
+        handlePostSubmissionTransition(idx, nextSolved, forceNavigate);
+      } else if (hiddenFailed) {
+        toast({
+          title: 'Hidden Test Cases Failed',
+          description: `Visible sample passed, but ${passedCount}/${totalCount} total test cases passed. Hardcoded output will not be accepted.`,
+          variant: 'destructive',
+        });
+      } else if (allPassed) {
+        toast({
+          title: 'All Test Cases Passed',
+          description: `${passedCount}/${totalCount} visible and hidden test cases passed.`,
+        });
       }
-    } catch (err) { toast({ title: 'Execution Failed', description: 'Internal kernel error during execution.', variant: 'destructive' }); }
-    finally { setIsSubmitting(false); setIsRunning(false); }
+    } catch (err: any) {
+      setExecStatus('FAILED');
+      setStatusType('error');
+      setStatusText('Error');
+      toast({ title: 'Execution Failed', description: err?.message || 'Internal kernel error during execution.', variant: 'destructive' });
+    } finally {
+      setIsSubmitting(false);
+      setIsRunning(false);
+    }
   };
 
   const runCustom = async () => {
@@ -932,16 +922,26 @@ export default function CodingExams() {
   const parseQuestion = (qStr: string) => {
     try {
       const p = JSON.parse(qStr);
+      let hiddenCount = 0;
+      const rawHidden = p.hiddenCases || p.hidden_test_cases || p.hiddenTestCases;
+      if (Array.isArray(rawHidden)) hiddenCount = rawHidden.length;
+      else if (typeof rawHidden === 'string' && rawHidden.trim().startsWith('[')) {
+        try {
+          const parsedHidden = JSON.parse(rawHidden);
+          if (Array.isArray(parsedHidden)) hiddenCount = parsedHidden.length;
+        } catch {}
+      }
       return {
         title: p.title || 'Untitled',
         description: p.description || qStr,
         difficulty: p.difficulty || 'Medium',
         inputFormat: p.inputFormat || '',
         outputFormat: p.outputFormat || '',
-        testCases: p.testCases || p.cases || []
+        testCases: p.testCases || p.cases || [],
+        hiddenCount,
       };
     } catch {
-      return { title: 'Untitled', description: qStr, difficulty: 'Medium', inputFormat: '', outputFormat: '', testCases: [] };
+      return { title: 'Untitled', description: qStr, difficulty: 'Medium', inputFormat: '', outputFormat: '', testCases: [], hiddenCount: 0 };
     }
   };
 
@@ -1290,6 +1290,55 @@ export default function CodingExams() {
                         </Box>
                       );
                     })}
+
+                    {(parsedQ.hiddenCount > 0 || results.some((r: any) => r.isHidden)) && (() => {
+                      const hiddenRes = results.filter((r: any) => r.isHidden);
+                      const hiddenPassed = hiddenRes.filter((r: any) => r.passed).length;
+                      const hasEvaluatedHidden = hiddenRes.length > 0;
+                      const allHiddenPassed = hasEvaluatedHidden && hiddenPassed === hiddenRes.length;
+                      return (
+                        <Box
+                          className="premium-glass-card"
+                          sx={{
+                            p: 2.5,
+                            mb: 2.5,
+                            border: hasEvaluatedHidden
+                              ? (allHiddenPassed ? '1.5px solid rgba(34, 197, 94, 0.4)' : '1.5px solid rgba(239, 68, 68, 0.4)')
+                              : '1px solid rgba(255,255,255,0.06)',
+                          }}
+                        >
+                          <Stack direction="row" alignItems="center" justifyContent="space-between">
+                            <Typography variant="caption" sx={{ color: '#a78bfa', fontWeight: 900, letterSpacing: 1.5 }}>
+                              HIDDEN TEST CASES ({hasEvaluatedHidden ? hiddenRes.length : parsedQ.hiddenCount})
+                            </Typography>
+                            <Chip
+                              label={
+                                hasEvaluatedHidden
+                                  ? `${allHiddenPassed ? 'PASSED' : 'FAILED'} (${hiddenPassed}/${hiddenRes.length})`
+                                  : 'CHECKED ON RUN & SUBMIT'
+                              }
+                              size="small"
+                              sx={{
+                                height: 20,
+                                fontSize: '0.62rem',
+                                fontWeight: 900,
+                                letterSpacing: 1,
+                                bgcolor: !hasEvaluatedHidden
+                                  ? 'rgba(167,139,250,0.12)'
+                                  : allHiddenPassed
+                                    ? 'rgba(34, 197, 94, 0.15)'
+                                    : 'rgba(239, 68, 68, 0.15)',
+                                color: !hasEvaluatedHidden
+                                  ? '#a78bfa'
+                                  : allHiddenPassed
+                                    ? '#22c55e'
+                                    : '#f87171',
+                              }}
+                            />
+                          </Stack>
+                        </Box>
+                      );
+                    })()}
                   </Box>
                 )}
               </Box>
@@ -1500,9 +1549,17 @@ export default function CodingExams() {
                         {results.length === 0 && !isRunning && !isSubmitting && <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.2)', textAlign: 'center', py: 4 }}>// AWAITING EXECUTION COMMAND</Typography>}
                         {results.map((r, i) => (
                           <Box key={i} className="premium-glass-card" sx={{ p: 2, borderLeft: `3px solid ${r.passed ? '#22c55e' : '#f87171'}` }}>
-                            <Typography variant="caption" sx={{ fontWeight: 900, color: r.passed ? '#22c55e' : '#f87171' }}>TEST CASE {r.testCase}: {r.status}</Typography>
+                            <Typography variant="caption" sx={{ fontWeight: 900, color: r.passed ? '#22c55e' : '#f87171' }}>
+                              {r.isHidden ? `HIDDEN TEST CASE ${r.testCase}` : `TEST CASE ${r.testCase}`}: {r.status}
+                            </Typography>
                             {r.error && <MonoBox error sx={{ mt: 1 }}>{r.error}</MonoBox>}
-                            {!r.error && <MonoBox sx={{ mt: 1 }}>{r.actualOutput}</MonoBox>}
+                            {!r.error && (
+                              <MonoBox error={r.isHidden && !r.passed} sx={{ mt: 1 }}>
+                                {r.isHidden
+                                  ? (r.passed ? 'Hidden test case passed.' : 'Output did not match hidden test case expected result.')
+                                  : r.actualOutput}
+                              </MonoBox>
+                            )}
                           </Box>
                         ))}
                       </Stack>

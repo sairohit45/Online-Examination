@@ -151,6 +151,10 @@ const StudentLayout: React.FC<StudentLayoutProps> = ({ children, user, onLogout,
   };
 
   const isCollapsed = !drawerOpen && !isMobile;
+  const isDashboard =
+    location.pathname === '/student/dashboard' ||
+    location.pathname === '/student/master-dashboard';
+  const showTopBar = !hideNav && isDashboard;
 
   const displayName = user?.fullName || user?.full_name || 'Student';
   const initials = displayName
@@ -164,6 +168,23 @@ const StudentLayout: React.FC<StudentLayoutProps> = ({ children, user, onLogout,
   // Sidebar content
   const drawerContent = (
     <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%', overflow: 'hidden', bgcolor: 'var(--sidebar-bg)' }}>
+      {!isDashboard && (
+        <Box sx={{ px: 2, pt: 1.5, pb: 0.5, display: 'flex', alignItems: 'center', justifyContent: isCollapsed ? 'center' : 'space-between' }}>
+          {!isCollapsed && (
+            <Typography variant="caption" sx={{ fontWeight: 800, textTransform: 'uppercase', letterSpacing: 1, color: 'var(--text-secondary)' }}>
+              Student Menu
+            </Typography>
+          )}
+          <IconButton
+            size="small"
+            onClick={handleDrawerToggle}
+            sx={{ color: 'var(--text-secondary)', borderRadius: '10px', '&:hover': { color: '#6366F1', bgcolor: 'rgba(99, 102, 241, 0.08)' } }}
+            title={drawerOpen ? 'Collapse sidebar' : 'Expand sidebar'}
+          >
+            {drawerOpen ? <CloseIcon sx={{ fontSize: 18 }} /> : <MenuIcon sx={{ fontSize: 18 }} />}
+          </IconButton>
+        </Box>
+      )}
       {/* Menu items */}
       <Box sx={{ px: 1.5, flex: 1, overflowY: 'auto', '&::-webkit-scrollbar': { width: 0 } }}>
         {menuGroups.map((group) => (
@@ -304,8 +325,8 @@ const StudentLayout: React.FC<StudentLayoutProps> = ({ children, user, onLogout,
   return (
     <Box sx={{ display: 'flex', minHeight: '100vh', bgcolor: 'background.default' }}>
 
-      {/* ── AppBar ────────────────────────────────────────────── */}
-      {!hideNav && (
+      {/* ── AppBar (only on Dashboard) ────────────────────────── */}
+      {showTopBar && (
         <AppBar
           position="fixed"
           elevation={0}
@@ -318,7 +339,7 @@ const StudentLayout: React.FC<StudentLayoutProps> = ({ children, user, onLogout,
         >
           <Toolbar sx={{ display: 'flex', justifyContent: 'space-between', px: { xs: 2, md: 3 }, minHeight: '72px !important', overflow: 'hidden', whiteSpace: 'nowrap' }}>
             {/* Left: hamburger + logo */}
-            <Stack direction="row" alignItems="center" spacing={2} sx={{ flex: 1, overflow: 'hidden', pr: 2 }}>
+            <Stack direction="row" alignItems="center" spacing={2} sx={{ flex: 1, overflow: 'hidden', pr: 2, minWidth: 0 }}>
               <IconButton
                 onClick={handleDrawerToggle}
                 sx={{
@@ -330,36 +351,17 @@ const StudentLayout: React.FC<StudentLayoutProps> = ({ children, user, onLogout,
                   border: '1px solid rgba(255,255,255,0.15)',
                   zIndex: 10,
                   position: 'relative',
+                  flexShrink: 0,
                   transition: 'all 0.2s ease',
                 }}
               >
                 {drawerOpen ? <CloseIcon sx={{ fontSize: 22 }} /> : <MenuIcon sx={{ fontSize: 22 }} />}
               </IconButton>
 
-              <Box sx={{ display: { xs: 'none', sm: 'block' }, flex: 1, overflow: 'hidden', position: 'relative', height: 50, minWidth: 200 }}>
-                <style>{`
-                  @keyframes marqueeScrollStudent {
-                    0% { transform: translateX(0); left: 100%; }
-                    100% { transform: translateX(-100%); left: 0; }
-                  }
-                  .marquee-student-wrap:hover .marquee-student-track { animation-play-state: paused; }
-                `}</style>
-                <Box className="marquee-student-wrap" sx={{ height: '100%', overflow: 'hidden', position: 'relative' }}>
-                  <Stack
-                    className="marquee-student-track"
-                    direction="row"
-                    alignItems="center"
-                    spacing={1.5}
-                    sx={{
-                      position: 'absolute',
-                      top: 0,
-                      height: '100%',
-                      whiteSpace: 'nowrap',
-                      animation: 'marqueeScrollStudent 22s linear infinite',
-                      width: 'max-content',
-                    }}
-                  >
-                    <Box component="img" src={settings.student_logo || gnitsLogo} alt="GNITS Logo" sx={{ width: 36, height: 36, bgcolor: '#fff', p: '4px', borderRadius: '10px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)' }} />
+              <Box sx={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
+                <Box className="portal-marquee-wrap">
+                  <Box className="portal-marquee-track">
+                    <Box component="img" src={settings.student_logo || gnitsLogo} alt="GNITS Logo" sx={{ width: 36, height: 36, bgcolor: '#fff', p: '4px', borderRadius: '10px', boxShadow: '0 4px 12px rgba(0,0,0,0.05)', flexShrink: 0 }} />
                     <Typography
                       sx={{
                         fontWeight: 800,
@@ -371,13 +373,13 @@ const StudentLayout: React.FC<StudentLayoutProps> = ({ children, user, onLogout,
                     >
                       {settings.student_header_title || 'Welcome To GNITS Examination Student Portal'}
                     </Typography>
-                  </Stack>
+                  </Box>
                 </Box>
               </Box>
             </Stack>
 
             {/* Right: back + theme + profile */}
-            <Stack direction="row" spacing={1} alignItems="center">
+            <Stack direction="row" spacing={1} alignItems="center" sx={{ flexShrink: 0 }}>
               <Tooltip title="Go Back" arrow>
                 <IconButton
                   onClick={() => navigate(-1)}
@@ -475,6 +477,25 @@ const StudentLayout: React.FC<StudentLayoutProps> = ({ children, user, onLogout,
         </AppBar>
       )}
 
+      {/* Mobile menu trigger when top bar is hidden */}
+      {!hideNav && !showTopBar && isMobile && !drawerOpen && (
+        <IconButton
+          onClick={handleDrawerToggle}
+          sx={{
+            position: 'fixed',
+            top: 12,
+            left: 12,
+            zIndex: 1200,
+            bgcolor: 'var(--surface)',
+            color: 'var(--text-primary)',
+            border: '1px solid var(--border)',
+            boxShadow: '0 4px 12px rgba(0,0,0,0.15)',
+          }}
+        >
+          <MenuIcon sx={{ fontSize: 20 }} />
+        </IconButton>
+      )}
+
       {/* ── Sidebar Drawer ────────────────────────────────────── */}
       {!hideNav && (
         <Drawer
@@ -486,8 +507,8 @@ const StudentLayout: React.FC<StudentLayoutProps> = ({ children, user, onLogout,
             flexShrink: 0,
             '& .MuiDrawer-paper': {
               width: isCollapsed ? COLLAPSED_WIDTH : DRAWER_WIDTH,
-              mt: '72px',
-              height: 'calc(100% - 72px)',
+              mt: showTopBar ? '72px' : 0,
+              height: showTopBar ? 'calc(100% - 72px)' : '100%',
               bgcolor: 'var(--sidebar-bg)',
               borderRight: '1px solid var(--border-subtle)',
               transition: 'width 0.3s cubic-bezier(0.4, 0, 0.2, 1)',
@@ -505,13 +526,14 @@ const StudentLayout: React.FC<StudentLayoutProps> = ({ children, user, onLogout,
         sx={{
           flexGrow: 1,
           p: hideNav ? 0 : (noPadding ? 0 : { xs: 2, sm: 3, md: 4 }),
+          ...(hideNav || noPadding || showTopBar ? {} : { pt: { xs: 7, sm: 3, md: 4 } }),
           width: hideNav ? '100%' : (isMobile ? '100%' : `calc(100% - ${drawerOpen ? DRAWER_WIDTH : COLLAPSED_WIDTH}px)`),
           transition: theme.transitions.create(['width', 'margin', 'padding'], {
             easing: theme.transitions.easing.sharp,
             duration: theme.transitions.duration.enteringScreen,
           }),
-          mt: hideNav ? 0 : '70px',
-          minHeight: hideNav ? '100vh' : 'calc(100vh - 70px)',
+          mt: showTopBar ? '70px' : 0,
+          minHeight: showTopBar ? 'calc(100vh - 70px)' : '100vh',
           display: 'flex',
           flexDirection: 'column',
           bgcolor: 'var(--background)'

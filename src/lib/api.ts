@@ -367,11 +367,12 @@ export const codingAPI = {
     language: string;
     questionId?: number | string;
     isSubmit?: boolean;
+    includeHidden?: boolean;
     studentId?: number | string;
     examId?: number | string;
     customInput?: string;
   }, signal?: AbortSignal) =>
-    codingFetch('/run-code', { method: 'POST', body: JSON.stringify(payload), signal }),
+    codingFetch('/execute', { method: 'POST', body: JSON.stringify(payload), signal }),
 
   /** Save submission result after evaluation */
   saveSubmission: (data: {
