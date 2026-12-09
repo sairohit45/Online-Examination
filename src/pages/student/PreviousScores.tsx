@@ -194,6 +194,18 @@ export default function PreviousScores() {
               ) : detailType === 'coding' ? (
                 codingDetail && (
                   <div className="space-y-8">
+                    {codingDetail.summary && (
+                      <div className="p-4 bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-200 dark:border-cyan-800 rounded-xl flex items-center justify-between">
+                        <div>
+                          <h3 className="text-lg font-bold text-[var(--text-primary)] mb-0.5">{codingDetail.summary.subject}</h3>
+                          <p className="text-xs text-[var(--text-secondary)]">Questions Passed</p>
+                        </div>
+                        <div className="text-2xl font-extrabold text-cyan-500">
+                          {codingDetail.summary.passedQuestions}{' '}
+                          <span className="text-sm text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.totalQuestions}</span>
+                        </div>
+                      </div>
+                    )}
                     {codingDetail.submissions.map((sub: any, sIdx: number) => (
                       <div key={sub.id} className="p-6 bg-[rgba(99,102,241,0.05)] border border-[var(--border)] rounded-2xl">
                         <div className="flex items-center justify-between mb-6">

@@ -106,6 +106,7 @@ export default function CodingQuestions() {
                 testCases: parsed.testCases || '',
                 usageType: parsed.usageType || 'practice',
                 difficulty: parsed.difficulty || 'Medium',
+                programmingLanguage: parsed.programmingLanguage || 'any',
             }));
         } catch(e) {
             setFormData(prev => ({ ...prev, title: 'Parsing Error', problemObj: q.question }));

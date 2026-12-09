@@ -111,7 +111,7 @@ export default function CodingExams() {
             if (q.year !== examContext.year) return false;
             if (q.semester !== examContext.sem) return false;
             if (q.section !== examContext.sec) return false;
-            if (parsed.programmingLanguage !== examContext.lang) return false;
+            if ((parsed.programmingLanguage || 'any') !== examContext.lang) return false;
             if (q.exam_date) {
               const qDate = new Date(q.exam_date).toISOString().split('T')[0];
               if (qDate !== examContext.date) return false;
@@ -482,6 +482,7 @@ export default function CodingExams() {
              title: qObj.title,
              description: qObj.description.trim(),
              difficulty: qObj.difficulty,
+             programmingLanguage: examContext.lang || 'any',
              testCases: qObj.testCases.map((tc: any) => ({ input: tc.input.trim(), output: tc.output.trim() })),
              isActive: examSettings.isLive,
              shuffleLogic: examSettings.shuffleLogic,

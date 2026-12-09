@@ -14,11 +14,15 @@ import {
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 export const PROGRAMMING_LANGUAGE_OPTIONS = [
+  { group: 'Flexible', options: [
+    { label: 'Any Language', value: 'any' },
+  ]},
   { group: 'Core Languages', options: [
-    { label: 'C',    value: 'c' },
-    { label: 'C++',  value: 'cpp' },
-    { label: 'Java', value: 'java' },
-    { label: 'Python', value: 'python' },
+    { label: 'C',          value: 'c' },
+    { label: 'C++',        value: 'cpp' },
+    { label: 'Java',       value: 'java' },
+    { label: 'Python',     value: 'python' },
+    { label: 'JavaScript', value: 'js' },
   ]},
   { group: 'Advanced Domains', options: [
     { label: 'Data Structures Using C', value: 'data_structures_c' },
@@ -82,7 +86,7 @@ export default function QuestionForm({
     inFormat: '',
     outFormat: '',
     hiddenCases: '',
-    programmingLanguage: '' as string,
+    programmingLanguage: 'any' as string,
   });
 
   const [testCases, setTestCases] = useState([
@@ -113,7 +117,7 @@ export default function QuestionForm({
               ? initialData.hiddenCases
               : JSON.stringify(initialData.hiddenCases, null, 2))
           : '',
-        programmingLanguage: initialData.programmingLanguage || '',
+        programmingLanguage: initialData.programmingLanguage || 'any',
       });
 
       if (initialData.testCases && Array.isArray(initialData.testCases) && initialData.testCases.length > 0) {
@@ -374,7 +378,13 @@ export default function QuestionForm({
             )),
           ])}
         </Select>
-        <FormHelperText>{errors.programmingLanguage || 'Students will only be able to code in this language/domain'}</FormHelperText>
+        <FormHelperText>
+          {errors.programmingLanguage || (
+            formData.programmingLanguage === 'any'
+              ? 'Students can write and execute code in any supported programming language during the exam'
+              : 'Preferred language/domain (students can switch languages at exam time for standard coding assessments)'
+          )}
+        </FormHelperText>
       </FormControl>
 
       {/* Problem Description */}

@@ -1,0 +1,208 @@
+/**
+ * backend/utils/codingExamScoring.js
+ * Shared exam question lookup, assignment counting, and X/Y question-based
+ * score calculation for Coding Examinations.
+ */
+'use strict';
+
+const { isMasterRoll } = require('./masterStudent');
+
+function normDept(value) {
+  return String(value || '').replace(/[\s()._-]/g, '').toLowerCase();
+}
+
+function normSec(value) {
+  return String(value || '')
+    .replace(/^section\s+/i, '')
+    .replace(/[\s()._-]/g, '')
+    .toLowerCase();
+}
+
+function normYear(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[\s()._-]/g, '')
+    .replace(/year|st|nd|rd|th/g, '');
+}
+
+function normSem(value) {
+  const clean = String(value || '')
+    .toLowerCase()
+    .replace(/[\s()._-]/g, '')
+    .replace(/semester|sem/g, '');
+  if (clean === 'i' || clean === '1') return '1';
+  if (clean === 'ii' || clean === '2') return '2';
+  return clean;
+}
+
+function normDate(value) {
+  if (!value) return '';
+  const str = String(value).trim();
+  if (!str || str.toLowerCase() === 'no-date') return '';
+  const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  if (match) return match[1];
+  const dt = new Date(str);
+  return Number.isNaN(dt.getTime()) ? '' : dt.toISOString().slice(0, 10);
+}
+
+/**
+ * Coding exam IDs are formatted as:
+ *   `${dateOnly}_${department}_${section}_${year}_${semester}`
+ */
+function parseExamContextFromId(examId) {
+  const raw = String(examId || '').trim();
+  if (!raw) {
+    return { dateStr: '', department: '', section: '', year: '', semester: '' };
+  }
+  const parts = raw.split('_');
+  if (parts.length < 5) {
+    return {
+      dateStr: normDate(parts[0]),
+      department: '',
+      section: '',
+      year: '',
+      semester: '',
+    };
+  }
+  return {
+    dateStr: normDate(parts[0]),
+    department: parts[1] || '',
+    section: parts[2] || '',
+    year: parts[3] || '',
+    semester: parts.slice(4).join('_') || '',
+  };
+}
+
+async function loadExamQuestions(db) {
+  const [rows] = await db.query(
+    'SELECT id, department, section, year, semester, exam_date, question FROM questions'
+  );
+  const examQuestions = [];
+  for (const q of rows || []) {
+    try {
+      const parsed = typeof q.question === 'string' ? JSON.parse(q.question) : q.question;
+      if (parsed && parsed.usageType === 'exam') {
+        examQuestions.push({
+          id: q.id,
+          department: q.department,
+          section: q.section,
+          year: q.year,
+          semester: q.semester,
+          exam_date: q.exam_date,
+          assignedStudents: Array.isArray(parsed.assignedStudents)
+            ? parsed.assignedStudents.map((r) => String(r).toUpperCase().trim()).filter(Boolean)
+            : [],
+        });
+      }
+    } catch {
+      // Ignore malformed legacy question rows
+    }
+  }
+  return examQuestions;
+}
+
+function isContextMissing(value) {
+  const clean = String(value || '').trim().toUpperCase();
+  return !clean || clean === 'ALL' || clean === 'UNDEFINED' || clean === 'NULL';
+}
+
+function countAssignedQuestionsForExam(
+  examQuestions,
+  { rollNumber, department, section, year, semester, examId, submittedQuestionIds = [] } = {}
+) {
+  const parsedExam = parseExamContextFromId(examId);
+  const roll = String(rollNumber || '').toUpperCase().trim();
+  const bypassStudentList = isMasterRoll(roll);
+
+  const effDept = isContextMissing(department) ? parsedExam.department : department;
+  const effSec = isContextMissing(section) ? parsedExam.section : section;
+  const effYear = isContextMissing(year) ? parsedExam.year : year;
+  const effSem = isContextMissing(semester) ? parsedExam.semester : semester;
+
+  const targetDept = normDept(effDept);
+  const targetSec = normSec(effSec);
+  const targetYear = normYear(effYear);
+  const targetSem = normSem(effSem);
+  const targetDate = parsedExam.dateStr;
+
+  const uniqueSubmitted = new Set(
+    (Array.isArray(submittedQuestionIds) ? submittedQuestionIds : [])
+      .map((id) => Number(id))
+      .filter((id) => Number.isFinite(id) && id > 0)
+  );
+
+  const matched = (examQuestions || []).filter((q) => {
+    if (targetDate) {
+      const qDate = normDate(q.exam_date);
+      if (qDate && qDate !== targetDate) return false;
+      if (!qDate && targetDate) return false;
+    }
+
+    if (targetDept && normDept(q.department) !== targetDept) return false;
+
+    const qSec = normSec(q.section);
+    if (targetSec && targetSec !== 'all' && qSec && qSec !== 'all' && qSec !== targetSec) {
+      return false;
+    }
+
+    if (targetYear && normYear(q.year) !== targetYear) return false;
+    if (targetSem && normSem(q.semester) !== targetSem) return false;
+
+    if (Array.isArray(q.assignedStudents) && q.assignedStudents.length > 0 && !bypassStudentList) {
+      if (!roll || !q.assignedStudents.includes(roll)) return false;
+    }
+
+    return true;
+  });
+
+  return Math.max(matched.length, uniqueSubmitted.size, 1);
+}
+
+function isCodingSubmissionPassed(sub) {
+  if (!sub) return false;
+  return Number(sub.score) >= 100 || String(sub.status || '').trim() === 'Accepted';
+}
+
+function computeCodingExamScore(submissionsForExam, totalAssignedQuestions = 1) {
+  const bestByQuestion = new Map();
+
+  for (const sub of submissionsForExam || []) {
+    const qId = sub?.question_id ?? sub?.questionId;
+    if (qId == null) continue;
+    const key = String(qId);
+    const curScore = Number(sub.score) || 0;
+    const curPassed = isCodingSubmissionPassed(sub);
+    const prev = bestByQuestion.get(key);
+    if (!prev || curScore > prev.score || (curPassed && !prev.passed)) {
+      bestByQuestion.set(key, { score: curScore, passed: curPassed });
+    }
+  }
+
+  let passedQuestions = 0;
+  for (const entry of bestByQuestion.values()) {
+    if (entry.passed) passedQuestions += 1;
+  }
+
+  const totalQuestions = Math.max(Number(totalAssignedQuestions) || 0, bestByQuestion.size, 1);
+  const percentage = Math.round((passedQuestions / totalQuestions) * 100);
+
+  return {
+    passedQuestions,
+    totalQuestions,
+    attemptedQuestions: bestByQuestion.size,
+    percentage,
+  };
+}
+
+module.exports = {
+  normDept,
+  normSec,
+  normYear,
+  normSem,
+  normDate,
+  parseExamContextFromId,
+  loadExamQuestions,
+  countAssignedQuestionsForExam,
+  isCodingSubmissionPassed,
+  computeCodingExamScore,
+};

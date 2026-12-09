@@ -10,6 +10,7 @@ import * as XLSX from 'xlsx';
 import { useToast } from '@/hooks/use-toast';
 import { useAdmin } from '@/context/AdminContext';
 import { adminAPI, codingAPI, Response } from '@/lib/api';
+import { summarizeCodingExamSubmissions } from '@/lib/coding-exam-summary';
 import { useLookupData, useLookupSubjectsForFilter } from '@/hooks/use-lookup-data';
 import AdminLayout from '@/components/layouts/AdminLayout';
 
@@ -157,80 +158,23 @@ export default function ResultsScores() {
       ]);
 
       const parsedQuiz = Array.isArray(quizResult) ? quizResult.map(r => ({ ...r, type: 'mcq' })) : [];
-      // Group and consolidate coding submissions by roll number + exam_id
-      const groupedCodingMap = new Map();
-      const examTotalQsMap = new Map();
-      if (codingResult && Array.isArray(codingResult.submissions)) {
-        codingResult.submissions.forEach((sub: any) => {
-          if (sub.exam_id) {
-            if (!examTotalQsMap.has(sub.exam_id)) {
-              examTotalQsMap.set(sub.exam_id, new Set());
-            }
-            examTotalQsMap.get(sub.exam_id).add(sub.question_id);
-          }
-        });
-
-        codingResult.submissions.forEach((c: any) => {
-          const key = `${c.roll_number}_${c.exam_id || 'practice'}`;
-          if (!groupedCodingMap.has(key)) {
-            groupedCodingMap.set(key, {
-              id: c.id,
-              roll_number: c.roll_number,
-              name: c.student_name,
-              department: c.department || 'ALL',
-              section: c.section || 'ALL',
-              subject: c.question_subject || c.subject || 'Coding Assessment',
-              exam_id: c.exam_id,
-              scoresMap: new Map([[c.question_id, c.score]]),
-              tab_switched: c.tab_switched ? 1 : 0,
-              submitted_at: c.created_at,
-              type: 'coding',
-              qCount: 1,
-              uniqueQs: new Set([c.question_id])
-            });
-          } else {
-            const existing = groupedCodingMap.get(key);
-            existing.qCount += 1;
-            existing.uniqueQs.add(c.question_id);
-            if (c.tab_switched) existing.tab_switched = 1;
-            if (c.created_at > existing.submitted_at) existing.submitted_at = c.created_at;
-            
-            const prevScore = existing.scoresMap.get(c.question_id) || 0;
-            if (c.score > prevScore) {
-              existing.scoresMap.set(c.question_id, c.score);
-            }
-          }
-        });
-      }
-
-      const parsedCoding = Array.from(groupedCodingMap.values()).map(g => {
-        const totalQsForExam = g.assigned_questions_count || 1;
-        const passedQIds = new Set();
-        g.scoresMap.forEach((score: number, qId: any) => {
-          if (score === 100) {
-            passedQIds.add(qId);
-          }
-        });
-        const passedCount = passedQIds.size;
-
-        const totalScoreSum = Array.from(g.scoresMap.values()).reduce((sum: number, val: any) => sum + val, 0);
-        const combinedScore = Math.round(Number(totalScoreSum) / totalQsForExam);
-        
-        return {
-          id: g.id,
-          roll_number: g.roll_number,
-          name: g.name,
-          department: g.department,
-          section: g.section,
-          subject: `${g.subject} (${passedCount}/${totalQsForExam} Qs)`,
-          score: combinedScore,
-          total_marks: 100,
-          tab_switched: g.tab_switched,
-          submitted_at: g.submitted_at,
-          type: 'coding',
-          attempts: g.qCount
-        };
-      });
+      const codingList = codingResult && Array.isArray(codingResult.submissions)
+        ? codingResult.submissions
+        : [];
+      const parsedCoding = summarizeCodingExamSubmissions(codingList).map(summary => ({
+        id: summary.representative.id,
+        roll_number: summary.rollNumber,
+        name: summary.name,
+        department: summary.department,
+        section: summary.section,
+        subject: summary.subject,
+        score: summary.passedCount,
+        total_marks: summary.totalQuestions,
+        tab_switched: summary.tabSwitched,
+        submitted_at: summary.submittedAt,
+        type: 'coding',
+        attempts: summary.attemptCount,
+      }));
 
       const updatedData = [...parsedQuiz, ...parsedCoding];
       setResponses(updatedData);

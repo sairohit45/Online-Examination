@@ -30,6 +30,7 @@ import {
 import Editor from '@monaco-editor/react';
 
 import { codingAPI, mlExecAPI } from '@/lib/api';
+import { summarizeCodingExamSubmissions } from '@/lib/coding-exam-summary';
 import { useAdmin } from '@/context/AdminContext';
 import { useToast } from '@/hooks/use-toast';
 import { useLookupData, useLookupSubjectsForFilter } from '@/hooks/use-lookup-data';
@@ -153,59 +154,13 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
 
     // If viewing Exams Only or a specific Exam, aggregate by Student + Exam
     if (examIdFilter === 'Exams' || (examIdFilter !== 'ALL' && examIdFilter !== 'Practice')) {
-        const examTotalQsMap = new Map();
-        submissions.forEach(sub => {
-            if (sub.exam_id) {
-                if (!examTotalQsMap.has(sub.exam_id)) {
-                    examTotalQsMap.set(sub.exam_id, new Set());
-                }
-                examTotalQsMap.get(sub.exam_id).add(sub.question_id);
-            }
-        });
-
-        const groupedMap = new Map();
-        
-        filtered.forEach(sub => {
-            const key = `${sub.roll_number}_${sub.exam_id || 'practice'}`;
-            if (!groupedMap.has(key)) {
-                groupedMap.set(key, { 
-                    ...sub, 
-                    scoresMap: new Map([[sub.question_id, sub.score]]),
-                    uniqueQs: new Set([sub.question_id]),
-                    isAggregated: true 
-                });
-            } else {
-                const existing = groupedMap.get(key);
-                existing.uniqueQs.add(sub.question_id);
-                const prevScore = existing.scoresMap.get(sub.question_id) || 0;
-                if (sub.score > prevScore) {
-                    existing.scoresMap.set(sub.question_id, sub.score);
-                }
-                if (sub.tab_switched) {
-                    existing.tab_switched = true;
-                }
-            }
-        });
-
-        const resultList = Array.from(groupedMap.values()).map(g => {
-            const totalQsForExam = g.assigned_questions_count || 1;
-            const passedQIds = new Set();
-            g.scoresMap.forEach((score: number, qId: any) => {
-                if (score === 100) {
-                    passedQIds.add(qId);
-                }
-            });
-            const passedCount = passedQIds.size;
-            
-            const totalScoreSum = Array.from(g.scoresMap.values()).reduce((sum: number, val: any) => sum + val, 0);
-            const combinedScore = Math.round(Number(totalScoreSum) / totalQsForExam);
-            
-            return {
-                ...g,
-                score: combinedScore,
-                question_id: `${passedCount}/${totalQsForExam} executed`
-            };
-        });
+        const resultList = summarizeCodingExamSubmissions(filtered).map(summary => ({
+            ...summary.representative,
+            tab_switched: !!summary.tabSwitched,
+            score: `${summary.passedCount}/${summary.totalQuestions}`,
+            question_id: `${summary.passedCount}/${summary.totalQuestions} executed`,
+            isAggregated: true,
+        }));
 
         return [...resultList].sort((a, b) => 
           (a.roll_number || '').localeCompare(b.roll_number || '', undefined, { numeric: true, sensitivity: 'base' })

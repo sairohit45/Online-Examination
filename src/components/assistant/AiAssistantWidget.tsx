@@ -58,6 +58,31 @@ const CHAT_MODES = [
 const STORAGE_MESSAGES_KEY = 'gnits_ai_chat_messages_v1';
 const STORAGE_SESSION_KEY = 'gnits_ai_chat_session_v1';
 
+const EXAM_ROUTE_PREFIXES = ['/exam', '/direct-exam', '/student/coding-exams'] as const;
+
+function isExamPathname(pathname: string): boolean {
+  const normalized = pathname.replace(/\/+$/, '') || '/';
+  return EXAM_ROUTE_PREFIXES.some(
+    (prefix) => normalized === prefix || normalized.startsWith(`${prefix}/`),
+  );
+}
+
+function hasActiveExamSession(): boolean {
+  try {
+    const now = Date.now();
+    const quizStarted = localStorage.getItem('examStarted') === 'true';
+    const quizEnd = Number(localStorage.getItem('examEndTime') || 0);
+    if (quizStarted && quizEnd > now) return true;
+
+    const codingSelected = Boolean(localStorage.getItem('codingExamSelected'));
+    const codingEnd = Number(localStorage.getItem('codingExamEndTime') || 0);
+    if (codingSelected && codingEnd > now) return true;
+  } catch {
+    // Ignore storage read errors
+  }
+  return false;
+}
+
 function createSessionId(): string {
   return `gnits_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -174,6 +199,13 @@ export default function AiAssistantWidget() {
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const listEndRef = useRef<HTMLDivElement>(null);
+  const hideForExam = isExamPathname(location.pathname) || hasActiveExamSession();
+
+  useEffect(() => {
+    if (hideForExam && open) {
+      setOpen(false);
+    }
+  }, [hideForExam, open]);
 
   useEffect(() => {
     try {
@@ -184,19 +216,22 @@ export default function AiAssistantWidget() {
   }, [messages]);
 
   useEffect(() => {
-    if (!open || status) return;
+    if (!open || status || hideForExam) return;
     assistantAPI.getStatus().then(setStatus);
-  }, [open, status]);
+  }, [open, status, hideForExam]);
 
   useEffect(() => {
     const params = new URLSearchParams(location.search);
-    if (params.get('ai') === '1') {
+    if (params.get('ai') === '1' && !hideForExam) {
       setOpen(true);
     }
-  }, [location.search]);
+  }, [location.search, hideForExam]);
 
   useEffect(() => {
     const handler = (ev: Event) => {
+      if (isExamPathname(window.location.pathname) || hasActiveExamSession()) {
+        return;
+      }
       const custom = ev as CustomEvent<{ prompt?: string; mode?: string }>;
       setOpen(true);
       if (custom.detail?.mode) setChatMode(custom.detail.mode);
@@ -291,6 +326,10 @@ export default function AiAssistantWidget() {
       // ignore clipboard restrictions
     }
   };
+
+  if (hideForExam) {
+    return null;
+  }
 
   return (
     <>

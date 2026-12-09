@@ -11,6 +11,10 @@ const router  = express.Router();
 const jwt     = require('jsonwebtoken');
 const db      = require('../config/db');
 const authMiddleware = require('../middleware/auth');
+const {
+  loadExamQuestions,
+  countAssignedQuestionsForExam,
+} = require('../utils/codingExamScoring');
 
 const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
 const isSuperDept = (d) =>
@@ -509,55 +513,24 @@ router.get('/leaderboard', async (req, res) => {
   }
 });
 
-let cachedExamQuestions = null;
-let lastExamQuestionsCacheTime = 0;
-
-async function getCachedExamQuestions() {
-  const now = Date.now();
-  if (cachedExamQuestions && (now - lastExamQuestionsCacheTime < 30000)) {
-    return cachedExamQuestions;
-  }
-  const [qRows] = await db.query("SELECT id, department, section, year, semester, question, exam_date FROM questions");
-  const examQuestions = [];
-  qRows.forEach(q => {
-    try {
-      const parsed = JSON.parse(q.question);
-      if (parsed && parsed.usageType === 'exam') {
-        examQuestions.push({
-          id: q.id,
-          department: q.department,
-          section: q.section,
-          year: q.year,
-          semester: q.semester,
-          exam_date: q.exam_date,
-          assignedStudents: Array.isArray(parsed.assignedStudents) ? parsed.assignedStudents.map(r => String(r).toUpperCase().trim()) : []
-        });
-      }
-    } catch (e) {}
-  });
-  cachedExamQuestions = examQuestions;
-  lastExamQuestionsCacheTime = now;
-  return examQuestions;
-}
-
 // ─────────────────────────────────────────────────────────────────
 // 4.  ADMIN: ALL SUBMISSIONS
 //     GET /api/coding/admin/submissions
 // ─────────────────────────────────────────────────────────────────
 router.get('/admin/submissions', authMiddleware, async (req, res) => {
   try {
-    let { 
-      examId, studentId, questionId, status, 
+    let {
+      examId, studentId, questionId, status,
       date, department, year, semester, subject,
       section, language,
-      limit = 50 
+      limit = 50
     } = req.query;
 
     const adminDept = req.admin && req.admin.department;
     if (adminDept && !isSuperDept(adminDept)) {
       department = adminDept;
     }
-    
+
     const includeCode = req.query.includeCode === 'true';
     let sql = `
       SELECT 
@@ -567,6 +540,10 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
         ${includeCode ? 'cs.code,' : ''}
         COALESCE(s.full_name, 'Master Student') as student_name,
         COALESCE(s.roll_number, cs.student_id) as roll_number,
+        s.department as department,
+        s.section as section,
+        s.year as year,
+        s.semester as semester,
         q.subject as question_subject
       FROM code_submissions cs
       LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
@@ -647,71 +624,36 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
 
     const [rows] = await db.query(sql, params);
 
-    // Calculate assigned questions count per student dynamically using cached questions
+    // Calculate assigned questions count per student+exam cleanly via shared helper
     try {
-      const examQuestions = await getCachedExamQuestions();
-
-      const getAssignedCount = (rollNumber, studentDept, studentSec, studentYear, studentSem, examId) => {
-        const roll = rollNumber ? String(rollNumber).toUpperCase().trim() : '';
-        const normDept = studentDept ? studentDept.replace(/[\s()]/g, '').toLowerCase() : '';
-        const normSec = studentSec ? studentSec.toLowerCase().trim() : '';
-        const normYr = studentYear ? String(studentYear).toLowerCase().replace(/[\s()._\-]/g, '').replace(/year|st|nd|rd|th/g, '') : '';
-        
-        let normSem = '';
-        if (studentSem) {
-          const clean = String(studentSem).toLowerCase().replace(/[\s()._\-]/g, '').replace(/semester|sem/g, '');
-          if (clean === 'i' || clean === '1') normSem = '1';
-          else if (clean === 'ii' || clean === '2') normSem = '2';
-          else normSem = clean;
-        }
-
-        const examDateStr = examId ? examId.split('_')[0] : '';
-
-        return examQuestions.filter(q => {
-          if (examDateStr && q.exam_date) {
-            const qDate = typeof q.exam_date === 'string' ? q.exam_date : new Date(q.exam_date).toISOString().split('T')[0];
-            if (qDate !== examDateStr) return false;
-          }
-
-          const qDept = q.department ? q.department.replace(/[\s()]/g, '').toLowerCase() : '';
-          if (qDept !== normDept) return false;
-
-          const qSec = q.section ? q.section.toLowerCase().trim() : '';
-          if (qSec !== normSec && qSec !== 'all') return false;
-
-          const qYr = q.year ? String(q.year).toLowerCase().replace(/[\s()._\-]/g, '').replace(/year|st|nd|rd|th/g, '') : '';
-          if (qYr !== normYr) return false;
-
-          let qSem = '';
-          if (q.semester) {
-            const clean = String(q.semester).toLowerCase().replace(/[\s()._\-]/g, '').replace(/semester|sem/g, '');
-            if (clean === 'i' || clean === '1') qSem = '1';
-            else if (clean === 'ii' || clean === '2') qSem = '2';
-            else qSem = clean;
-          }
-          if (qSem !== normSem) return false;
-
-          if (q.assignedStudents.length > 0) {
-            if (!roll || !q.assignedStudents.includes(roll)) {
-              return false;
-            }
-          }
-          return true;
-        }).length;
-      };
+      const examQuestions = await loadExamQuestions(db);
+      const submittedByGroup = new Map();
+      rows.forEach(row => {
+        if (!row.exam_id) return;
+        const gKey = `${row.roll_number || ''}_${row.exam_id}`;
+        if (!submittedByGroup.has(gKey)) submittedByGroup.set(gKey, new Set());
+        submittedByGroup.get(gKey).add(row.question_id);
+      });
 
       const countCache = new Map();
       rows.forEach(row => {
-        const cacheKey = `${row.roll_number || ''}_${row.department || ''}_${row.section || ''}_${row.year || ''}_${row.semester || ''}_${row.exam_id || ''}`;
+        if (!row.exam_id) {
+          row.assigned_questions_count = 1;
+          return;
+        }
+        const gKey = `${row.roll_number || ''}_${row.exam_id}`;
+        const cacheKey = `${gKey}_${row.department || ''}_${row.section || ''}_${row.year || ''}_${row.semester || ''}`;
         if (!countCache.has(cacheKey)) {
-          countCache.set(cacheKey, getAssignedCount(
-            row.roll_number,
-            row.department || 'ALL',
-            row.section || 'ALL',
-            row.year || '2',
-            row.semester || '1',
-            row.exam_id
-          ) || 1);
+          const submittedIds = Array.from(submittedByGroup.get(gKey) || []);
+          countCache.set(cacheKey, countAssignedQuestionsForExam(examQuestions, {
+            rollNumber: row.roll_number,
+            department: row.department,
+            section: row.section,
+            year: row.year,
+            semester: row.semester,
+            examId: row.exam_id,
+            submittedQuestionIds: submittedIds,
+          }));
         }
         row.assigned_questions_count = countCache.get(cacheKey);
       });

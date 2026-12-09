@@ -57,6 +57,12 @@ export default function CodingExams() {
     return saved ? JSON.parse(saved) : null;
   });
   const [showAttemptedDialog, setShowAttemptedDialog] = useState(false);
+  const [examResultSummary, setExamResultSummary] = useState<{
+    examTitle: string;
+    solvedCount: number;
+    totalCount: number;
+    questionStatuses: { title: string; status: 'solved' | 'failed' | 'unattempted' }[];
+  } | null>(null);
   const [questions, setQuestions] = useState<any[]>(() => {
     const saved = localStorage.getItem('codingExamQuestions');
     return saved ? JSON.parse(saved) : [];
@@ -162,7 +168,16 @@ export default function CodingExams() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isCompiling, setIsCompiling] = useState(false);
   const [lockedLanguage, setLockedLanguage] = useState<string | null>(() => {
-    return localStorage.getItem('codingExamLockedLanguage');
+    const saved = localStorage.getItem('codingExamLockedLanguage');
+    return saved && ML_DOMAINS.includes(saved) ? saved : null;
+  });
+  const [questionLanguages, setQuestionLanguages] = useState<Record<number, 'python' | 'java' | 'cpp' | 'c' | 'js'>>(() => {
+    try {
+      const saved = localStorage.getItem('codingExamLanguages');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
   });
 
   const clearCodingExamStorage = () => {
@@ -170,6 +185,7 @@ export default function CodingExams() {
     localStorage.removeItem('codingExamQuestions');
     localStorage.removeItem('codingExamIdx');
     localStorage.removeItem('codingExamCodes');
+    localStorage.removeItem('codingExamLanguages');
     localStorage.removeItem('codingExamSolvedStatus');
     localStorage.removeItem('codingExamEndTime');
     localStorage.removeItem('codingExamLockedLanguage');
@@ -199,6 +215,10 @@ export default function CodingExams() {
   useEffect(() => {
     localStorage.setItem('codingExamCodes', JSON.stringify(codes));
   }, [codes]);
+
+  useEffect(() => {
+    localStorage.setItem('codingExamLanguages', JSON.stringify(questionLanguages));
+  }, [questionLanguages]);
 
   useEffect(() => {
     localStorage.setItem('codingExamSolvedStatus', JSON.stringify(solvedStatus));
@@ -385,26 +405,30 @@ export default function CodingExams() {
           });
 
           const progLang: string | undefined = firstP.programmingLanguage;
+          const isMlDomainExam = !!progLang && ML_DOMAINS.includes(progLang);
           let resolvedLang: typeof language = 'python';
           if (progLang) {
-            if (ML_DOMAINS.includes(progLang)) {
+            if (isMlDomainExam) {
               resolvedLang = 'python';
             } else if (progLang === 'java') {
               resolvedLang = 'java';
             } else if (progLang === 'cpp') {
               resolvedLang = 'cpp';
-            } else if (progLang === 'c') {
+            } else if (progLang === 'c' || progLang === 'data_structures_c') {
               resolvedLang = 'c';
             } else if (progLang === 'js') {
               resolvedLang = 'js';
             } else {
               resolvedLang = 'python';
             }
-            setLanguage(resolvedLang);
+          }
+          setLanguage(resolvedLang);
+          if (isMlDomainExam && progLang) {
             setLockedLanguage(progLang);
-            console.log('[Student CodingExams] Language locked to:', progLang, '→ runtime:', resolvedLang);
+            console.log('[Student CodingExams] ML Domain active:', progLang, '→ runtime:', resolvedLang);
           } else {
             setLockedLanguage(null);
+            localStorage.removeItem('codingExamLockedLanguage');
           }
 
           setIdx(0);
@@ -415,6 +439,7 @@ export default function CodingExams() {
           } catch (e) { console.warn('Fullscreen request failed', e); }
 
           setCodes({});
+          setQuestionLanguages({});
           setSolvedStatus({});
           const endTime = Date.now() + exam.time_limit * 60 * 1000;
           localStorage.setItem('codingExamEndTime', endTime.toString());
@@ -467,7 +492,16 @@ export default function CodingExams() {
     setAiSuspected(false); setExecStatus('IDLE');
   }, [idx, student?.id]);
 
-  // Sync editor code state with current question's saved code or default template
+  // Sync editor language and code state when switching questions
+  useEffect(() => {
+    if (idx !== null && !(lockedLanguage && ML_DOMAINS.includes(lockedLanguage))) {
+      const savedLang = questionLanguages[idx];
+      if (savedLang && savedLang !== language) {
+        setLanguage(savedLang);
+      }
+    }
+  }, [idx]);
+
   useEffect(() => {
     if (idx !== null && questions[idx]) {
       const savedCode = codes[idx] || '';
@@ -489,7 +523,8 @@ export default function CodingExams() {
         res.submissions.forEach((sub) => {
           const qIdx = questions.findIndex(q => q.id === sub.question_id || q.id === sub.questionId);
           if (qIdx !== -1) {
-            newSolvedStatus[qIdx] = sub.status === 'Accepted' ? 'solved' : 'failed';
+            newSolvedStatus[qIdx] =
+              Number(sub.score) >= 100 || sub.status === 'Accepted' ? 'solved' : 'failed';
           }
         });
         setSolvedStatus(prev => ({ ...prev, ...newSolvedStatus }));
@@ -527,6 +562,65 @@ export default function CodingExams() {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [selectedExam, examSettings, idx]);
+
+  const finishExamWithSummary = (finalSolvedStatus: Record<number, 'solved' | 'failed'>) => {
+    const totalCount = Math.max(questions.length, 1);
+    const questionStatuses = questions.map((q, qIndex) => {
+      const p = parseQuestion(q.question);
+      return {
+        title: p.title || `Question ${qIndex + 1}`,
+        status: finalSolvedStatus[qIndex] || ('unattempted' as const),
+      };
+    });
+    const solvedCount = questionStatuses.filter((item) => item.status === 'solved').length;
+    const examTitle = selectedExam?.subject || 'Coding Assessment';
+
+    if (document.exitFullscreen && document.fullscreenElement) {
+      try {
+        document.exitFullscreen();
+      } catch {}
+    }
+    clearCodingExamStorage();
+    setIdx(null);
+    setSelectedExam(null);
+    setQuestions([]);
+    setCodes({});
+    setQuestionLanguages({});
+    setSolvedStatus({});
+    setExamResultSummary({
+      examTitle,
+      solvedCount,
+      totalCount,
+      questionStatuses,
+    });
+  };
+
+  const handlePostSubmissionTransition = (
+    currentIdx: number,
+    nextSolvedStatus: Record<number, 'solved' | 'failed'>,
+    forceNavigate: boolean,
+  ) => {
+    setSolvedStatus(nextSolvedStatus);
+    if (forceNavigate) {
+      finishExamWithSummary(nextSolvedStatus);
+      return;
+    }
+
+    const allAttempted = Object.keys(nextSolvedStatus).length >= questions.length;
+    setTimeout(() => {
+      if (currentIdx < questions.length - 1 && !allAttempted) {
+        const next = currentIdx + 1;
+        const nextLang = questionLanguages[next] || language;
+        setIdx(next);
+        setLanguage(nextLang);
+        setCode(codes[next] || DEFAULT_CODE[nextLang] || '');
+        setResults([]);
+        setBottomTab(0);
+      } else {
+        finishExamWithSummary(nextSolvedStatus);
+      }
+    }, 2000);
+  };
 
   // ── Execution Logic ──
   const execCode = async (mode: 'run' | 'submit', forceNavigate = false) => {
@@ -668,12 +762,12 @@ export default function CodingExams() {
             stdout: stdout || undefined,
             stderr: stderr || undefined,
           } as any);
-          setSolvedStatus(prev => ({ ...prev, [idx]: finalStatusOk ? 'solved' : 'failed' }));
+          const nextSolved: Record<number, 'solved' | 'failed'> = {
+            ...solvedStatus,
+            [idx]: finalStatusOk ? 'solved' : 'failed',
+          };
           toast({ title: 'Submission Logged', description: `ML Execution: ${passedCount}/${totalTC} test cases passed.` });
-          if (forceNavigate) {
-            clearCodingExamStorage();
-            setTimeout(() => navigate(dashboardPath), 2000);
-          }
+          handlePostSubmissionTransition(idx, nextSolved, forceNavigate);
         }
 
       } catch (err: any) {
@@ -727,28 +821,11 @@ export default function CodingExams() {
                   tabSwitched: forceNavigate
               });
               toast({ title: 'Submission Logged', description: finalStatus === 'success' ? 'Code is correct. Full marks assigned.' : 'Code execution failed.' });
-              setSolvedStatus(prev => ({ ...prev, [idx]: finalStatus === 'success' ? 'solved' : 'failed' }));
-              if (forceNavigate) {
-                 clearCodingExamStorage();
-                 setTimeout(() => { navigate(dashboardPath); }, 2000);
-              } else {
-                 setTimeout(() => { 
-                    if (idx !== null && idx < questions.length - 1) {
-                        const next = idx + 1;
-                        setIdx(next);
-                        setCode(codes[next] || DEFAULT_CODE[language] || '');
-                        setResults([]);
-                        setBottomTab(0);
-                    } else {
-                        if (document.exitFullscreen && document.fullscreenElement) {
-                            try { document.exitFullscreen(); } catch(e){}
-                        }
-                        clearCodingExamStorage();
-                        setIdx(null);
-                        setSelectedExam(null);
-                    }
-                 }, 2000); 
-              }
+              const nextSolved: Record<number, 'solved' | 'failed'> = {
+                ...solvedStatus,
+                [idx]: finalStatus === 'success' ? 'solved' : 'failed',
+              };
+              handlePostSubmissionTransition(idx, nextSolved, forceNavigate);
           }
           setIsRunning(false); setIsSubmitting(false);
           return;
@@ -803,34 +880,11 @@ export default function CodingExams() {
               tabSwitched: forceNavigate
           });
           toast({ title: 'Submission Logged', description: `Result: ${passedCount}/${testCases.length} test cases passed.` });
-          setSolvedStatus(prev => ({ ...prev, [idx]: finalStatus === 'success' ? 'solved' : 'failed' }));
-          
-          if (forceNavigate) {
-              clearCodingExamStorage();
-              setTimeout(() => { 
-                 if (document.exitFullscreen && document.fullscreenElement) {
-                     try { document.exitFullscreen(); } catch(e){}
-                 }
-                 navigate(dashboardPath); 
-              }, 2000);
-          } else {
-              setTimeout(() => { 
-                 if (idx !== null && idx < questions.length - 1) {
-                     const next = idx + 1;
-                     setIdx(next);
-                     setCode(codes[next] || DEFAULT_CODE[language] || '');
-                     setResults([]);
-                     setBottomTab(0);
-                 } else {
-                     if (document.exitFullscreen && document.fullscreenElement) {
-                         try { document.exitFullscreen(); } catch(e){}
-                     }
-                     clearCodingExamStorage();
-                     setIdx(null);
-                     setSelectedExam(null);
-                 }
-              }, 2000);
-          }
+          const nextSolved: Record<number, 'solved' | 'failed'> = {
+            ...solvedStatus,
+            [idx]: finalStatus === 'success' ? 'solved' : 'failed',
+          };
+          handlePostSubmissionTransition(idx, nextSolved, forceNavigate);
       }
     } catch (err) { toast({ title: 'Execution Failed', description: 'Internal kernel error during execution.', variant: 'destructive' }); }
     finally { setIsSubmitting(false); setIsRunning(false); }
@@ -1031,20 +1085,22 @@ export default function CodingExams() {
               <Typography variant="h3" sx={{ color: '#fff', fontWeight: 950, mb: 2, letterSpacing: -1 }}>{selectedExam.subject}</Typography>
               <Stack direction="row" spacing={2}>
                  <Chip icon={<Timer fontSize="small" />} label={`${formatTime(timeLeft)} REMAINING`} sx={{ bgcolor: 'rgba(42, 255, 255, 0.1)', color: '#2affff', fontWeight: 900, borderRadius: '8px', border: '1px solid rgba(42, 255, 255, 0.2)', px: 1 }} />
+                 <Chip
+                   icon={<CheckCircle fontSize="small" />}
+                   label={`${Object.values(solvedStatus).filter((v) => v === 'solved').length}/${questions.length} SOLVED`}
+                   sx={{ bgcolor: 'rgba(34, 197, 94, 0.12)', color: '#22c55e', fontWeight: 900, borderRadius: '8px', border: '1px solid rgba(34, 197, 94, 0.3)', px: 1 }}
+                 />
               </Stack>
             </Box>
             <Button variant="contained" onClick={() => {
-              const pending = questions.length - Object.keys(solvedStatus).length;
+              const attempted = Object.keys(solvedStatus).length;
+              const pending = questions.length - attempted;
               if (pending > 0) {
-                 if (!window.confirm(`You have ${pending} question(s) pending. Are you sure you want to exit the exam?`)) return;
+                 if (!window.confirm(`You have ${pending} question(s) pending. Do you want to finish and submit the exam now?`)) return;
               }
-               if (document.exitFullscreen && document.fullscreenElement) {
-                  try { document.exitFullscreen(); } catch(e){}
-               }
-               clearCodingExamStorage();
-               navigate(dashboardPath);
-            }} sx={{ bgcolor: '#f87171', color: '#000', fontWeight: 900, px: 4, py: 1.5, borderRadius: '10px', '&:hover': { bgcolor: '#ef4444' } }}>
-              EXIT
+              finishExamWithSummary(solvedStatus);
+            }} sx={{ bgcolor: Object.keys(solvedStatus).length > 0 ? '#22c55e' : '#f87171', color: '#000', fontWeight: 900, px: 4, py: 1.5, borderRadius: '10px', '&:hover': { bgcolor: Object.keys(solvedStatus).length > 0 ? '#16a34a' : '#ef4444' } }}>
+              {Object.keys(solvedStatus).length > 0 ? 'FINISH & SUBMIT EXAM' : 'EXIT'}
             </Button>
           </Box>
           
@@ -1058,8 +1114,10 @@ export default function CodingExams() {
                   <Box 
                     className="premium-glass-card" 
                     onClick={() => {
+                        const targetLang = questionLanguages[i] || language;
                         setIdx(i);
-                        setCode(codes[i] || DEFAULT_CODE[language] || '');
+                        setLanguage(targetLang);
+                        setCode(codes[i] || DEFAULT_CODE[targetLang] || '');
                         setResults([]);
                         setBottomTab(0);
                     }} 
@@ -1242,26 +1300,38 @@ export default function CodingExams() {
                       </Typography>
                     </Stack>
                     <Stack direction="row" spacing={2} alignItems="center">
-                      <FormControl size="small" variant="standard" sx={{ minWidth: 100 }}>
+                      <FormControl size="small" variant="standard" sx={{ minWidth: 115 }}>
                         <Select
                           value={language}
                           onChange={(e: any) => {
-                            if (lockedLanguage) return; 
-                            const newLang = e.target.value;
+                            const isMlLocked = !!lockedLanguage && ML_DOMAINS.includes(lockedLanguage);
+                            if (isMlLocked) return;
+                            const newLang = e.target.value as 'python' | 'java' | 'cpp' | 'c' | 'js';
                             setLanguage(newLang);
-                            if (!code || Object.values(DEFAULT_CODE).includes(code)) {
-                              setCode(DEFAULT_CODE[newLang] || '');
+                            if (idx !== null) {
+                              setQuestionLanguages((prev) => ({ ...prev, [idx]: newLang }));
+                            }
+                            const currentTrimmed = code.trim();
+                            const isDefaultTemplate =
+                              !currentTrimmed ||
+                              Object.values(DEFAULT_CODE).some((tpl: any) => String(tpl).trim() === currentTrimmed);
+                            if (isDefaultTemplate) {
+                              const nextCode = DEFAULT_CODE[newLang] || '';
+                              setCode(nextCode);
+                              if (idx !== null) {
+                                setCodes((prev) => ({ ...prev, [idx]: nextCode }));
+                              }
                             }
                           }}
-                          disabled={isSubmitting || !!lockedLanguage}
+                          disabled={isSubmitting || (!!lockedLanguage && ML_DOMAINS.includes(lockedLanguage))}
                           disableUnderline
-                          title={lockedLanguage ? `Language locked: ${getLangLabel(lockedLanguage)}` : undefined}
+                          title={lockedLanguage && ML_DOMAINS.includes(lockedLanguage) ? `ML Environment: ${getLangLabel(lockedLanguage)}` : 'Select programming language'}
                           sx={{
-                            color: lockedLanguage ? '#f59e0b' : '#2affff',
+                            color: lockedLanguage && ML_DOMAINS.includes(lockedLanguage) ? '#f59e0b' : '#2affff',
                             fontSize: '0.75rem',
                             fontWeight: 800,
                             fontFamily: 'monospace',
-                            '& .MuiSelect-icon': { color: lockedLanguage ? '#f59e0b' : '#2affff' },
+                            '& .MuiSelect-icon': { color: lockedLanguage && ML_DOMAINS.includes(lockedLanguage) ? '#f59e0b' : '#2affff' },
                             '& .MuiSelect-select': { py: 0 }
                           }}
                         >
@@ -1269,9 +1339,10 @@ export default function CodingExams() {
                           <MenuItem value="java"   sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>Java</MenuItem>
                           <MenuItem value="c"      sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>C</MenuItem>
                           <MenuItem value="cpp"    sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>C++</MenuItem>
+                          <MenuItem value="js"     sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>JavaScript</MenuItem>
                         </Select>
                       </FormControl>
-                      {lockedLanguage && (
+                      {lockedLanguage && ML_DOMAINS.includes(lockedLanguage) && (
                         <Chip
                           label={`🔒 ${getLangLabel(lockedLanguage)}`}
                           size="small"
@@ -1682,6 +1753,107 @@ export default function CodingExams() {
         <DialogContent dividers sx={{ borderColor: 'rgba(255,255,255,0.1)', p: 2, display: 'flex', justifyContent: 'center', bgcolor: '#000' }}>
           {selectedImage && <img src={selectedImage} alt="Preview" style={{ maxWidth: '100%', maxHeight: '80vh', objectFit: 'contain', borderRadius: 8 }} />}
         </DialogContent>
+      </Dialog>
+
+      {/* Coding Exam Result Summary Dialog */}
+      <Dialog
+        open={!!examResultSummary}
+        onClose={() => setExamResultSummary(null)}
+        maxWidth="sm"
+        fullWidth
+        PaperProps={{
+          style: {
+            backgroundColor: '#0d0d0f',
+            border: '1px solid rgba(42, 255, 255, 0.25)',
+            borderRadius: '24px',
+            padding: '12px',
+          },
+        }}
+      >
+        <DialogTitle sx={{ m: 0, p: 2.5, textAlign: 'center', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+          <EmojiEvents sx={{ fontSize: 40, color: '#2affff', mb: 1 }} />
+          <Typography variant="h5" sx={{ color: '#fff', fontWeight: 900, letterSpacing: 0.5 }}>
+            {examResultSummary?.examTitle} Completed
+          </Typography>
+        </DialogTitle>
+        <DialogContent sx={{ p: 3.5, bgcolor: '#0d0d0f' }}>
+          <Box
+            sx={{
+              p: 3,
+              mb: 3,
+              borderRadius: '16px',
+              textAlign: 'center',
+              bgcolor: 'rgba(42, 255, 255, 0.08)',
+              border: '1px solid rgba(42, 255, 255, 0.25)',
+            }}
+          >
+            <Typography variant="caption" sx={{ color: '#2affff', fontWeight: 900, letterSpacing: 2, display: 'block', mb: 0.5 }}>
+              FINAL SCORE
+            </Typography>
+            <Typography variant="h2" sx={{ color: '#fff', fontWeight: 950, fontFamily: 'monospace' }}>
+              {examResultSummary?.solvedCount ?? 0}/{examResultSummary?.totalCount ?? 0}
+            </Typography>
+            <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.65)', mt: 0.75, fontWeight: 600 }}>
+              {examResultSummary?.solvedCount} out of {examResultSummary?.totalCount} question(s) executed &amp; passed
+            </Typography>
+          </Box>
+
+          <Stack spacing={1.25}>
+            {examResultSummary?.questionStatuses.map((qs, qIdx) => (
+              <Box
+                key={qIdx}
+                sx={{
+                  p: 1.5,
+                  borderRadius: '12px',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                }}
+              >
+                <Typography variant="body2" sx={{ color: '#fff', fontWeight: 700 }}>
+                  Q{qIdx + 1}. {qs.title}
+                </Typography>
+                <Chip
+                  size="small"
+                  label={qs.status === 'solved' ? 'PASSED (100)' : qs.status === 'failed' ? 'FAILED' : 'NOT EXECUTED'}
+                  sx={{
+                    fontWeight: 900,
+                    fontSize: '0.68rem',
+                    bgcolor: qs.status === 'solved'
+                      ? 'rgba(34, 197, 94, 0.16)'
+                      : qs.status === 'failed'
+                        ? 'rgba(239, 68, 68, 0.16)'
+                        : 'rgba(255, 255, 255, 0.08)',
+                    color: qs.status === 'solved' ? '#22c55e' : qs.status === 'failed' ? '#f87171' : 'rgba(255,255,255,0.6)',
+                  }}
+                />
+              </Box>
+            ))}
+          </Stack>
+        </DialogContent>
+        <DialogActions sx={{ justifyContent: 'center', gap: 1.5, pb: 2.5, px: 3 }}>
+          <Button
+            variant="outlined"
+            onClick={() => {
+              setExamResultSummary(null);
+              navigate('/student/previous-scores');
+            }}
+            sx={{ borderColor: 'rgba(42,255,255,0.4)', color: '#2affff', fontWeight: 800, borderRadius: '12px', px: 2.5 }}
+          >
+            View Previous Scores
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => {
+              setExamResultSummary(null);
+              navigate(dashboardPath);
+            }}
+            sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, borderRadius: '12px', px: 3, '&:hover': { bgcolor: '#00e5e5' } }}
+          >
+            Back to Dashboard
+          </Button>
+        </DialogActions>
       </Dialog>
 
       {/* Already Attempted Block Dialog */}

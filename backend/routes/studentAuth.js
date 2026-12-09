@@ -12,7 +12,15 @@ const {
   isMasterConfigured,
   isMasterRoll,
 } = require('../utils/masterStudent');
+<<<<<<< HEAD
 const { matchesStudentContext, normalizeDepartment } = require('../utils/studentContextFilters');
+=======
+const {
+  loadExamQuestions,
+  countAssignedQuestionsForExam,
+  computeCodingExamScore,
+} = require('../utils/codingExamScoring');
+>>>>>>> 2f29661 (Show X/Y coding exam scores (2/2, 1/2) in student and admin views)
 
 const otpStore = {}; // Temporary memory store for OTPs
 const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
@@ -427,24 +435,99 @@ router.get('/available-coding-exams', studentAuth, async (req, res) => {
 // Get previous exam scores (only if show_previous_scores is enabled for that exam)
 router.get('/previous-scores', studentAuth, async (req, res) => {
   try {
-    const [rows] = await db.query(
-      `SELECT r.id, r.subject, r.score, r.total_marks, r.tab_switched, r.submitted_at, r.exam_date,
-              r.department, r.section, r.year, r.semester, 'mcq' as type, NULL as question_ids
-       FROM responses r
-       WHERE r.roll_number = ?
-       UNION ALL
-       SELECT MIN(cs.id) as id, COALESCE(MAX(q.subject), 'Coding Assessment') as subject, ROUND(AVG(cs.score)) as score, 
-              100 as total_marks, MAX(cs.tab_switched) as tab_switched, MAX(cs.created_at) as submitted_at, MAX(cs.created_at) as exam_date,
-              COALESCE(s.department, 'ALL') as department, COALESCE(s.section, 'ALL') as section, 
-              COALESCE(s.year, 'ALL') as year, COALESCE(s.semester, 'ALL') as semester, 'coding' as type,
-              GROUP_CONCAT(DISTINCT cs.question_id) as question_ids
-       FROM code_submissions cs
-       LEFT JOIN students s ON s.id = cs.student_id
-       LEFT JOIN questions q ON q.id = cs.question_id
-       WHERE (s.roll_number = ? OR (cs.student_id IN ('0', 0, '22251A6601') AND ? = '22251A6601')) AND cs.exam_id IS NOT NULL
-       GROUP BY cs.exam_id, cs.student_id, FLOOR(UNIX_TIMESTAMP(cs.created_at) / 1800)
-       ORDER BY submitted_at DESC`,
-      [req.student.rollNumber, req.student.rollNumber, req.student.rollNumber]
+    const isMaster = isMasterRoll(req.student.rollNumber);
+
+    const [[mcqRows], [codingSubs]] = await Promise.all([
+      db.query(
+        `SELECT r.id, r.subject, r.score, r.total_marks, r.tab_switched, r.submitted_at, r.exam_date,
+                r.department, r.section, r.year, r.semester, 'mcq' as type, NULL as question_ids
+         FROM responses r
+         WHERE r.roll_number = ?
+         ORDER BY r.submitted_at DESC`,
+        [req.student.rollNumber]
+      ),
+      db.query(
+        `SELECT cs.id, cs.student_id, cs.question_id, cs.exam_id, cs.score, cs.status,
+                cs.tab_switched, cs.created_at,
+                COALESCE(q.subject, 'Coding Assessment') as subject,
+                COALESCE(s.department, 'ALL') as department,
+                COALESCE(s.section, 'ALL') as section,
+                COALESCE(s.year, 'ALL') as year,
+                COALESCE(s.semester, 'ALL') as semester
+         FROM code_submissions cs
+         LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+         LEFT JOIN questions q ON q.id = cs.question_id
+         WHERE (s.roll_number = ? OR cs.student_id = ? OR (cs.student_id IN ('0', 0) AND ? = 1))
+           AND cs.exam_id IS NOT NULL
+         ORDER BY cs.created_at DESC`,
+        [req.student.rollNumber, req.student.rollNumber, isMaster ? 1 : 0]
+      ),
+    ]);
+
+    const codingGroups = new Map();
+    for (const sub of codingSubs) {
+      const bucket = isMaster
+        ? Math.floor(new Date(sub.created_at).getTime() / (1800 * 1000))
+        : 'attempt';
+      const groupKey = `${sub.exam_id}::${sub.student_id}::${bucket}`;
+      if (!codingGroups.has(groupKey)) {
+        codingGroups.set(groupKey, {
+          minId: sub.id,
+          examId: sub.exam_id,
+          subject: sub.subject || 'Coding Assessment',
+          department: sub.department || 'ALL',
+          section: sub.section || 'ALL',
+          year: sub.year || 'ALL',
+          semester: sub.semester || 'ALL',
+          tabSwitched: sub.tab_switched ? 1 : 0,
+          maxCreatedAt: sub.created_at,
+          questionIds: new Set([sub.question_id]),
+          submissions: [sub],
+        });
+      } else {
+        const g = codingGroups.get(groupKey);
+        g.minId = Math.min(g.minId, sub.id);
+        if (sub.tab_switched) g.tabSwitched = 1;
+        if (new Date(sub.created_at) > new Date(g.maxCreatedAt)) g.maxCreatedAt = sub.created_at;
+        if (sub.subject && g.subject === 'Coding Assessment') g.subject = sub.subject;
+        g.questionIds.add(sub.question_id);
+        g.submissions.push(sub);
+      }
+    }
+
+    const examQuestions = codingGroups.size > 0 ? await loadExamQuestions(db) : [];
+    const codingRows = Array.from(codingGroups.values()).map((g) => {
+      const questionIdsList = Array.from(g.questionIds);
+      const totalAssigned = countAssignedQuestionsForExam(examQuestions, {
+        rollNumber: req.student.rollNumber,
+        department: g.department,
+        section: g.section,
+        year: g.year,
+        semester: g.semester,
+        examId: g.examId,
+        submittedQuestionIds: questionIdsList,
+      });
+      const { passedQuestions, totalQuestions } = computeCodingExamScore(g.submissions, totalAssigned);
+
+      return {
+        id: g.minId,
+        subject: g.subject,
+        score: passedQuestions,
+        total_marks: totalQuestions,
+        tab_switched: g.tabSwitched,
+        submitted_at: g.maxCreatedAt,
+        exam_date: g.maxCreatedAt,
+        department: g.department,
+        section: g.section,
+        year: g.year,
+        semester: g.semester,
+        type: 'coding',
+        question_ids: questionIdsList.join(','),
+      };
+    });
+
+    const rows = [...mcqRows, ...codingRows].sort(
+      (a, b) => new Date(b.submitted_at).getTime() - new Date(a.submitted_at).getTime()
     );
 
     // ---- Respect the admin "Show Previous Score" toggle ----
@@ -658,33 +741,59 @@ router.get('/score-details/:responseId', studentAuth, async (req, res) => {
 // Get coding score details (returns all questions in the same assessment session)
 router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
   try {
+    const isMaster = isMasterRoll(req.student.rollNumber);
     const [target] = await db.query(
-      `SELECT cs.exam_id, cs.student_id, cs.created_at FROM code_submissions cs 
-       LEFT JOIN students s ON s.id = cs.student_id 
-       WHERE cs.id = ? AND (s.roll_number = ? OR (cs.student_id IN ('0', 0, '22251A6601') AND ? = '22251A6601'))`,
-      [req.params.id, req.student.rollNumber, req.student.rollNumber]
+      `SELECT cs.exam_id, cs.student_id, cs.created_at,
+              s.department, s.section, s.year, s.semester
+       FROM code_submissions cs
+       LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+       WHERE cs.id = ? AND (s.roll_number = ? OR cs.student_id = ? OR (cs.student_id IN ('0', 0) AND ? = 1))`,
+      [req.params.id, req.student.rollNumber, req.student.rollNumber, isMaster ? 1 : 0]
     );
 
     if (target.length === 0) return res.status(404).json({ message: 'Coding submission not found' });
-    const { exam_id, student_id, created_at } = target[0];
+    const { exam_id, student_id, created_at, department, section, year, semester } = target[0];
 
-    // Fetch all submissions for this student in this specific exam and attempt window
+    const timeBucketClause = isMaster
+      ? ' AND FLOOR(UNIX_TIMESTAMP(cs.created_at) / 1800) = FLOOR(UNIX_TIMESTAMP(?) / 1800)'
+      : '';
+    const queryParams = isMaster ? [exam_id, student_id, created_at] : [exam_id, student_id];
+
     const [rows] = await db.query(
       `SELECT cs.*, q.subject, q.question as question_raw
        FROM code_submissions cs
        JOIN questions q ON q.id = cs.question_id
-       WHERE cs.exam_id = ? AND cs.student_id = ?
-       AND FLOOR(UNIX_TIMESTAMP(cs.created_at) / 1800) = FLOOR(UNIX_TIMESTAMP(?) / 1800)`,
-      [exam_id, student_id, created_at]
+       WHERE cs.exam_id = ? AND cs.student_id = ?${timeBucketClause}`,
+      queryParams
     );
 
     const submissions = rows.map(r => {
-       let parsed = {};
-       try { parsed = JSON.parse(r.question_raw); } catch {}
-       return { ...r, question: parsed };
+      let parsed = {};
+      try { parsed = JSON.parse(r.question_raw); } catch {}
+      return { ...r, question: parsed };
     });
 
-    res.json({ submissions });
+    const examQuestions = await loadExamQuestions(db);
+    const totalAssigned = countAssignedQuestionsForExam(examQuestions, {
+      rollNumber: req.student.rollNumber,
+      department,
+      section,
+      year,
+      semester,
+      examId: exam_id,
+      submittedQuestionIds: rows.map(r => r.question_id),
+    });
+    const { passedQuestions, totalQuestions, percentage } = computeCodingExamScore(rows, totalAssigned);
+
+    res.json({
+      submissions,
+      summary: {
+        subject: rows[0]?.subject || 'Coding Assessment',
+        passedQuestions,
+        totalQuestions,
+        percentage,
+      },
+    });
   } catch (error) {
     console.error('Coding score details error:', error);
     res.status(500).json({ message: 'Failed to fetch coding details' });

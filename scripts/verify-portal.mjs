@@ -189,6 +189,14 @@ check('IT Admin client auth header and login links fixed', () => {
   assert.ok(!aLogin.includes('/admin/register'), 'Broken /admin/register link must remain removed');
 });
 
+check('AI Assistant widget stays hidden during exams', () => {
+  const widget = read('src/components/assistant/AiAssistantWidget.tsx');
+  for (const examRoute of ['/exam', '/direct-exam', '/student/coding-exams']) {
+    assert.ok(widget.includes(`'${examRoute}'`), `AiAssistantWidget must block ${examRoute}`);
+  }
+  assert.match(widget, /if \(hideForExam\)\s*\{\s*return null;\s*\}/);
+});
+
 let failed = 0;
 for (const c of checks) {
   try {
