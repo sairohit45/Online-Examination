@@ -216,7 +216,10 @@ export default function CodingExams() {
       try {
           // Fetch all students for this specific exam context
           const data = await adminAPI.getStudentsByContext(examContext.dept, examContext.year, examContext.sem, examContext.sec);
-          const studentsWithMaster = Array.isArray(data) ? [...data] : [];
+          if (!Array.isArray(data)) {
+            throw new Error(data?.message || 'Could not load students for this exam context.');
+          }
+          const studentsWithMaster = [...data];
           const hasMaster = studentsWithMaster.some(s => s.roll_number === '22251A6601');
           if (!hasMaster) {
              studentsWithMaster.unshift({
@@ -250,8 +253,8 @@ export default function CodingExams() {
 
           setBulkAssignments(initialMap);
           setAssignModalOpen(true);
-      } catch {
-          toast({ title: 'Error', description: 'Failed to fetch students.', variant: 'destructive' });
+      } catch (error: any) {
+          toast({ title: 'Error', description: error?.message || 'Failed to fetch students.', variant: 'destructive' });
       } finally {
           setLoading(false);
       }

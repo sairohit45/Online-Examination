@@ -12,6 +12,7 @@ const {
   isMasterConfigured,
   isMasterRoll,
 } = require('../utils/masterStudent');
+const { matchesStudentContext, normalizeDepartment } = require('../utils/studentContextFilters');
 
 const otpStore = {}; // Temporary memory store for OTPs
 const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
@@ -726,13 +727,13 @@ router.get('/all', requireAdminOrITAdmin, async (req, res) => {
 
     let query = `SELECT ${columns} FROM students WHERE 1=1`;
     const params = [];
-    if (department) { query += ' AND department = ?'; params.push(department); }
-    if (year) { query += ' AND year = ?'; params.push(year); }
-    if (semester) { query += ' AND semester = ?'; params.push(semester); }
-    if (section) { query += ' AND section = ?'; params.push(section); }
+    if (department) {
+      query += ` AND LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', ''), '&', ''), '-', ''), '_', '')) = ?`;
+      params.push(normalizeDepartment(department));
+    }
     query += ' ORDER BY roll_number';
     const [rows] = await db.query(query, params);
-    res.json(rows);
+    res.json(rows.filter((student) => matchesStudentContext(student, { department, year, semester, section })));
   } catch (error) {
     res.status(500).json({ message: 'Failed to fetch students' });
   }
