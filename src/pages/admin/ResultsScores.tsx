@@ -823,6 +823,9 @@ export default function ResultsScores() {
                           </h3>
                           <p className="text-xs text-[var(--text-secondary)]">
                             Status: <span className="font-semibold">{cur.status}</span> • Score: <span className="font-semibold">{cur.score}%</span> • Test Cases: <span className="font-semibold">{cur.passed_test_cases || 0}/{cur.total_test_cases || 0}</span>
+                            {(cur.visible_cases_count > 0 || cur.hidden_cases_count > 0) && (
+                              <span> ({cur.visible_cases_count || 0} visible + {cur.hidden_cases_count || 0} hidden)</span>
+                            )}
                           </p>
                         </div>
                         <button

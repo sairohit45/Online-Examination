@@ -708,6 +708,11 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                           <p className="text-[var(--text-primary)] font-medium mt-1">
                             {current.passed_test_cases}/{current.total_test_cases}
                           </p>
+                          {(current.visible_cases_count > 0 || current.hidden_cases_count > 0) && (
+                            <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
+                              {current.visible_cases_count || 0} visible + {current.hidden_cases_count || 0} hidden
+                            </p>
+                          )}
                         </div>
                       </div>
 

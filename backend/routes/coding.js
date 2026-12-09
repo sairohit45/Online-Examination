@@ -139,21 +139,48 @@ function parseTestCases(questionData, key) {
   return [];
 }
 
-/** Resolve test-cases to run: visible + hidden when submitting or includeHidden is set */
+/** Pick first non-empty test-case array across candidate keys and deduplicate normalized cases */
+function pickFirstTestCases(questionData, keys, isHidden) {
+  for (const key of keys) {
+    const rawList = parseTestCases(questionData, key);
+    if (rawList.length > 0) {
+      const normalized = rawList
+        .map(tc => normalizeTestCase(tc, isHidden))
+        .filter(tc => tc.input.trim() !== '' || tc.output.trim() !== '');
+      if (normalized.length > 0) {
+        return normalized.filter((tc, idx, arr) => {
+          const inKey = normalizeLines(tc.input).join('\n');
+          const outKey = normalizeLines(tc.output).join('\n');
+          return arr.findIndex(
+            x => normalizeLines(x.input).join('\n') === inKey && normalizeLines(x.output).join('\n') === outKey
+          ) === idx;
+        });
+      }
+    }
+  }
+  return [];
+}
+
+/** Split visible and deduplicated hidden test cases for a question payload */
+function resolveSplitTestCases(questionData) {
+  const visible = pickFirstTestCases(questionData, ['testCases', 'cases', 'visible_test_cases'], false);
+  const rawHidden = pickFirstTestCases(questionData, ['hiddenCases', 'hidden_test_cases', 'hiddenTestCases'], true);
+
+  // Exclude hidden entries that duplicate an existing visible test case
+  const hidden = rawHidden.filter(hc => {
+    const hIn = normalizeLines(hc.input).join('\n');
+    const hOut = normalizeLines(hc.output).join('\n');
+    return !visible.some(
+      vc => normalizeLines(vc.input).join('\n') === hIn && normalizeLines(vc.output).join('\n') === hOut
+    );
+  });
+
+  return { visible, hidden };
+}
+
+/** Resolve test-cases to run: visible + deduplicated hidden when submitting or includeHidden is set */
 function resolveTestCases(questionData, isSubmit, includeHidden = false) {
-  const visible = parseTestCases(questionData, 'testCases')
-    .concat(parseTestCases(questionData, 'cases'))
-    .concat(parseTestCases(questionData, 'visible_test_cases'))
-    .map(tc => normalizeTestCase(tc, false))
-    // de-dup – prefer testCases over cases if both exist
-    .filter((tc, idx, arr) => arr.findIndex(x => x.input === tc.input && x.output === tc.output) === idx);
-
-  const hidden = parseTestCases(questionData, 'hiddenCases')
-    .concat(parseTestCases(questionData, 'hidden_test_cases'))
-    .concat(parseTestCases(questionData, 'hiddenTestCases'))
-    .map(tc => normalizeTestCase(tc, true))
-    .filter((tc, idx, arr) => arr.findIndex(x => x.input === tc.input && x.output === tc.output) === idx);
-
+  const { visible, hidden } = resolveSplitTestCases(questionData);
   const all = (isSubmit || includeHidden) ? [...visible, ...hidden] : visible;
   return all.length ? all : [{ input: '', output: '', weight: 1, isHidden: false }];
 }
@@ -731,14 +758,26 @@ router.get('/admin/submission/:id', authMiddleware, async (req, res) => {
 
     const row = rows[0];
     let questionTitle = '';
+    let visibleCasesCount = 0;
+    let hiddenCasesCount = 0;
     if (row.question_json) {
       try {
         const parsedQ = JSON.parse(row.question_json);
         questionTitle = parsedQ.title || '';
+        const { visible, hidden } = resolveSplitTestCases(parsedQ);
+        visibleCasesCount = visible.length;
+        hiddenCasesCount = hidden.length;
       } catch {}
     }
     const { question_json, ...submissionData } = row;
-    res.json({ submission: { ...submissionData, question_title: questionTitle } });
+    res.json({
+      submission: {
+        ...submissionData,
+        question_title: questionTitle,
+        visible_cases_count: visibleCasesCount,
+        hidden_cases_count: hiddenCasesCount,
+      },
+    });
   } catch (err) {
     console.error('[coding/admin/submission]', err);
     res.status(500).json({ error: err.message });
