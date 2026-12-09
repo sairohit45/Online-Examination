@@ -27,7 +27,7 @@ export default function CodingPracticeList() {
     setLoading(true);
     try {
       const res = await codingAPI.getPracticeQuestions();
-      setQuestions(res.questions || []);
+      setQuestions(res.questions || res.data || []);
     } catch (err: any) {
       toast({ title: 'Error', description: 'Failed to fetch questions', variant: 'destructive' });
     } finally {

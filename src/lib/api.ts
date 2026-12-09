@@ -326,6 +326,8 @@ export const codingAPI = {
     executionTime: number;
     memory: number;
     tabSwitched?: boolean;
+    stdout?: string;
+    stderr?: string;
   }) => codingFetch('/submissions', { method: 'POST', body: JSON.stringify(data) }),
 
   /** Get submission history */
@@ -355,6 +357,8 @@ export const codingAPI = {
     semester?: string;
     subject?: string;
     section?: string;
+    language?: string;
+    includeCode?: boolean;
     limit?: number; 
   }) => {
     const q = new URLSearchParams();

@@ -16,8 +16,56 @@ import { adminAPI, Question } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { useLookupData } from '@/hooks/use-lookup-data';
 import AdminLayout from '@/components/layouts/AdminLayout';
-import QuestionForm, { ALL_LANG_OPTIONS } from '@/components/admin/QuestionForm';
+import QuestionForm, { ALL_LANG_OPTIONS, getLangLabel } from '@/components/admin/QuestionForm';
 import mammoth from 'mammoth';
+
+function normalizeExamDate(raw: unknown): string {
+  if (!raw) return '';
+  const str = String(raw).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}T00:00:00(\.000)?Z?$/.test(str)) return str.slice(0, 10);
+  const dt = new Date(str);
+  if (isNaN(dt.getTime())) return str.slice(0, 10);
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+}
+
+function normDept(v: unknown): string {
+  return String(v || '').replace(/[\s()._-]/g, '').toUpperCase();
+}
+
+function normSection(v: unknown): string {
+  return String(v || '').replace(/^section\s+/i, '').replace(/[\s()]/g, '').toUpperCase();
+}
+
+function normYear(v: unknown): string {
+  return String(v || '').toLowerCase().replace(/[\s()._-]/g, '').replace(/year|st|nd|rd|th/g, '');
+}
+
+function normSem(v: unknown): string {
+  const c = String(v || '').toLowerCase().replace(/[\s()._-]/g, '').replace(/semester|sem/g, '');
+  if (c === 'i' || c === '1') return '1';
+  if (c === 'ii' || c === '2') return '2';
+  return c;
+}
+
+function safeParseQuestion(raw: string): Record<string, any> {
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function assertAdminApiSuccess(res: any, fallbackMessage: string) {
+  const ok = res && !res.error && (Boolean(res.id) || (typeof res.message === 'string' && res.message.toLowerCase().includes('success')));
+  if (!ok) {
+    throw new Error(res?.message || res?.error || fallbackMessage);
+  }
+}
 
 export default function CodingExams() {
   const navigate = useNavigate();
@@ -78,6 +126,13 @@ export default function CodingExams() {
   const [loading, setLoading] = useState(false);
   const [selectedQuestion, setSelectedQuestion] = useState<Question | null>(null);
 
+  const step3InitialData = React.useMemo(() => {
+    if (selectedQuestion) {
+      return safeParseQuestion(selectedQuestion.question);
+    }
+    return { programmingLanguage: examContext.lang || 'any' };
+  }, [selectedQuestion, examContext.lang]);
+
   // Student Assignment Modal
   const [assignModalOpen, setAssignModalOpen] = useState(false);
   const [studentsList, setStudentsList] = useState<any[]>([]);
@@ -92,8 +147,10 @@ export default function CodingExams() {
 
   // --- ACTIONS ---
 
-  const handleSearch = async () => {
-    if (!areFiltersFilled) {
+  const handleSearch = async (overrideContext?: typeof examContext) => {
+    const ctx = overrideContext || examContext;
+    const isCtxComplete = Boolean(ctx.date && ctx.dept && ctx.year && ctx.sem && ctx.sec && ctx.lang);
+    if (!isCtxComplete) {
       toast({ title: 'Validation Error', description: 'All fields are required to search for an exam configuration.', variant: 'destructive' });
       return;
     }
@@ -102,19 +159,24 @@ export default function CodingExams() {
     try {
       const data = await adminAPI.getQuestions();
       if (Array.isArray(data)) {
+        const ctxLang = String(ctx.lang || 'any').toLowerCase();
         let filtered = data.filter(q => {
           try {
             const parsed = JSON.parse(q.question);
             if (!parsed.description && !parsed.title) return false;
-            
-            if (q.department !== examContext.dept) return false;
-            if (q.year !== examContext.year) return false;
-            if (q.semester !== examContext.sem) return false;
-            if (q.section !== examContext.sec) return false;
-            if ((parsed.programmingLanguage || 'any') !== examContext.lang) return false;
+            if (parsed.usageType && parsed.usageType !== 'exam' && !q.exam_date) return false;
+
+            if (normDept(q.department) !== normDept(ctx.dept)) return false;
+            if (normYear(q.year) !== normYear(ctx.year)) return false;
+            if (normSem(q.semester) !== normSem(ctx.sem)) return false;
+            if (normSection(q.section) !== normSection(ctx.sec)) return false;
+
+            const qLang = String(parsed.programmingLanguage || 'any').toLowerCase();
+            if (ctxLang !== 'any' && qLang !== 'any' && qLang !== ctxLang) return false;
+
             if (q.exam_date) {
-              const qDate = new Date(q.exam_date).toISOString().split('T')[0];
-              if (qDate !== examContext.date) return false;
+              const qDate = normalizeExamDate(q.exam_date);
+              if (qDate && qDate !== ctx.date) return false;
             }
             return true;
           } catch {
@@ -130,7 +192,7 @@ export default function CodingExams() {
         } else {
           // Items found -> Step 4
           // Inherit the global setting from the first item
-          const firstPayload = JSON.parse(filtered[0].question);
+          const firstPayload = safeParseQuestion(filtered[0].question);
           setExamSettings({
             isLive: firstPayload.isActive || false,
             shuffleLogic: firstPayload.shuffleLogic || false,
@@ -356,7 +418,7 @@ export default function CodingExams() {
     parsedPayload.autoSubmitTabSwitch = examSettings.autoSubmitTabSwitch;
     parsedPayload.usageType = 'exam';
     if (selectedQuestion) {
-        const oldParsed = JSON.parse(selectedQuestion.question);
+        const oldParsed = safeParseQuestion(selectedQuestion.question);
         parsedPayload.assignedStudents = oldParsed.assignedStudents || [];
     } else {
         parsedPayload.assignedStudents = [];
@@ -369,7 +431,7 @@ export default function CodingExams() {
         section: examContext.sec, 
         year: examContext.year, 
         semester: examContext.sem, 
-        subject: rawFormData.topic, // Extracted Topic name from step 3
+        subject: rawFormData?.topic || 'Coding', // Extracted Topic name from step 3
         question: stringifiedModifiedPayload, 
         optionA: 'N/A', optionB: 'N/A', optionC: 'N/A', optionD: 'N/A', 
         correctOption: 'A',
@@ -379,15 +441,27 @@ export default function CodingExams() {
 
     try {
         if (selectedQuestion) {
-            await adminAPI.updateQuestion(selectedQuestion.id, dbPayload);
+            const res = await adminAPI.updateQuestion(selectedQuestion.id, dbPayload);
+            assertAdminApiSuccess(res, 'Failed to update coding question.');
             toast({ title: 'Question Updated', description: 'Configuration modified natively.' });
         } else {
-            await adminAPI.addQuestion(dbPayload);
+            const res = await adminAPI.addQuestion(dbPayload);
+            assertAdminApiSuccess(res, 'Failed to add coding question.');
             toast({ title: 'Question Added', description: 'New coding question injected to current exam schema.' });
         }
-        await handleSearch(); // Pull latest data, forcing transition back to Step 4
-    } catch {
-        toast({ title: 'Error', description: 'Failed to push configuration.', variant: 'destructive' });
+
+        const savedLang = String(parsedPayload.programmingLanguage || examContext.lang || 'any').toLowerCase();
+        const currentLang = String(examContext.lang || 'any').toLowerCase();
+        let nextContext = examContext;
+        if (currentLang !== 'any' && savedLang !== 'any' && savedLang !== currentLang) {
+          nextContext = { ...examContext, lang: savedLang };
+          setExamContext(nextContext);
+        }
+
+        setSelectedQuestion(null);
+        await handleSearch(nextContext); // Pull latest data, forcing transition back to Step 4
+    } catch (err: any) {
+        toast({ title: 'Error', description: err?.message || 'Failed to push configuration.', variant: 'destructive' });
     } finally {
         setLoading(false);
     }
@@ -508,7 +582,8 @@ export default function CodingExams() {
               examDate: examContext.date
           };
 
-          await adminAPI.addQuestion(dbPayload);
+          const addRes = await adminAPI.addQuestion(dbPayload);
+          assertAdminApiSuccess(addRes, 'Failed to save imported question');
           savedCount++;
         } catch (err) {
           failCount++;
@@ -629,7 +704,7 @@ export default function CodingExams() {
                 </Box>
                 <Box sx={{ flex: '1 1 160px', width: '100%' }}>
                   <Button 
-                    variant="contained" color="secondary" size="large" onClick={handleSearch} startIcon={<SearchIcon />} 
+                    variant="contained" color="secondary" size="large" onClick={() => handleSearch()} startIcon={<SearchIcon />} 
                     disabled={loading || !areFiltersFilled} 
                     sx={{ 
                       width: '100%', 
@@ -704,7 +779,7 @@ export default function CodingExams() {
                     else setStep(2);
                   }}
                   isLoading={loading}
-                  initialData={selectedQuestion ? JSON.parse(selectedQuestion.question) : { programmingLanguage: examContext.lang }}
+                  initialData={step3InitialData}
                   editId={selectedQuestion ? selectedQuestion.id : null}
                 />
             </Box>
@@ -885,11 +960,14 @@ export default function CodingExams() {
               {/* Main Grid Section */}
               <Grid container spacing={3} sx={{ mb: 6 }}>
                 {questions.map((q, idx) => {
-                  const payload = JSON.parse(q.question);
+                  const payload = safeParseQuestion(q.question);
                   return (
                     <Grid item xs={12} md={6} lg={4} key={q.id}>
                       <Card sx={{ p: 3, borderRadius: 3, height: '100%', display: 'flex', flexDirection: 'column', position: 'relative', transition: 'transform 0.2s', '&:hover': { transform: 'translateY(-4px)' } }}>
-                        <Typography variant="overline" color="secondary.main" sx={{ fontWeight: 800 }}>Question {idx + 1}</Typography>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                          <Typography variant="overline" color="secondary.main" sx={{ fontWeight: 800 }}>Question {idx + 1}</Typography>
+                          <Chip size="small" label={getLangLabel(payload.programmingLanguage || 'any')} variant="outlined" />
+                        </Box>
                         <Typography variant="h6" sx={{ fontWeight: 800, mb: 1, lineHeight: 1.2 }}>{payload.title || 'Untitled'}</Typography>
                         <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Topic: {q.subject || 'Uncategorized'}</Typography>
                         

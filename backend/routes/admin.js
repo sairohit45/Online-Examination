@@ -53,6 +53,26 @@ router.get('/global-responses-count', baseAuthMiddleware, async (req, res) => {
 // To make matching robust, normalized department is also stored.
 const normDept = (d) => (d || '').replace(/\s+/g, '').replace(/\(/g, '').replace(/\)/g, '').toUpperCase();
 
+const formatExamDateOnly = (val) => {
+  if (!val) return null;
+  if (val instanceof Date) {
+    if (isNaN(val.getTime())) return null;
+    const y = val.getFullYear();
+    const m = String(val.getMonth() + 1).padStart(2, '0');
+    const d = String(val.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  if (/^\d{4}-\d{2}-\d{2}T00:00:00(\.000)?Z?$/.test(s)) return s.slice(0, 10);
+  const dt = new Date(s);
+  if (isNaN(dt.getTime())) return null;
+  const y = dt.getFullYear();
+  const m = String(dt.getMonth() + 1).padStart(2, '0');
+  const d = String(dt.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
+};
+
 // Admin Login (master + department-scoped admins)
 router.post('/login', async (req, res) => {
   try {
@@ -159,7 +179,14 @@ function hydrateQuestionRow(q) {
     correctIndex = 'ABCD'.indexOf(String(q.correct_option).toUpperCase());
     if (correctIndex < 0) correctIndex = null;
   }
-  return { ...q, question_type: type, options: options || null, correct_answer_index: correctIndex, accepted_answers: accepted || null };
+  return {
+    ...q,
+    exam_date: q.exam_date ? formatExamDateOnly(q.exam_date) : q.exam_date,
+    question_type: type,
+    options: options || null,
+    correct_answer_index: correctIndex,
+    accepted_answers: accepted || null,
+  };
 }
 
 // Get all questions (admin) - with normalized department matching
@@ -208,8 +235,7 @@ router.put('/questions/:id', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'Fill-in-the-blank must have at least 1 accepted answer' });
     }
 
-    let formattedDate = null;
-    if (examDate) formattedDate = new Date(examDate).toISOString().split('T')[0];
+    const formattedDate = formatExamDateOnly(examDate);
 
     const setClause = `SET department = ?, section = ?, year = ?, semester = ?, subject = ?, question = ?,
         option_a = ?, option_b = ?, option_c = ?, option_d = ?, correct_option = ?,
@@ -258,8 +284,7 @@ router.post('/questions', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'Fill-in-the-blank must have at least 1 accepted answer' });
     }
 
-    let formattedDate = null;
-    if (examDate) formattedDate = new Date(examDate).toISOString().split('T')[0];
+    const formattedDate = formatExamDateOnly(examDate);
 
     const [result] = await db.query(
       `INSERT INTO questions

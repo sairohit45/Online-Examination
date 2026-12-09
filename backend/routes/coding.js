@@ -537,7 +537,7 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
         cs.id, cs.student_id, cs.question_id, cs.exam_id, cs.language, 
         cs.status, cs.score, cs.passed_test_cases, cs.total_test_cases, 
         cs.execution_time, cs.memory, cs.tab_switched, cs.created_at,
-        ${includeCode ? 'cs.code,' : ''}
+        ${includeCode ? 'cs.code, cs.stdout, cs.stderr,' : ''}
         COALESCE(s.full_name, 'Master Student') as student_name,
         COALESCE(s.roll_number, cs.student_id) as roll_number,
         s.department as department,
@@ -679,9 +679,12 @@ router.get('/admin/submission/:id', authMiddleware, async (req, res) => {
         cs.*, 
         COALESCE(s.full_name, 'Master Student') as student_name, 
         COALESCE(s.roll_number, cs.student_id) as roll_number, 
-        s.department
+        s.department,
+        q.subject as question_subject,
+        q.question as question_json
       FROM code_submissions cs
       LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+      LEFT JOIN questions q ON q.id = cs.question_id
       WHERE cs.id = ?
     `, [req.params.id]);
 
@@ -694,7 +697,16 @@ router.get('/admin/submission/:id', authMiddleware, async (req, res) => {
       if (a !== b) return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
     }
 
-    res.json({ submission: rows[0] });
+    const row = rows[0];
+    let questionTitle = '';
+    if (row.question_json) {
+      try {
+        const parsedQ = JSON.parse(row.question_json);
+        questionTitle = parsedQ.title || '';
+      } catch {}
+    }
+    const { question_json, ...submissionData } = row;
+    res.json({ submission: { ...submissionData, question_title: questionTitle } });
   } catch (err) {
     console.error('[coding/admin/submission]', err);
     res.status(500).json({ error: err.message });
