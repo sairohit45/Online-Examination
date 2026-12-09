@@ -15,6 +15,13 @@ const {
   loadExamQuestions,
   countAssignedQuestionsForExam,
 } = require('../utils/codingExamScoring');
+const {
+  normalizeLines,
+  outputsMatch,
+  resolveTestCases,
+  parseQuestionMeta,
+  reconcileSubmissionCounts,
+} = require('../utils/codingTestCases');
 
 const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
 const isSuperDept = (d) =>
@@ -44,24 +51,6 @@ const WALL_TIME_LIMIT = 10;        // seconds
 // ─────────────────────────────────────────────────────────────────
 // HELPERS
 // ─────────────────────────────────────────────────────────────────
-
-/** Normalise output for comparison: trim lines, ignore blank lines */
-function normalizeLines(text) {
-  if (!text) return [];
-  return text
-    .replace(/\r\n/g, '\n')
-    .trim()
-    .split('\n')
-    .map(l => l.trim())
-    .filter(l => l.length > 0);
-}
-
-function outputsMatch(actual, expected) {
-  const a = normalizeLines(actual);
-  const e = normalizeLines(expected);
-  if (a.length !== e.length) return false;
-  return a.every((line, i) => line === e[i]);
-}
 
 /** Call Judge0 CE community server (no API key needed) */
 async function runJudge0(sourceCode, langId, stdin) {
@@ -111,78 +100,6 @@ async function runJudge0(sourceCode, langId, stdin) {
     statusId     : data.status?.id || 0,
     statusDesc   : data.status?.description || 'Unknown',
   };
-}
-
-/** Normalize a single test case entry across possible JSON field names */
-function normalizeTestCase(tc = {}, isHidden = false) {
-  return {
-    input: String(tc?.input ?? tc?.stdin ?? ''),
-    output: String(tc?.output ?? tc?.expected ?? tc?.expectedOutput ?? tc?.expected_output ?? ''),
-    weight: Number(tc?.weight) || 1,
-    isHidden,
-  };
-}
-
-/** Parse test-case array from question JSON field */
-function parseTestCases(questionData, key) {
-  const raw = questionData[key];
-  if (!raw) return [];
-  if (Array.isArray(raw)) return raw;
-  if (typeof raw === 'string' && raw.trim().startsWith('[')) {
-    try {
-      const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
-  }
-  return [];
-}
-
-/** Pick first non-empty test-case array across candidate keys and deduplicate normalized cases */
-function pickFirstTestCases(questionData, keys, isHidden) {
-  for (const key of keys) {
-    const rawList = parseTestCases(questionData, key);
-    if (rawList.length > 0) {
-      const normalized = rawList
-        .map(tc => normalizeTestCase(tc, isHidden))
-        .filter(tc => tc.input.trim() !== '' || tc.output.trim() !== '');
-      if (normalized.length > 0) {
-        return normalized.filter((tc, idx, arr) => {
-          const inKey = normalizeLines(tc.input).join('\n');
-          const outKey = normalizeLines(tc.output).join('\n');
-          return arr.findIndex(
-            x => normalizeLines(x.input).join('\n') === inKey && normalizeLines(x.output).join('\n') === outKey
-          ) === idx;
-        });
-      }
-    }
-  }
-  return [];
-}
-
-/** Split visible and deduplicated hidden test cases for a question payload */
-function resolveSplitTestCases(questionData) {
-  const visible = pickFirstTestCases(questionData, ['testCases', 'cases', 'visible_test_cases'], false);
-  const rawHidden = pickFirstTestCases(questionData, ['hiddenCases', 'hidden_test_cases', 'hiddenTestCases'], true);
-
-  // Exclude hidden entries that duplicate an existing visible test case
-  const hidden = rawHidden.filter(hc => {
-    const hIn = normalizeLines(hc.input).join('\n');
-    const hOut = normalizeLines(hc.output).join('\n');
-    return !visible.some(
-      vc => normalizeLines(vc.input).join('\n') === hIn && normalizeLines(vc.output).join('\n') === hOut
-    );
-  });
-
-  return { visible, hidden };
-}
-
-/** Resolve test-cases to run: visible + deduplicated hidden when submitting or includeHidden is set */
-function resolveTestCases(questionData, isSubmit, includeHidden = false) {
-  const { visible, hidden } = resolveSplitTestCases(questionData);
-  const all = (isSubmit || includeHidden) ? [...visible, ...hidden] : visible;
-  return all.length ? all : [{ input: '', output: '', weight: 1, isHidden: false }];
 }
 
 // ─────────────────────────────────────────────────────────────────
@@ -428,6 +345,26 @@ router.post('/submissions', async (req, res) => {
       finalScore = Math.max(finalScore, flowScore);
     }
 
+    let safePassed = Number(passedTestCases) || 0;
+    let safeTotal = Number(totalTestCases) || 0;
+    if (examId) {
+      const [qRows] = await db.query('SELECT question FROM questions WHERE id = ? LIMIT 1', [questionId]);
+      if (qRows.length > 0 && qRows[0].question) {
+        const reconciled = reconcileSubmissionCounts(
+          {
+            exam_id: examId,
+            status,
+            score: finalScore,
+            passed_test_cases: safePassed,
+            total_test_cases: safeTotal,
+          },
+          qRows[0].question
+        );
+        safePassed = reconciled.passed_test_cases;
+        safeTotal = reconciled.total_test_cases;
+      }
+    }
+
     // Check for existing best submission for this student/problem/exam
     const isMaster = parseInt(studentId) === 0;
     const [existing] = isMaster ? [[]] : await db.query(
@@ -448,7 +385,7 @@ router.post('/submissions', async (req, res) => {
            WHERE id = ?`,
           [
             code, language, status, 
-            passedTestCases || 0, totalTestCases || 0, finalScore, 
+            safePassed, safeTotal, finalScore, 
             executionTime || 0, memory || 0,
             tabSwitched ? 1 : 0,
             stdout || null, stderr || null,
@@ -469,7 +406,7 @@ router.post('/submissions', async (req, res) => {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         studentId, questionId, examId || null, code, language, status, 
-        passedTestCases || 0, totalTestCases || 0, finalScore, 
+        safePassed, safeTotal, finalScore, 
         executionTime || 0, memory || 0,
         tabSwitched ? 1 : 0,
         stdout || null, stderr || null
@@ -492,18 +429,26 @@ router.get('/submissions', async (req, res) => {
     const { studentId, questionId, examId, limit = 20 } = req.query;
     if (!studentId) return res.status(400).json({ error: 'studentId required' });
 
-    let sql = `SELECT id, question_id, language, status, score, 
-                      passed_test_cases, total_test_cases, execution_time, memory, created_at, code
-               FROM code_submissions WHERE student_id = ?`;
+    let sql = `SELECT cs.id, cs.question_id, cs.exam_id, cs.language, cs.status, cs.score, 
+                      cs.passed_test_cases, cs.total_test_cases, cs.execution_time, cs.memory, cs.created_at, cs.code,
+                      q.question as question_json
+               FROM code_submissions cs
+               LEFT JOIN questions q ON q.id = cs.question_id
+               WHERE cs.student_id = ?`;
     const params = [studentId];
 
-    if (questionId) { sql += ' AND question_id = ?'; params.push(questionId); }
-    if (examId) { sql += ' AND exam_id = ?'; params.push(examId); }
-    sql += ' ORDER BY created_at DESC LIMIT ?';
+    if (questionId) { sql += ' AND cs.question_id = ?'; params.push(questionId); }
+    if (examId) { sql += ' AND cs.exam_id = ?'; params.push(examId); }
+    sql += ' ORDER BY cs.created_at DESC LIMIT ?';
     params.push(parseInt(limit, 10));
 
     const [rows] = await db.query(sql, params);
-    res.json({ submissions: rows });
+    const submissions = rows.map(r => {
+      const reconciled = reconcileSubmissionCounts(r, r.question_json);
+      const { question_json, ...rest } = reconciled;
+      return rest;
+    });
+    res.json({ submissions });
   } catch (err) {
     console.error('[coding/submissions/get]', err);
     res.status(500).json({ error: err.message });
@@ -603,7 +548,8 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
         s.section as section,
         s.year as year,
         s.semester as semester,
-        q.subject as question_subject
+        q.subject as question_subject,
+        q.question as question_json
       FROM code_submissions cs
       LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
       LEFT JOIN questions q ON q.id = cs.question_id
@@ -720,7 +666,13 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
       console.error('[coding/admin/submissions] Error calculating assigned counts:', err);
     }
 
-    res.json({ submissions: rows });
+    const submissions = rows.map(row => {
+      const reconciled = reconcileSubmissionCounts(row, row.question_json);
+      const { question_json, ...rest } = reconciled;
+      return rest;
+    });
+
+    res.json({ submissions });
   } catch (err) {
     console.error('[coding/admin/submissions]', err);
     res.status(500).json({ error: err.message });
@@ -756,26 +708,15 @@ router.get('/admin/submission/:id', authMiddleware, async (req, res) => {
       if (a !== b) return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
     }
 
-    const row = rows[0];
-    let questionTitle = '';
-    let visibleCasesCount = 0;
-    let hiddenCasesCount = 0;
-    if (row.question_json) {
-      try {
-        const parsedQ = JSON.parse(row.question_json);
-        questionTitle = parsedQ.title || '';
-        const { visible, hidden } = resolveSplitTestCases(parsedQ);
-        visibleCasesCount = visible.length;
-        hiddenCasesCount = hidden.length;
-      } catch {}
-    }
-    const { question_json, ...submissionData } = row;
+    const reconciled = reconcileSubmissionCounts(rows[0], rows[0].question_json);
+    const meta = parseQuestionMeta(rows[0].question_json);
+    const { question_json, ...submissionData } = reconciled;
     res.json({
       submission: {
         ...submissionData,
-        question_title: questionTitle,
-        visible_cases_count: visibleCasesCount,
-        hidden_cases_count: hiddenCasesCount,
+        question_title: submissionData.question_title || meta.title,
+        visible_cases_count: submissionData.visible_cases_count ?? meta.visibleCount,
+        hidden_cases_count: submissionData.hidden_cases_count ?? meta.hiddenCount,
       },
     });
   } catch (err) {

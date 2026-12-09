@@ -18,6 +18,7 @@ const {
   countAssignedQuestionsForExam,
   computeCodingExamScore,
 } = require('../utils/codingExamScoring');
+const { reconcileSubmissionCounts } = require('../utils/codingTestCases');
 
 const otpStore = {}; // Temporary memory store for OTPs
 const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
@@ -765,9 +766,11 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
     );
 
     const submissions = rows.map(r => {
+      const reconciled = reconcileSubmissionCounts(r, r.question_raw);
       let parsed = {};
       try { parsed = JSON.parse(r.question_raw); } catch {}
-      return { ...r, question: parsed };
+      const { question_raw, ...rest } = reconciled;
+      return { ...rest, question: parsed };
     });
 
     const examQuestions = await loadExamQuestions(db);
@@ -780,7 +783,7 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
       examId: exam_id,
       submittedQuestionIds: rows.map(r => r.question_id),
     });
-    const { passedQuestions, totalQuestions, percentage } = computeCodingExamScore(rows, totalAssigned);
+    const { passedQuestions, totalQuestions, percentage } = computeCodingExamScore(submissions, totalAssigned);
 
     res.json({
       submissions,

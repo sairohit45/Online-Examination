@@ -1,6 +1,7 @@
 // Idempotent migration for code_submissions:
 // Ensures required columns exist so /submissions INSERT never fails silently.
 const db = require('../config/db');
+const { reconcileSubmissionCounts } = require('../utils/codingTestCases');
 
 async function ensureColumn(table, column, ddl) {
   const [rows] = await db.query(
@@ -50,9 +51,58 @@ async function migrate() {
     await ensureColumn('code_submissions', 'memory',            'memory INT NOT NULL DEFAULT 0');
     await ensureColumn('code_submissions', 'created_at',        'created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP');
 
+    await reconcileHistoricalSubmissionCounts();
+
     console.log('[migrate_code_submissions] OK');
   } catch (e) {
     console.error('[migrate_code_submissions] failed:', e.message);
+  }
+}
+
+/**
+ * Reconciles legacy/inflated passed_test_cases and total_test_cases stored in
+ * code_submissions for exam submissions (exam_id IS NOT NULL) against each
+ * question's deduplicated visible + hidden test-case total.
+ */
+async function reconcileHistoricalSubmissionCounts() {
+  try {
+    const [qTbl] = await db.query(
+      `SELECT 1 FROM information_schema.tables
+       WHERE table_schema = DATABASE() AND table_name = 'questions' LIMIT 1`
+    );
+    if (qTbl.length === 0) return;
+
+    const [rows] = await db.query(
+      `SELECT cs.id, cs.exam_id, cs.status, cs.score,
+              cs.passed_test_cases, cs.total_test_cases,
+              q.question AS question_json
+       FROM code_submissions cs
+       JOIN questions q ON q.id = cs.question_id
+       WHERE cs.exam_id IS NOT NULL AND cs.exam_id <> ''`
+    );
+
+    let updated = 0;
+    for (const row of rows) {
+      const reconciled = reconcileSubmissionCounts(row, row.question_json);
+      if (
+        Number(reconciled.passed_test_cases) !== Number(row.passed_test_cases) ||
+        Number(reconciled.total_test_cases) !== Number(row.total_test_cases)
+      ) {
+        await db.query(
+          `UPDATE code_submissions
+           SET passed_test_cases = ?, total_test_cases = ?
+           WHERE id = ?`,
+          [reconciled.passed_test_cases, reconciled.total_test_cases, row.id]
+        );
+        updated += 1;
+      }
+    }
+
+    if (updated > 0) {
+      console.log(`[migrate_code_submissions] Reconciled test-case counts on ${updated} exam submission(s).`);
+    }
+  } catch (e) {
+    console.error('[migrate_code_submissions] historical reconciliation failed:', e.message);
   }
 }
 
