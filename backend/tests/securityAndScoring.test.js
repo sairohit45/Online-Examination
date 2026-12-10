@@ -130,6 +130,8 @@ describe('Backend Security Hardening Regressions', () => {
     assert.match(judge0Src, /process\.env\.JUDGE0_API_KEY/);
     assert.doesNotMatch(judge0Src, /['"]X-RapidAPI-Key['"]\s*:\s*['"][A-Za-z0-9_-]{16,}['"]/i);
     assert.match(readBackend('routes/student.js'), /submitJudge0/);
+    assert.match(readBackend('routes/coding.js'), /submitJudge0/);
+    assert.match(readBackend('services/executionEngine.js'), /submitJudge0/);
   });
 
   it('protects bulk student directory endpoints with requireAdminOrITAdmin', () => {

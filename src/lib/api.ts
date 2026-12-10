@@ -58,6 +58,7 @@ export interface Response {
 const DEFAULT_CLOUD_API = 'https://sairohit45-examination-backend.hf.space';
 const RENDER_API = (import.meta.env.VITE_RENDER_API as string | undefined)?.trim() || DEFAULT_CLOUD_API;
 const LOCAL_API  = (import.meta.env.VITE_LOCAL_API  as string | undefined)?.trim() || 'http://172.30.4.5:5000';
+const USE_SAME_ORIGIN_API = String(import.meta.env.VITE_SAME_ORIGIN_API || '').trim().toLowerCase() === 'true';
 
 export const BASE_SERVER_URL = (() => {
   const hostname = window.location.hostname;
@@ -68,17 +69,22 @@ export const BASE_SERVER_URL = (() => {
     return 'http://localhost:5000';
   }
 
-  // 2. On the college LAN (intranet IPs) → hit local express server directly
+  // 2. Single-server / Nginx reverse-proxy hosting (frontend + /api on the same domain)
+  if (USE_SAME_ORIGIN_API) {
+    return window.location.origin;
+  }
+
+  // 3. On the college LAN (intranet IPs) → hit local express server directly
   if (/^172\.|^10\.|^192\.168\./.test(hostname)) {
     return LOCAL_API;
   }
 
-  // 3. Public web (lovableproject.com, vercel.app, custom domain) MUST use HTTPS backend
+  // 4. Public web (lovableproject.com, vercel.app, custom domain) MUST use HTTPS backend
   if (RENDER_API && /^https:\/\//i.test(RENDER_API)) {
     return RENDER_API.replace(/\/$/, '');
   }
 
-  // 4. Mixed-content safety: fallback to live HTTPS cloud backend
+  // 5. Mixed-content safety: fallback to live HTTPS cloud backend
   return DEFAULT_CLOUD_API;
 })();
 

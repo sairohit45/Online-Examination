@@ -32,6 +32,8 @@ try {
 
 const app = express();
 app.disable('x-powered-by');
+// Trust first reverse-proxy hop (Nginx / cloud proxy) so rate limiters key by client IP
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 const rateLimit = require('express-rate-limit');
 

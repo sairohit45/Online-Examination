@@ -29,6 +29,7 @@ const { promisify } = require('util');
 
 const execFileAsync = promisify(execFile);
 const log = require('./logger');
+const { submitJudge0 } = require('../utils/judge0Client');
 
 // ─── Output directories ───────────────────────────────────────────────────────
 const OUTPUT_BASE = path.join(__dirname, '..', 'student_outputs');
@@ -136,8 +137,6 @@ const DOMAIN_IMAGE = {
 // Judge0 language IDs
 const JUDGE0_LANG_MAP = { python: 71, java: 62, cpp: 54, c: 50, js: 63 };
 const ML_DOMAINS = ['machine_learning', 'data_science', 'cvpr', 'reinforcement_learning', 'data_structures_c', 'deep_learning', 'cnn', 'speech_ai'];
-
-const JUDGE0_URL = 'https://ce.judge0.com/submissions?base64_encoded=false&wait=true';
 
 // ─── Cleanup helpers ──────────────────────────────────────────────────────────
 
@@ -642,21 +641,16 @@ async function runJudge0(code, language, stdin = '') {
     code = code.replace(/public\s+class\s+[A-Za-z0-9_]+/g, 'public class Main');
   }
 
-  const resp = await fetch(JUDGE0_URL, {
-    method:  'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body:    JSON.stringify({
+  const data = await submitJudge0(
+    {
       source_code:    code,
       language_id:    langId,
       stdin:          stdin || '',
       cpu_time_limit: timeoutMs / 1000,
       wall_time_limit: (timeoutMs / 1000) + 5,
-    }),
-    signal: AbortSignal.timeout(40000),
-  });
-
-  if (!resp.ok) throw new Error(`Judge0 HTTP ${resp.status}`);
-  const data = await resp.json();
+    },
+    { timeoutMs: 40000 },
+  );
 
   const timedOut = data.status?.id === 5; // Judge0 status 5 = Time Limit Exceeded
 

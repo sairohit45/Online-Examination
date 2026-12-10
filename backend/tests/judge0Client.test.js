@@ -24,7 +24,7 @@ describe('Judge0 client subscription fallback', () => {
         fetchImpl: async (url, options) => {
           calls.push({ url, options });
           if (calls.length === 1) {
-            return mockResponse(403, { message: 'You are not subscribed to this API' });
+            return mockResponse(403, { message: 'You are not subscribed to this API.' });
           }
           return mockResponse(200, { stdout: '4\n', status: { id: 3, description: 'Accepted' } });
         },
@@ -62,6 +62,7 @@ describe('Judge0 client subscription fallback', () => {
       { source_code: 'print(2 + 2)', language_id: 71 },
       {
         apiKey: '',
+        baseUrl: '',
         fetchImpl: async (url) => {
           requestedUrl = url;
           return mockResponse(200, { stdout: '4\n' });
@@ -69,5 +70,27 @@ describe('Judge0 client subscription fallback', () => {
       },
     );
     assert.match(requestedUrl, /^https:\/\/ce\.judge0\.com\//);
+  });
+
+  it('routes directly to a self-hosted Judge0 instance when JUDGE0_BASE_URL is configured', async () => {
+    const calls = [];
+    const result = await submitJudge0(
+      { source_code: 'print(2 + 2)', language_id: 71 },
+      {
+        baseUrl: 'http://127.0.0.1:2358/',
+        authToken: 'secret-token',
+        apiKey: 'ignored-rapidapi-key',
+        fetchImpl: async (url, options) => {
+          calls.push({ url, options });
+          return mockResponse(200, { stdout: '4\n', status: { id: 3, description: 'Accepted' } });
+        },
+      },
+    );
+
+    assert.equal(result.stdout, '4\n');
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].url, 'http://127.0.0.1:2358/submissions?base64_encoded=false&wait=true');
+    assert.equal(calls[0].options.headers['X-Auth-Token'], 'secret-token');
+    assert.equal(calls[0].options.headers['X-RapidAPI-Key'], undefined);
   });
 });
