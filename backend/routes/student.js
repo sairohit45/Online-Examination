@@ -4,6 +4,7 @@ const router = express.Router();
 const db = require('../config/db');
 const { isMasterRoll } = require('../utils/masterStudent');
 const { scoreQuestionSet } = require('../utils/quizScoring');
+const { submitJudge0 } = require('../utils/judge0Client');
 
 // Normalize any incoming exam date ("2026-08-13", ISO datetime, Date) to YYYY-MM-DD
 const normDate = (d) => {
@@ -294,39 +295,16 @@ router.post('/run-code', async (req, res) => {
     let detailedResults = [];
     let isExecutionHalted = false;
 
-    const rapidApiKey = (process.env.JUDGE0_API_KEY || '').trim();
-    const judge0Endpoint = rapidApiKey
-      ? 'https://judge0-ce.p.rapidapi.com/submissions?base64_encoded=false&wait=true'
-      : 'https://ce.judge0.com/submissions?base64_encoded=false&wait=true';
-    const judge0Headers = rapidApiKey
-      ? {
-          'Content-Type': 'application/json',
-          'X-RapidAPI-Key': rapidApiKey,
-          'X-RapidAPI-Host': 'judge0-ce.p.rapidapi.com',
-        }
-      : {
-          'Content-Type': 'application/json',
-        };
-
     for (let i = 0; i < testCases.length; i++) {
       const tc = testCases[i];
-      const response = await fetch(
-        judge0Endpoint,
-        {
-          method: 'POST',
-          headers: judge0Headers,
-          body: JSON.stringify({
-            source_code: code,
-            language_id: langId,
-            stdin: tc.input || "",
-            expected_output: tc.output || "",
-            cpu_time_limit: 2,
-            wall_time_limit: 5
-          })
-        }
-      );
-
-      const data = await response.json();
+      const data = await submitJudge0({
+        source_code: code,
+        language_id: langId,
+        stdin: tc.input || '',
+        expected_output: tc.output || '',
+        cpu_time_limit: 2,
+        wall_time_limit: 5,
+      });
 
       if (data.error || data.message) {
         detailedResults.push({

@@ -22,6 +22,7 @@ const {
   parseQuestionMeta,
   reconcileSubmissionCounts,
 } = require('../utils/codingTestCases');
+const { submitJudge0 } = require('../utils/judge0Client');
 
 const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
 const isSuperDept = (d) =>
@@ -30,11 +31,6 @@ const isSuperDept = (d) =>
 // ─────────────────────────────────────────────────────────────────
 // CONSTANTS  –  Judge0 CE (official community server, no API key!)
 // ─────────────────────────────────────────────────────────────────
-const rapidApiKey = (process.env.JUDGE0_API_KEY || '').trim();
-const JUDGE0_URL = rapidApiKey
-  ? 'https://judge0-ce.p.rapidapi.com/submissions?base64_encoded=false&wait=true'
-  : 'https://ce.judge0.com/submissions?base64_encoded=false&wait=true';
-
 // Judge0 language IDs — https://ce.judge0.com/languages
 const LANG_MAP = {
   python : 71,  // Python 3.8.1
@@ -70,28 +66,7 @@ async function runJudge0(sourceCode, langId, stdin) {
     wall_time_limit : WALL_TIME_LIMIT,
   };
 
-  const headers = rapidApiKey
-    ? {
-        'Content-Type': 'application/json',
-        'X-RapidAPI-Key': rapidApiKey,
-        'X-RapidAPI-Host': 'judge0-ce.p.rapidapi.com',
-      }
-    : { 'Content-Type': 'application/json' };
-
-  const response = await fetch(JUDGE0_URL, {
-    method  : 'POST',
-    headers,
-    body    : JSON.stringify(body),
-    // 30s timeout to prevent hanging student sessions during peak load but allow slow Judge0 instances
-    signal  : AbortSignal.timeout(30000), 
-  });
-
-  if (!response.ok) {
-    const text = await response.text();
-    throw new Error(`Judge0 CE HTTP ${response.status}: ${text}`);
-  }
-
-  const data = await response.json();
+  const data = await submitJudge0(body);
   // Judge0 response: { stdout, stderr, compile_output, status: { id, description } }
   return {
     stdout       : (data.stdout || '').trimEnd(),

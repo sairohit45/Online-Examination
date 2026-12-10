@@ -126,9 +126,10 @@ describe('Backend Security Hardening Regressions', () => {
   });
 
   it('sources RapidAPI credentials exclusively from JUDGE0_API_KEY without hardcoded literals', () => {
-    const studentSrc = readBackend('routes/student.js');
-    assert.match(studentSrc, /process\.env\.JUDGE0_API_KEY/);
-    assert.doesNotMatch(studentSrc, /['"]X-RapidAPI-Key['"]\s*:\s*['"][A-Za-z0-9_-]{16,}['"]/i);
+    const judge0Src = readBackend('utils/judge0Client.js');
+    assert.match(judge0Src, /process\.env\.JUDGE0_API_KEY/);
+    assert.doesNotMatch(judge0Src, /['"]X-RapidAPI-Key['"]\s*:\s*['"][A-Za-z0-9_-]{16,}['"]/i);
+    assert.match(readBackend('routes/student.js'), /submitJudge0/);
   });
 
   it('protects bulk student directory endpoints with requireAdminOrITAdmin', () => {
