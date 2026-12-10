@@ -83,7 +83,26 @@ Also add `https://exams.yourcollege.edu.in` to `FRONTEND_URL` in `backend/.env` 
 
 ---
 
-## 5. Manual / Step-by-Step Commands (If Needed)
+## 5. Auto-Deploy When Pushing to GitHub
+
+Because `172.30.4.5` is on a private college LAN (not directly reachable by GitHub webhooks), you can enable automatic pull & redeploy via `scripts/college-server/deploy-update.sh` (using `cron` every 2 minutes):
+
+1. Cache GitHub credentials once (`git config --global credential.helper store` and run `git pull origin main` once) and allow `server3` to update `/var/www/exam-portal` without `sudo`:
+   ```bash
+   sudo chown -R server3:www-data /var/www/exam-portal
+   ```
+2. Add a cron job for `server3`:
+   ```bash
+   (crontab -l 2>/dev/null; echo "*/2 * * * * /home/server3/Online-Examination/scripts/college-server/deploy-update.sh") | crontab -
+   ```
+3. Check deploy logs anytime:
+   ```bash
+   tail -f ~/Online-Examination/backend/logs/auto-deploy.log
+   ```
+
+---
+
+## 6. Manual / Step-by-Step Commands (If Needed)
 
 - **Re-run MySQL schema bootstrap only**:
   ```bash
