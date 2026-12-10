@@ -18,7 +18,6 @@ module.exports = {
       // Do NOT put secrets here — keep them in backend/.env on the server.
       env: {
         NODE_ENV: 'production',
-        PORT: 5000,
       },
 
       // ── Restart policy ───────────────────────────────────────────────────

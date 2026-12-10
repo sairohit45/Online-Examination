@@ -14,6 +14,8 @@
 
 const express = require('express');
 const router  = express.Router();
+const fs      = require('fs');
+const path    = require('path');
 const { execFile } = require('child_process');
 const { promisify } = require('util');
 const execFileAsync = promisify(execFile);
@@ -29,6 +31,8 @@ const REQUIRED_IMAGES = [
   'exam-ml-runtime:latest',
   'exam-cvpr-runtime:latest',
   'exam-rl-runtime:latest',
+  'exam-dl-runtime:latest',
+  'exam-speech-runtime:latest',
 ];
 
 // ─── Liveness ────────────────────────────────────────────────────────────────
@@ -39,8 +43,17 @@ router.get('/', (req, res) => {
 
 // ─── Python runtime ───────────────────────────────────────────────────────────
 
+function getHealthPythonBin() {
+  const configFile = path.join(__dirname, '..', '.ml-python-path');
+  if (fs.existsSync(configFile)) {
+    const venvPy = fs.readFileSync(configFile, 'utf8').trim();
+    if (venvPy && fs.existsSync(venvPy)) return venvPy;
+  }
+  return process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+}
+
 router.get('/runtime', async (req, res) => {
-  const bin = process.env.PYTHON_BIN || 'python';
+  const bin = getHealthPythonBin();
   try {
     const { stdout } = await execFileAsync(bin, ['--version'], { timeout: 3000 });
     const version = (stdout || '').trim();
@@ -48,6 +61,35 @@ router.get('/runtime', async (req, res) => {
   } catch (err) {
     log.warn('Python runtime health check failed', { error: err.message });
     return res.json({ status: 'unavailable', runtime: bin, error: err.message });
+  }
+});
+
+// ─── Judge0 CE ────────────────────────────────────────────────────────────────
+
+router.get('/judge0', async (req, res) => {
+  const baseUrl = String(process.env.JUDGE0_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (!baseUrl) {
+    return res.json({
+      status: 'fallback',
+      mode: process.env.JUDGE0_API_KEY ? 'rapidapi' : 'community',
+      message: 'JUDGE0_BASE_URL not set; using cloud Judge0 fallback.',
+    });
+  }
+  try {
+    const headers = process.env.JUDGE0_AUTH_TOKEN
+      ? { 'X-Auth-Token': String(process.env.JUDGE0_AUTH_TOKEN).trim() }
+      : {};
+    const response = await fetch(`${baseUrl}/about`, {
+      headers,
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!response.ok) {
+      return res.json({ status: 'unavailable', baseUrl, httpStatus: response.status });
+    }
+    const about = await response.json().catch(() => ({}));
+    return res.json({ status: 'ok', baseUrl, version: about.version || 'unknown' });
+  } catch (err) {
+    return res.json({ status: 'unavailable', baseUrl, error: err.message });
   }
 });
 

@@ -27,11 +27,15 @@ dist-ssr
 .env
 .env.*
 !.env.example
+!.env.college.example
 backend/.env
 !backend/.env.example
+!backend/.env.college.example
 **/.env
 **/.env.production
 !**/.env.example
+!**/.env.college.example
+docker/judge0/judge0.conf
 
 # ML virtual environment (created by install_ml_deps.js during build)
 backend/ml-venv/
@@ -43,4 +47,3 @@ backend/data/*.local.json
 archive_duplicate/
 
 .vercel
-.env*

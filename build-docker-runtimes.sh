@@ -34,6 +34,8 @@ build_image "python-runtime"
 build_image "ml-runtime"
 build_image "cvpr-runtime"
 build_image "rl-runtime"
+build_image "dl-runtime"
+build_image "speech-runtime"
 
 echo "════════════════════════════════════════════════════════"
 echo "  All runtime images built successfully! ✓"

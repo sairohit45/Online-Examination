@@ -366,6 +366,8 @@ async function runInDocker(code, language, domain, stdin = '', datasets = []) {
 
   try {
     fs.mkdirSync(outputDir, { recursive: true });
+    // Ensure UID 1000 inside Docker sandbox can write graphs/outputs regardless of host umask
+    try { fs.chmodSync(workDir, 0o777); } catch {}
 
     // Write source file
     const ext = { python: 'py', java: 'java', c: 'c', cpp: 'cpp', js: 'js' }[language] || 'py';
@@ -435,6 +437,7 @@ async function runInDocker(code, language, domain, stdin = '', datasets = []) {
 
     try {
       const result = await execFileAsync('docker', dockerArgs, {
+        timeout: timeoutMs,
         maxBuffer: 5 * 1024 * 1024,
       });
       stdout = result.stdout || '';
@@ -471,7 +474,7 @@ async function runInDocker(code, language, domain, stdin = '', datasets = []) {
       stderr:          stderr,
       compileError:    '',
       executionTimeMs: elapsedMs,
-      timedOut:        false,
+      timedOut,
       graphs,
       images,
       metrics,
@@ -495,6 +498,8 @@ async function runLocalPython(code, domain, stdin = '', datasets = []) {
 
   try {
     fs.mkdirSync(outputDir, { recursive: true });
+    // Ensure UID 1000 inside Docker sandbox can write graphs/outputs regardless of host umask
+    try { fs.chmodSync(workDir, 0o777); } catch {}
 
     // Copy dataset files into workDir using their original names
     for (const ds of datasets) {
@@ -616,7 +621,7 @@ async function runLocalPython(code, domain, stdin = '', datasets = []) {
       stderr:          stderr,
       compileError:    '',
       executionTimeMs: elapsedMs,
-      timedOut:        false,
+      timedOut,
       graphs,
       images,
       metrics,

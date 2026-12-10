@@ -1,0 +1,32 @@
+# Judge0 CE v1.13.1 configuration for College Ubuntu Server
+# Copy to docker/judge0/judge0.conf and replace passwords before starting.
+
+# Redis
+REDIS_HOST=judge0-redis
+REDIS_PORT=6379
+REDIS_PASSWORD=ChangeMe_Judge0RedisPass_2026
+
+# PostgreSQL
+POSTGRES_HOST=judge0-db
+POSTGRES_PORT=5432
+POSTGRES_DB=judge0
+POSTGRES_USER=judge0
+POSTGRES_PASSWORD=ChangeMe_Judge0PgPass_2026
+
+# Optional auth token (if set, copy the exact same value to backend/.env JUDGE0_AUTH_TOKEN)
+AUTHN_HEADER=X-Auth-Token
+AUTHN_TOKEN=
+
+# Concurrency & limits (sized for college lab exams)
+MAX_QUEUE_SIZE=200
+ENABLE_WAIT_RESULT=true
+ENABLE_COMPILER_OPTIONS=true
+CPU_TIME_LIMIT=5
+MAX_CPU_TIME_LIMIT=15
+WALL_TIME_LIMIT=10
+MAX_WALL_TIME_LIMIT=20
+MEMORY_LIMIT=256000
+MAX_MEMORY_LIMIT=512000
+MAX_PROCESSES_AND_OR_THREADS=60
+ENABLE_PER_PROCESS_AND_THREAD_TIME_LIMIT=true
+ENABLE_PER_PROCESS_AND_THREAD_MEMORY_LIMIT=true

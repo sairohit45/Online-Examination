@@ -13,7 +13,6 @@ RUN pip install --no-cache-dir \
     matplotlib \
     SpeechRecognition \
     pydub \
-    wave \
     ffmpeg-python
 
 # Create non-root user
