@@ -23,6 +23,33 @@ const DEFAULT_CODE: any = {
   js: 'console.log("Hello World");'
 };
 
+interface RunSnapshot {
+  code: string;
+  language: string;
+  passedCount: number;
+  totalCount: number;
+  allPassed: boolean;
+  statusText: string;
+  stdout: string;
+  stderr: string;
+  executionTime: number;
+}
+
+const readStoredJson = <T,>(key: string, fallback: T): T => {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved ? JSON.parse(saved) : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+const isDefaultTemplateCode = (val?: string) => {
+  const trimmed = (val || '').trim();
+  if (!trimmed) return true;
+  return Object.values(DEFAULT_CODE).some((tpl: any) => String(tpl).trim() === trimmed);
+};
+
 const formatTime = (seconds: number) => {
   const m = Math.floor(seconds / 60);
   const s = seconds % 60;
@@ -171,14 +198,23 @@ export default function CodingExams() {
     const saved = localStorage.getItem('codingExamLockedLanguage');
     return saved && ML_DOMAINS.includes(saved) ? saved : null;
   });
-  const [questionLanguages, setQuestionLanguages] = useState<Record<number, 'python' | 'java' | 'cpp' | 'c' | 'js'>>(() => {
-    try {
-      const saved = localStorage.getItem('codingExamLanguages');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
+  const [questionLanguages, setQuestionLanguages] = useState<Record<number, 'python' | 'java' | 'cpp' | 'c' | 'js'>>(() =>
+    readStoredJson('codingExamLanguages', {})
+  );
+  const [savedQuestions, setSavedQuestions] = useState<Record<number, boolean>>(() =>
+    readStoredJson('codingExamSavedQuestions', {})
+  );
+  const [editedQuestions, setEditedQuestions] = useState<Record<number, boolean>>(() =>
+    readStoredJson('codingExamEditedQuestions', {})
+  );
+  const [ranQuestions, setRanQuestions] = useState<Record<number, boolean>>(() =>
+    readStoredJson('codingExamRanQuestions', {})
+  );
+  const [runSnapshots, setRunSnapshots] = useState<Record<number, RunSnapshot>>(() =>
+    readStoredJson('codingExamRunSnapshots', {})
+  );
+  const [dbSubmittedQuestions, setDbSubmittedQuestions] = useState<Record<number, boolean>>({});
+  const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
 
   const clearCodingExamStorage = () => {
     localStorage.removeItem('codingExamSelected');
@@ -187,6 +223,10 @@ export default function CodingExams() {
     localStorage.removeItem('codingExamCodes');
     localStorage.removeItem('codingExamLanguages');
     localStorage.removeItem('codingExamSolvedStatus');
+    localStorage.removeItem('codingExamSavedQuestions');
+    localStorage.removeItem('codingExamEditedQuestions');
+    localStorage.removeItem('codingExamRanQuestions');
+    localStorage.removeItem('codingExamRunSnapshots');
     localStorage.removeItem('codingExamEndTime');
     localStorage.removeItem('codingExamLockedLanguage');
     localStorage.removeItem('codingExamSettings');
@@ -223,6 +263,22 @@ export default function CodingExams() {
   useEffect(() => {
     localStorage.setItem('codingExamSolvedStatus', JSON.stringify(solvedStatus));
   }, [solvedStatus]);
+
+  useEffect(() => {
+    localStorage.setItem('codingExamSavedQuestions', JSON.stringify(savedQuestions));
+  }, [savedQuestions]);
+
+  useEffect(() => {
+    localStorage.setItem('codingExamEditedQuestions', JSON.stringify(editedQuestions));
+  }, [editedQuestions]);
+
+  useEffect(() => {
+    localStorage.setItem('codingExamRanQuestions', JSON.stringify(ranQuestions));
+  }, [ranQuestions]);
+
+  useEffect(() => {
+    localStorage.setItem('codingExamRunSnapshots', JSON.stringify(runSnapshots));
+  }, [runSnapshots]);
 
   useEffect(() => {
     if (lockedLanguage) {
@@ -292,6 +348,7 @@ export default function CodingExams() {
   }, [isAuthenticated, navigate]);
 
   const timerEffectRef = useRef(false);
+  const isSubmittingRef = useRef(false);
 
   // ── Browser Fullscreen Handler ──
   useEffect(() => {
@@ -332,10 +389,10 @@ export default function CodingExams() {
     if (selectedExam && timeLeft === 0 && !timerEffectRef.current) { 
         timerEffectRef.current = true;
         toast({ title: 'Time Expired', description: 'Exam time limit reached. Auto-submitting active draft...', variant: 'destructive' });
-        clearCodingExamStorage();
-        if (idx !== null) {
-          execCode('submit', true);
+        if (idx !== null || Object.keys(codes).length > 0) {
+          submitEntireExam(true);
         } else {
+          clearCodingExamStorage();
           navigate(dashboardPath);
         }
     }
@@ -441,6 +498,19 @@ export default function CodingExams() {
           setCodes({});
           setQuestionLanguages({});
           setSolvedStatus({});
+          setSavedQuestions({});
+          setEditedQuestions({});
+          setRanQuestions({});
+          setRunSnapshots({});
+          setDbSubmittedQuestions({});
+          setResults([]);
+          setRunSummary(null);
+          setStatusText('');
+          setStatusType(null);
+          setCustomOut(null);
+          setExecStatus('IDLE');
+          timerEffectRef.current = false;
+          isSubmittingRef.current = false;
           const endTime = Date.now() + exam.time_limit * 60 * 1000;
           localStorage.setItem('codingExamEndTime', endTime.toString());
           setTimeLeft(exam.time_limit * 60);
@@ -484,7 +554,10 @@ export default function CodingExams() {
     if (qId && eId) {
       mlExecAPI.getSubmissionStatus(student.id, qId, eId).then((r: any) => {
         setSubmissionLocked(!!r?.locked);
-        if (r?.locked) setSolvedStatus(prev => ({ ...prev, [idx]: 'solved' }));
+        if (r?.locked) {
+          setSolvedStatus(prev => ({ ...prev, [idx]: 'solved' }));
+          setDbSubmittedQuestions(prev => ({ ...prev, [idx]: true }));
+        }
       }).catch(() => {});
     }
 
@@ -519,15 +592,18 @@ export default function CodingExams() {
 
     codingAPI.getSubmissions(student.id, undefined, selectedExam.id).then((res: any) => {
       if (res && Array.isArray(res.submissions)) {
-        const newSolvedStatus = {};
-        res.submissions.forEach((sub) => {
+        const newSolvedStatus: Record<number, 'solved' | 'failed'> = {};
+        const newDbSubmitted: Record<number, boolean> = {};
+        res.submissions.forEach((sub: any) => {
           const qIdx = questions.findIndex(q => q.id === sub.question_id || q.id === sub.questionId);
           if (qIdx !== -1) {
             newSolvedStatus[qIdx] =
               Number(sub.score) >= 100 || sub.status === 'Accepted' ? 'solved' : 'failed';
+            newDbSubmitted[qIdx] = true;
           }
         });
         setSolvedStatus(prev => ({ ...prev, ...newSolvedStatus }));
+        setDbSubmittedQuestions(prev => ({ ...prev, ...newDbSubmitted }));
       }
     }).catch(err => console.error('Failed to sync submissions:', err));
   }, [selectedExam, student?.id, questions]);
@@ -544,9 +620,9 @@ export default function CodingExams() {
     };
 
     const handleVisibilityChange = () => {
-      if (document.hidden && examSettings.autoSubmitTabSwitch && idx !== null) {
+      if (document.hidden && examSettings.autoSubmitTabSwitch && idx !== null && !isSubmittingRef.current) {
         toast({ title: 'Violation Detected', description: 'Tab switching detected. Auto-submitting exam...', variant: 'destructive' });
-        execCode('submit', true);
+        submitEntireExam(true);
       }
     };
 
@@ -587,6 +663,13 @@ export default function CodingExams() {
     setCodes({});
     setQuestionLanguages({});
     setSolvedStatus({});
+    setSavedQuestions({});
+    setEditedQuestions({});
+    setRanQuestions({});
+    setRunSnapshots({});
+    setDbSubmittedQuestions({});
+    setShowSubmitConfirm(false);
+    isSubmittingRef.current = false;
     setExamResultSummary({
       examTitle,
       solvedCount,
@@ -595,241 +678,225 @@ export default function CodingExams() {
     });
   };
 
-  const handlePostSubmissionTransition = (
-    currentIdx: number,
-    nextSolvedStatus: Record<number, 'solved' | 'failed'>,
-    forceNavigate: boolean,
-  ) => {
-    setSolvedStatus(nextSolvedStatus);
-    if (forceNavigate) {
-      finishExamWithSummary(nextSolvedStatus);
-      return;
-    }
-
-    const allAttempted = Object.keys(nextSolvedStatus).length >= questions.length;
-    setTimeout(() => {
-      if (currentIdx < questions.length - 1 && !allAttempted) {
-        const next = currentIdx + 1;
-        const nextLang = questionLanguages[next] || language;
-        setIdx(next);
-        setLanguage(nextLang);
-        setCode(codes[next] || DEFAULT_CODE[nextLang] || '');
-        setResults([]);
-        setBottomTab(0);
-      } else {
-        finishExamWithSummary(nextSolvedStatus);
-      }
-    }, 2000);
+  const resetTransientQuestionOutput = () => {
+    setResults([]);
+    setRunSummary(null);
+    setStatusText('');
+    setStatusType(null);
+    setCustomOut(null);
+    setExecStatus('IDLE');
+    setBottomTab(0);
   };
 
-  // ── Execution Logic ──
-  const execCode = async (mode: 'run' | 'submit', forceNavigate = false) => {
-    if (mode === 'submit') {
-      const pending = questions.length - (Object.keys(solvedStatus).includes(String(idx)) ? Object.keys(solvedStatus).length : Object.keys(solvedStatus).length + 1);
-      if (pending > 0 && !forceNavigate) {
-         if (!window.confirm(`You are submitting this problem. You still have ${pending} pending question(s) in this exam. Do you want to submit this one?`)) {
-            return;
-         }
-      }
+  const getEffectiveDrafts = () => {
+    const effectiveCodes = idx !== null ? { ...codes, [idx]: code } : { ...codes };
+    const effectiveLangs = idx !== null ? { ...questionLanguages, [idx]: language } : { ...questionLanguages };
+    return { effectiveCodes, effectiveLangs };
+  };
+
+  const isQuestionAttempted = (
+    qIndex: number,
+    draftCodes: Record<number, string>,
+    curSolved: Record<number, 'solved' | 'failed'>,
+  ) => {
+    if (
+      editedQuestions[qIndex] ||
+      savedQuestions[qIndex] ||
+      ranQuestions[qIndex] ||
+      Boolean(curSolved[qIndex]) ||
+      !isDefaultTemplateCode(draftCodes[qIndex])
+    ) {
+      return true;
     }
-    if (!student || idx === null || !questions[idx]) return;
-    const isSub = mode === 'submit';
-    isSub ? setIsSubmitting(true) : setIsRunning(true);
-    setExecStatus('PENDING');
-    setBottomTab(0);
+    const anyOtherAttempted = questions.some(
+      (_, otherIdx) =>
+        otherIdx !== qIndex &&
+        (editedQuestions[otherIdx] ||
+          savedQuestions[otherIdx] ||
+          ranQuestions[otherIdx] ||
+          Boolean(curSolved[otherIdx]) ||
+          !isDefaultTemplateCode(draftCodes[otherIdx])),
+    );
+    return qIndex === idx && !anyOtherAttempted && Boolean((draftCodes[qIndex] || '').trim());
+  };
 
-    setMlGraphs([]); setMlImages([]); setMlMetrics({}); setAutoGrade(null); setMlAudio([]);
+  // Evaluate a single question via ML sandbox or Judge0, optionally persisting the submission.
+  const evaluateQuestionCode = async (
+    qIndex: number,
+    qCode: string,
+    qLang: 'python' | 'java' | 'cpp' | 'c' | 'js',
+    options: { isSubmit: boolean; updateUi: boolean; forceEval?: boolean; tabSwitched?: boolean },
+  ): Promise<{ passedCount: number; totalCount: number; allPassed: boolean; statusText: string; hiddenFailed?: boolean } | null> => {
+    const curQ = questions[qIndex];
+    if (!student || !curQ) return null;
 
-    const curQ = questions[idx];
     const parsed = parseQuestion(curQ.question);
     const testCases = parsed.testCases || [];
     const domain = lockedLanguage && ML_DOMAINS.includes(lockedLanguage) ? lockedLanguage : undefined;
+    const isMlExec = Boolean(domain || (lockedLanguage && !['c', 'cpp', 'java', 'python', 'js'].includes(lockedLanguage)));
 
-    if (domain || (lockedLanguage && !['c','cpp','java','python','js'].includes(lockedLanguage))) {
-      setExecStatus('RUNNING');
-      try {
+    const cachedSnap = runSnapshots[qIndex];
+    let snapshot: RunSnapshot | null =
+      !options.forceEval && options.isSubmit && cachedSnap && cachedSnap.code === qCode && cachedSnap.language === qLang
+        ? cachedSnap
+        : null;
+    let hiddenFailed = false;
+
+    if (!snapshot) {
+      if (isMlExec) {
+        let dsType = qIndex === idx ? questionDatasets[0]?.dataset_type : undefined;
+        if (!dsType && qIndex !== idx) {
+          const dsRes: any = await mlExecAPI.getDatasets(curQ.id).catch(() => null);
+          dsType = Array.isArray(dsRes?.datasets) ? dsRes.datasets[0]?.dataset_type : undefined;
+        }
+
         const result = await mlExecAPI.runCode({
-          code,
-          language,
+          code: qCode,
+          language: qLang,
           domain: domain || undefined,
-          stdin: testCases.map(tc => tc.input || '').join('\n'),
+          stdin: testCases.map((tc: any) => tc.input || '').join('\n'),
           studentId: student.id,
           questionId: curQ.id,
           examId: selectedExam?.id ? String(selectedExam.id) : undefined,
-          isSubmit: isSub,
-          datasetType: questionDatasets[0]?.dataset_type,
+          isSubmit: false,
+          datasetType: dsType,
         });
 
-        // ── Check for top-level fetch/network error ──
         if (!result || result.error === true || result.error === 'true') {
           const status = result?.status || 'ERROR';
-          if (status === 'RATE_LIMITED') {
-            setExecStatus('RATE_LIMITED');
-            toast({ title: '⏱ Rate Limited', description: result?.message || 'Too many requests. Please wait 60 seconds.', variant: 'destructive' });
-          } else if (status === 'QUEUE_FULL' || status === 'QUEUE_TIMEOUT') {
-            setExecStatus('RATE_LIMITED');
-            toast({ title: '🔄 Server Busy', description: result?.message || 'Server is busy. Please try again.', variant: 'destructive' });
-          } else if (status === 'SECURITY_BLOCKED') {
-            setExecStatus('SECURITY_BLOCKED');
-            setCustomOut({ stdout: '', stderr: result?.error || 'Code blocked.' });
-            setStatusType('error'); setStatusText('Security Blocked');
-          } else {
-            setExecStatus('FAILED');
-            toast({ title: 'Execution Failed', description: result?.message || result?.error || 'Server returned an error.', variant: 'destructive' });
+          if (options.updateUi) {
+            if (status === 'RATE_LIMITED') {
+              setExecStatus('RATE_LIMITED');
+              toast({ title: '⏱ Rate Limited', description: result?.message || 'Too many requests. Please wait 60 seconds.', variant: 'destructive' });
+            } else if (status === 'QUEUE_FULL' || status === 'QUEUE_TIMEOUT') {
+              setExecStatus('RATE_LIMITED');
+              toast({ title: '🔄 Server Busy', description: result?.message || 'Server is busy. Please try again.', variant: 'destructive' });
+            } else if (status === 'SECURITY_BLOCKED') {
+              setExecStatus('SECURITY_BLOCKED');
+              setCustomOut({ stdout: '', stderr: result?.error || 'Code blocked.' });
+              setStatusType('error');
+              setStatusText('Security Blocked');
+            } else {
+              setExecStatus('FAILED');
+              toast({ title: 'Execution Failed', description: result?.message || result?.error || 'Server returned an error.', variant: 'destructive' });
+            }
           }
-          return;
+          return null;
         }
 
         const graphs = Array.isArray(result.graphs) ? result.graphs : [];
         const images = Array.isArray(result.images) ? result.images : [];
-
-        setMlGraphs(graphs);
-        setMlImages(images);
-        setMlMetrics(result.metrics || {});
-        setMlAudio(result.audioOut || []);
-        setAutoGrade(result.autoGrade || null);
-        if (result?.executionId) setMlExecId(result.executionId);
-        if (result?.aiSuspected) setAiSuspected(true);
-
         const stdout = result?.stdout || '';
         const stderr = result?.stderr || result?.compileError || '';
 
         if (result?.status === 'SECURITY_BLOCKED') {
-          setExecStatus('SECURITY_BLOCKED');
-          setCustomOut({ stdout: '', stderr: result.error || 'Code blocked by security scanner.' });
-          setStatusType('error'); setStatusText('Security Blocked');
-          setResults([{ testCase: 1, passed: false, status: 'Security Blocked', actualOutput: '', error: result.error || 'Dangerous import detected.' }]);
-          return;
+          if (options.updateUi) {
+            setExecStatus('SECURITY_BLOCKED');
+            setCustomOut({ stdout: '', stderr: result.error || 'Code blocked by security scanner.' });
+            setStatusType('error');
+            setStatusText('Security Blocked');
+            setResults([{ testCase: 1, passed: false, status: 'Security Blocked', actualOutput: '', error: result.error || 'Dangerous import detected.' }]);
+          }
+          return { passedCount: 0, totalCount: Math.max(testCases.length, 1), allPassed: false, statusText: 'Security Blocked' };
         }
 
         const statusOk = !stderr && result?.status !== 'Failed' && result?.status !== 'TIMEOUT';
         const timedOut = result?.timedOut || result?.status === 'TIMEOUT';
-        setExecStatus(timedOut ? 'TIMEOUT' : statusOk ? 'SUCCESS' : 'FAILED');
-
-        setCustomOut({ stdout, stderr });
 
         let passedCount = 0;
         let detailedResults: any[] = [];
         let finalStatusOk = statusOk;
 
         if (statusOk && testCases.length > 0) {
-            for (let i = 0; i < testCases.length; i++) {
-                const expected = (testCases[i].output || '').trim();
-                const expectedLines = expected.split('\\n').map((l: string) => l.trim()).filter((l: string) => l.length > 0);
-                
-                // For ML, we verify all expected lines are present in the output (tolerating training logs/epochs)
-                const isPassed = expectedLines.length === 0 ? true : expectedLines.every((line: string) => stdout.includes(line));
-                if (isPassed) passedCount++;
-                
-                detailedResults.push({
-                    testCase: i + 1,
-                    passed: isPassed,
-                    status: isPassed ? 'Accepted' : 'Wrong Answer',
-                    actualOutput: stdout,
-                    expectedOutput: expected,
-                    error: ''
-                });
-            }
-            finalStatusOk = passedCount === testCases.length;
+          for (let i = 0; i < testCases.length; i++) {
+            const expected = (testCases[i].output || '').trim();
+            const expectedLines = expected.split('\\n').map((l: string) => l.trim()).filter((l: string) => l.length > 0);
+            const isPassed = expectedLines.length === 0 ? true : expectedLines.every((line: string) => stdout.includes(line));
+            if (isPassed) passedCount++;
+            detailedResults.push({
+              testCase: i + 1,
+              passed: isPassed,
+              status: isPassed ? 'Accepted' : 'Wrong Answer',
+              actualOutput: stdout,
+              expectedOutput: expected,
+              error: '',
+            });
+          }
+          finalStatusOk = passedCount === testCases.length;
         } else {
-            passedCount = statusOk ? 1 : 0;
-            detailedResults = [{ testCase: 1, passed: statusOk, status: statusOk ? 'Accepted' : 'Failed', actualOutput: stdout, error: stderr }];
+          passedCount = statusOk ? 1 : 0;
+          detailedResults = [{ testCase: 1, passed: statusOk, status: statusOk ? 'Accepted' : 'Failed', actualOutput: stdout, error: stderr }];
         }
 
-        setStatusType(finalStatusOk ? 'success' : 'error');
-        setStatusText(finalStatusOk ? 'Accepted' : timedOut ? 'Timed Out' : 'Failed');
-        setResults(detailedResults);
         const totalTC = testCases.length > 0 ? testCases.length : 1;
-        setRunSummary({ passed: passedCount, total: totalTC });
+        const resolvedStatusText = finalStatusOk ? 'Accepted' : timedOut ? 'Timed Out' : 'Failed';
 
-        if (graphs.length > 0)       { setTimeout(() => setBottomTab(3), 300); }
-        else if (images.length > 0)  { setTimeout(() => setBottomTab(4), 300); }
-
-        if (isSub) {
-          const score = Math.round((passedCount / totalTC) * 100);
-          await codingAPI.saveSubmission({
-            studentId: String(student.id),
-            questionId: String(curQ.id),
-            examId: String(selectedExam?.id),
-            code, language,
-            status: finalStatusOk ? 'Accepted' : 'Failed',
-            passedTestCases: passedCount,
-            totalTestCases: totalTC,
-            score: score,
-            executionTime: result?.executionTimeMs || 0,
-            memory: 0,
-            tabSwitched: forceNavigate,
-            stdout: stdout || undefined,
-            stderr: stderr || undefined,
-          } as any);
-          const nextSolved: Record<number, 'solved' | 'failed'> = {
-            ...solvedStatus,
-            [idx]: finalStatusOk ? 'solved' : 'failed',
-          };
-          toast({ title: 'Submission Logged', description: `ML Execution: ${passedCount}/${totalTC} test cases passed.` });
-          handlePostSubmissionTransition(idx, nextSolved, forceNavigate);
+        if (options.updateUi) {
+          setMlGraphs(graphs);
+          setMlImages(images);
+          setMlMetrics(result.metrics || {});
+          setMlAudio(result.audioOut || []);
+          setAutoGrade(result.autoGrade || null);
+          if (result?.executionId) setMlExecId(result.executionId);
+          if (result?.aiSuspected) setAiSuspected(true);
+          setExecStatus(timedOut ? 'TIMEOUT' : statusOk ? 'SUCCESS' : 'FAILED');
+          setCustomOut({ stdout, stderr });
+          setStatusType(finalStatusOk ? 'success' : 'error');
+          setStatusText(resolvedStatusText);
+          setResults(detailedResults);
+          setRunSummary({ passed: passedCount, total: totalTC });
+          if (graphs.length > 0) { setTimeout(() => setBottomTab(3), 300); }
+          else if (images.length > 0) { setTimeout(() => setBottomTab(4), 300); }
         }
 
-      } catch (err: any) {
-        console.error('[ML Exec Error]', err);
-        setExecStatus('FAILED');
-        setStatusType('error');
-        setStatusText('Error');
-        toast({ title: 'ML Execution Error', description: err?.message || 'Network error — check backend connection.', variant: 'destructive' });
-      } finally {
-        setIsRunning(false); setIsSubmitting(false);
-      }
-      return;
-    }
+        snapshot = {
+          code: qCode,
+          language: qLang,
+          passedCount,
+          totalCount: totalTC,
+          allPassed: finalStatusOk,
+          statusText: resolvedStatusText,
+          stdout,
+          stderr,
+          executionTime: result?.executionTimeMs || 0,
+        };
+      } else {
+        const evalRes = await codingAPI.runCode({
+          code: qCode,
+          language: qLang,
+          questionId: curQ.id,
+          isSubmit: options.isSubmit,
+          includeHidden: true,
+          studentId: student.id,
+          examId: selectedExam?.id ? String(selectedExam.id) : undefined,
+        });
 
+        const rawResults = Array.isArray(evalRes?.detailedResults) ? evalRes.detailedResults : [];
+        const detailedResults = rawResults.map((r: any) => ({
+          testCase: r.testCase,
+          passed: Boolean(r.passed),
+          status: r.status || (r.passed ? 'Accepted' : 'Wrong Answer'),
+          actualOutput: r.actualOutput || '',
+          expectedOutput: r.expectedOutput || '',
+          error: r.compileError || r.runtimeError || r.error || '',
+          isHidden: Boolean(r.isHidden),
+        }));
 
-    try {
-      setExecStatus('RUNNING');
-      const evalRes = await codingAPI.runCode({
-        code,
-        language,
-        questionId: curQ.id,
-        isSubmit: isSub,
-        includeHidden: true,
-        studentId: student.id,
-        examId: selectedExam?.id ? String(selectedExam.id) : undefined,
-      });
+        const totalCount = Number(evalRes?.total) || detailedResults.length || 1;
+        const passedCount = Number(evalRes?.passed) || 0;
+        const allPassed =
+          evalRes?.result === 'Accepted' &&
+          passedCount >= totalCount &&
+          detailedResults.every((r: any) => r.passed);
+        const finalStatus: 'success' | 'error' = allPassed ? 'success' : 'error';
+        const overallStatusText = allPassed
+          ? 'Accepted'
+          : (evalRes?.result || detailedResults.find((r: any) => !r.passed)?.status || 'Wrong Answer');
 
-      const rawResults = Array.isArray(evalRes?.detailedResults) ? evalRes.detailedResults : [];
-      const detailedResults = rawResults.map((r: any) => ({
-        testCase: r.testCase,
-        passed: Boolean(r.passed),
-        status: r.status || (r.passed ? 'Accepted' : 'Wrong Answer'),
-        actualOutput: r.actualOutput || '',
-        expectedOutput: r.expectedOutput || '',
-        error: r.compileError || r.runtimeError || r.error || '',
-        isHidden: Boolean(r.isHidden),
-      }));
+        const firstVisibleOut = detailedResults.find((r: any) => !r.isHidden && r.actualOutput)?.actualOutput || '';
+        const firstErr = detailedResults.find((r: any) => r.error)?.error || '';
+        hiddenFailed = detailedResults.some((r: any) => r.isHidden && !r.passed);
 
-      const totalCount = Number(evalRes?.total) || detailedResults.length || 1;
-      const passedCount = Number(evalRes?.passed) || 0;
-      const allPassed =
-        evalRes?.result === 'Accepted' &&
-        passedCount >= totalCount &&
-        detailedResults.every((r: any) => r.passed);
-      const finalStatus: 'success' | 'error' = allPassed ? 'success' : 'error';
-      const overallStatusText = allPassed
-        ? 'Accepted'
-        : (evalRes?.result || detailedResults.find((r: any) => !r.passed)?.status || 'Wrong Answer');
-
-      setExecStatus(allPassed ? 'SUCCESS' : (overallStatusText === 'Time Limit Exceeded' ? 'TIMEOUT' : 'FAILED'));
-      setResults(detailedResults);
-      setStatusType(finalStatus);
-      setStatusText(overallStatusText);
-      setRunSummary({ passed: passedCount, total: totalCount });
-
-      const firstVisibleOut = detailedResults.find((r: any) => !r.isHidden && r.actualOutput)?.actualOutput || '';
-      const firstErr = detailedResults.find((r: any) => r.error)?.error || '';
-      setCustomOut({ stdout: firstVisibleOut, stderr: firstErr });
-
-      const hiddenFailed = detailedResults.some((r: any) => r.isHidden && !r.passed);
-
-      if (isSub) {
         const combinedStdout = detailedResults
           .map((r: any) => (!r.isHidden && r.actualOutput) ? `TC ${r.testCase}: ${r.actualOutput}` : '')
           .filter(Boolean)
@@ -839,46 +906,194 @@ export default function CodingExams() {
           .filter(Boolean)
           .join('\n');
 
-        await codingAPI.saveSubmission({
-          studentId: String(student.id),
-          questionId: String(curQ.id),
-          examId: String(selectedExam?.id),
-          code,
-          language,
-          status: overallStatusText,
-          passedTestCases: passedCount,
-          totalTestCases: totalCount,
-          score: Math.round((passedCount / Math.max(totalCount, 1)) * 100),
-          executionTime: 0,
-          memory: 0,
-          tabSwitched: forceNavigate,
-          stdout: combinedStdout || undefined,
-          stderr: combinedStderr || undefined,
-        });
+        if (options.updateUi) {
+          setExecStatus(allPassed ? 'SUCCESS' : (overallStatusText === 'Time Limit Exceeded' ? 'TIMEOUT' : 'FAILED'));
+          setResults(detailedResults);
+          setStatusType(finalStatus);
+          setStatusText(overallStatusText);
+          setRunSummary({ passed: passedCount, total: totalCount });
+          setCustomOut({ stdout: firstVisibleOut, stderr: firstErr });
+        }
 
-        toast({
-          title: allPassed ? 'Submission Logged' : overallStatusText,
-          description: hiddenFailed
-            ? `${passedCount}/${totalCount} test cases passed (failed hidden test case).`
-            : `Result: ${passedCount}/${totalCount} test cases passed.`,
-          variant: allPassed ? 'default' : 'destructive',
-        });
-
-        const nextSolved: Record<number, 'solved' | 'failed'> = {
-          ...solvedStatus,
-          [idx]: allPassed ? 'solved' : 'failed',
+        snapshot = {
+          code: qCode,
+          language: qLang,
+          passedCount,
+          totalCount,
+          allPassed,
+          statusText: overallStatusText,
+          stdout: combinedStdout,
+          stderr: combinedStderr,
+          executionTime: Number(evalRes?.execTime) || 0,
         };
-        handlePostSubmissionTransition(idx, nextSolved, forceNavigate);
-      } else if (hiddenFailed) {
+      }
+
+      setRunSnapshots((prev) => ({ ...prev, [qIndex]: snapshot! }));
+      setRanQuestions((prev) => ({ ...prev, [qIndex]: true }));
+      setSolvedStatus((prev) => ({
+        ...prev,
+        [qIndex]: snapshot!.allPassed ? 'solved' : 'failed',
+      }));
+    }
+
+    if (options.isSubmit && snapshot) {
+      const score = Math.round((snapshot.passedCount / Math.max(snapshot.totalCount, 1)) * 100);
+      await codingAPI.saveSubmission({
+        studentId: String(student.id),
+        questionId: String(curQ.id),
+        examId: String(selectedExam?.id),
+        code: qCode,
+        language: qLang,
+        status: snapshot.allPassed ? 'Accepted' : snapshot.statusText || 'Failed',
+        passedTestCases: snapshot.passedCount,
+        totalTestCases: snapshot.totalCount,
+        score,
+        executionTime: snapshot.executionTime || 0,
+        memory: 0,
+        tabSwitched: Boolean(options.tabSwitched),
+        stdout: snapshot.stdout || undefined,
+        stderr: snapshot.stderr || undefined,
+      } as any);
+    }
+
+    return {
+      passedCount: snapshot.passedCount,
+      totalCount: snapshot.totalCount,
+      allPassed: snapshot.allPassed,
+      statusText: snapshot.statusText,
+      hiddenFailed,
+    };
+  };
+
+  // Save current question draft & language and advance to next question (if available).
+  const handleSaveAndNext = () => {
+    if (idx === null || !questions[idx]) return;
+    const nextCodes = { ...codes, [idx]: code };
+    const nextLangs = { ...questionLanguages, [idx]: language };
+    setCodes(nextCodes);
+    setQuestionLanguages(nextLangs);
+    setSavedQuestions((prev) => ({ ...prev, [idx]: true }));
+
+    if (idx < questions.length - 1) {
+      const nextIdx = idx + 1;
+      const isMlLocked = !!lockedLanguage && ML_DOMAINS.includes(lockedLanguage);
+      const nextLang = isMlLocked ? language : (nextLangs[nextIdx] || language);
+      const nextCode = nextCodes[nextIdx] || DEFAULT_CODE[nextLang] || '';
+      setIdx(nextIdx);
+      if (!isMlLocked) setLanguage(nextLang);
+      setCode(nextCode);
+      resetTransientQuestionOutput();
+      toast({
+        title: `Question ${idx + 1} Saved`,
+        description: `Moved to Question ${nextIdx + 1} of ${questions.length}.`,
+      });
+    } else {
+      toast({
+        title: `Question ${idx + 1} Saved`,
+        description: 'You are on the last question. Click SUBMIT at the top-left to submit your exam.',
+      });
+    }
+  };
+
+  const handleRequestExamSubmit = () => {
+    if (idx !== null) {
+      setCodes((prev) => ({ ...prev, [idx]: code }));
+      setQuestionLanguages((prev) => ({ ...prev, [idx]: language }));
+    }
+    setShowSubmitConfirm(true);
+  };
+
+  const submitEntireExam = async (forceNavigate = false) => {
+    if (!student || isSubmittingRef.current) return;
+    isSubmittingRef.current = true;
+    setShowSubmitConfirm(false);
+    setIsSubmitting(true);
+    setExecStatus('PENDING');
+
+    const { effectiveCodes, effectiveLangs } = getEffectiveDrafts();
+    const nextSolvedStatus: Record<number, 'solved' | 'failed'> = { ...solvedStatus };
+
+    try {
+      for (let i = 0; i < questions.length; i++) {
+        const wasTouchedInSession =
+          Boolean(editedQuestions[i] || savedQuestions[i] || ranQuestions[i]) ||
+          !isDefaultTemplateCode(effectiveCodes[i]);
+
+        // Preserve already-submitted DB questions that weren't modified in this session.
+        if (dbSubmittedQuestions[i] && !wasTouchedInSession) {
+          continue;
+        }
+
+        if (!isQuestionAttempted(i, effectiveCodes, nextSolvedStatus)) {
+          continue;
+        }
+
+        const qLang = effectiveLangs[i] || language;
+        const qCode = effectiveCodes[i] ?? DEFAULT_CODE[qLang] ?? '';
+
+        try {
+          const outcome = await evaluateQuestionCode(i, qCode, qLang, {
+            isSubmit: true,
+            updateUi: i === idx,
+            tabSwitched: forceNavigate,
+          });
+          if (outcome) {
+            nextSolvedStatus[i] = outcome.allPassed ? 'solved' : 'failed';
+          }
+        } catch (err) {
+          console.error(`[Submit Exam] Failed to evaluate question ${i + 1}:`, err);
+          nextSolvedStatus[i] = nextSolvedStatus[i] || 'failed';
+        }
+      }
+
+      toast({
+        title: 'Exam Submitted',
+        description: `Submitted ${Object.keys(nextSolvedStatus).length} of ${questions.length} question(s).`,
+      });
+      finishExamWithSummary(nextSolvedStatus);
+    } catch (err: any) {
+      setExecStatus('FAILED');
+      toast({
+        title: 'Submission Failed',
+        description: err?.message || 'Failed to submit your examination.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSubmitting(false);
+      isSubmittingRef.current = false;
+    }
+  };
+
+  // ── Execution Logic (Run current problem) ──
+  const execCode = async (mode: 'run' | 'submit', forceNavigate = false) => {
+    if (mode === 'submit') {
+      await submitEntireExam(forceNavigate);
+      return;
+    }
+    if (!student || idx === null || !questions[idx]) return;
+    setIsRunning(true);
+    setExecStatus('PENDING');
+    setBottomTab(0);
+    setMlGraphs([]); setMlImages([]); setMlMetrics({}); setAutoGrade(null); setMlAudio([]);
+
+    try {
+      setExecStatus('RUNNING');
+      const outcome = await evaluateQuestionCode(idx, code, language, {
+        isSubmit: false,
+        updateUi: true,
+        forceEval: true,
+      });
+
+      if (outcome?.hiddenFailed) {
         toast({
           title: 'Hidden Test Cases Failed',
-          description: `Visible sample passed, but ${passedCount}/${totalCount} total test cases passed. Hardcoded output will not be accepted.`,
+          description: `Visible sample passed, but ${outcome.passedCount}/${outcome.totalCount} total test cases passed. Hardcoded output will not be accepted.`,
           variant: 'destructive',
         });
-      } else if (allPassed) {
+      } else if (outcome?.allPassed) {
         toast({
           title: 'All Test Cases Passed',
-          description: `${passedCount}/${totalCount} visible and hidden test cases passed.`,
+          description: `${outcome.passedCount}/${outcome.totalCount} visible and hidden test cases passed.`,
         });
       }
     } catch (err: any) {
@@ -887,7 +1102,6 @@ export default function CodingExams() {
       setStatusText('Error');
       toast({ title: 'Execution Failed', description: err?.message || 'Internal kernel error during execution.', variant: 'destructive' });
     } finally {
-      setIsSubmitting(false);
       setIsRunning(false);
     }
   };
@@ -944,6 +1158,195 @@ export default function CodingExams() {
       return { title: 'Untitled', description: qStr, difficulty: 'Medium', inputFormat: '', outputFormat: '', testCases: [], hiddenCount: 0 };
     }
   };
+
+  const submitConfirmDialog = (() => {
+    const { effectiveCodes } = getEffectiveDrafts();
+    const attemptedCount = questions.filter((_, i) => isQuestionAttempted(i, effectiveCodes, solvedStatus)).length;
+    const unattemptedCount = Math.max(0, questions.length - attemptedCount);
+    return (
+      <Dialog
+        open={showSubmitConfirm}
+        onClose={() => !isSubmitting && setShowSubmitConfirm(false)}
+        maxWidth="xs"
+        fullWidth
+        PaperProps={{
+          style: {
+            backgroundColor: '#0d0d0f',
+            border: '1px solid rgba(42, 255, 255, 0.25)',
+            borderRadius: '20px',
+            padding: '8px',
+          },
+        }}
+      >
+        <DialogTitle sx={{ m: 0, p: 2.5, textAlign: 'center', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+          <Typography variant="h6" sx={{ color: '#fff', fontWeight: 900, letterSpacing: 0.5 }}>
+            SUBMIT CODING EXAM
+          </Typography>
+        </DialogTitle>
+        <DialogContent sx={{ p: 3, bgcolor: '#0d0d0f', textAlign: 'center' }}>
+          <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.75)', mb: 2.5, fontWeight: 600 }}>
+            Are you sure you want to submit your examination? All saved and attempted solutions will be evaluated and recorded.
+          </Typography>
+          <Box
+            sx={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(2, 1fr)',
+              gap: 1.5,
+              p: 2,
+              borderRadius: '14px',
+              bgcolor: 'rgba(255,255,255,0.03)',
+              border: '1px solid rgba(255,255,255,0.08)',
+              mb: unattemptedCount > 0 ? 2 : 0,
+            }}
+          >
+            <Box>
+              <Typography variant="h5" sx={{ color: '#2affff', fontWeight: 900, fontFamily: 'monospace' }}>
+                {attemptedCount}
+              </Typography>
+              <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.55)', fontWeight: 700 }}>
+                SAVED / ATTEMPTED
+              </Typography>
+            </Box>
+            <Box>
+              <Typography variant="h5" sx={{ color: unattemptedCount > 0 ? '#f59e0b' : 'rgba(255,255,255,0.4)', fontWeight: 900, fontFamily: 'monospace' }}>
+                {unattemptedCount}
+              </Typography>
+              <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.55)', fontWeight: 700 }}>
+                UNATTEMPTED
+              </Typography>
+            </Box>
+          </Box>
+          {unattemptedCount > 0 && (
+            <Typography variant="caption" sx={{ color: '#f59e0b', fontWeight: 700, display: 'block' }}>
+              You still have {unattemptedCount} unattempted question(s) remaining.
+            </Typography>
+          )}
+        </DialogContent>
+        <DialogActions sx={{ px: 3, pb: 2.5, gap: 1.5 }}>
+          <Button
+            variant="outlined"
+            fullWidth
+            disabled={isSubmitting}
+            onClick={() => setShowSubmitConfirm(false)}
+            sx={{ borderColor: 'rgba(255,255,255,0.2)', color: '#fff', fontWeight: 800, borderRadius: '10px' }}
+          >
+            CANCEL
+          </Button>
+          <Button
+            variant="contained"
+            fullWidth
+            disabled={isSubmitting}
+            onClick={() => submitEntireExam(false)}
+            sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, borderRadius: '10px', '&:hover': { bgcolor: '#00e5e5' } }}
+          >
+            {isSubmitting ? <CircularProgress size={16} sx={{ color: '#000' }} /> : 'CONFIRM SUBMIT'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+    );
+  })();
+
+  const examResultSummaryDialog = (
+    <Dialog
+      open={!!examResultSummary}
+      onClose={() => setExamResultSummary(null)}
+      maxWidth="sm"
+      fullWidth
+      PaperProps={{
+        style: {
+          backgroundColor: '#0d0d0f',
+          border: '1px solid rgba(42, 255, 255, 0.25)',
+          borderRadius: '24px',
+          padding: '12px',
+        },
+      }}
+    >
+      <DialogTitle sx={{ m: 0, p: 2.5, textAlign: 'center', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
+        <EmojiEvents sx={{ fontSize: 40, color: '#2affff', mb: 1 }} />
+        <Typography variant="h5" sx={{ color: '#fff', fontWeight: 900, letterSpacing: 0.5 }}>
+          {examResultSummary?.examTitle} Completed
+        </Typography>
+      </DialogTitle>
+      <DialogContent sx={{ p: 3.5, bgcolor: '#0d0d0f' }}>
+        <Box
+          sx={{
+            p: 3,
+            mb: 3,
+            borderRadius: '16px',
+            textAlign: 'center',
+            bgcolor: 'rgba(42, 255, 255, 0.08)',
+            border: '1px solid rgba(42, 255, 255, 0.25)',
+          }}
+        >
+          <Typography variant="caption" sx={{ color: '#2affff', fontWeight: 900, letterSpacing: 2, display: 'block', mb: 0.5 }}>
+            FINAL SCORE
+          </Typography>
+          <Typography variant="h2" sx={{ color: '#fff', fontWeight: 950, fontFamily: 'monospace' }}>
+            {examResultSummary?.solvedCount ?? 0}/{examResultSummary?.totalCount ?? 0}
+          </Typography>
+          <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.65)', mt: 0.75, fontWeight: 600 }}>
+            {examResultSummary?.solvedCount} out of {examResultSummary?.totalCount} question(s) executed &amp; passed
+          </Typography>
+        </Box>
+
+        <Stack spacing={1.25}>
+          {examResultSummary?.questionStatuses.map((qs, qIdx) => (
+            <Box
+              key={qIdx}
+              sx={{
+                p: 1.5,
+                borderRadius: '12px',
+                border: '1px solid rgba(255,255,255,0.08)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <Typography variant="body2" sx={{ color: '#fff', fontWeight: 700 }}>
+                Q{qIdx + 1}. {qs.title}
+              </Typography>
+              <Chip
+                size="small"
+                label={qs.status === 'solved' ? 'PASSED (100)' : qs.status === 'failed' ? 'FAILED' : 'NOT EXECUTED'}
+                sx={{
+                  fontWeight: 900,
+                  fontSize: '0.68rem',
+                  bgcolor: qs.status === 'solved'
+                    ? 'rgba(34, 197, 94, 0.16)'
+                    : qs.status === 'failed'
+                      ? 'rgba(239, 68, 68, 0.16)'
+                      : 'rgba(255, 255, 255, 0.08)',
+                  color: qs.status === 'solved' ? '#22c55e' : qs.status === 'failed' ? '#f87171' : 'rgba(255,255,255,0.6)',
+                }}
+              />
+            </Box>
+          ))}
+        </Stack>
+      </DialogContent>
+      <DialogActions sx={{ justifyContent: 'center', gap: 1.5, pb: 2.5, px: 3 }}>
+        <Button
+          variant="outlined"
+          onClick={() => {
+            setExamResultSummary(null);
+            navigate('/student/previous-scores');
+          }}
+          sx={{ borderColor: 'rgba(42,255,255,0.4)', color: '#2affff', fontWeight: 800, borderRadius: '12px', px: 2.5 }}
+        >
+          View Previous Scores
+        </Button>
+        <Button
+          variant="contained"
+          onClick={() => {
+            setExamResultSummary(null);
+            navigate(dashboardPath);
+          }}
+          sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, borderRadius: '12px', px: 3, '&:hover': { bgcolor: '#00e5e5' } }}
+        >
+          Back to Dashboard
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
 
   if (loading) return (
     <StudentLayout user={student} onLogout={logout}>
@@ -1084,10 +1487,13 @@ export default function CodingExams() {
           ))}
         </Grid>
       </Box>
+      {examResultSummaryDialog}
     </StudentLayout>
   );
 
   if (idx === null) {
+    const { effectiveCodes } = getEffectiveDrafts();
+    const hasAnyAttempted = questions.some((_, i) => isQuestionAttempted(i, effectiveCodes, solvedStatus));
     return (
       <StudentLayout user={student} onLogout={logout}>
         <Box sx={{ maxWidth: 1200, mx: 'auto', p: { xs: 2, md: 6 } }}>
@@ -1104,15 +1510,14 @@ export default function CodingExams() {
                  />
               </Stack>
             </Box>
-            <Button variant="contained" onClick={() => {
-              const attempted = Object.keys(solvedStatus).length;
-              const pending = questions.length - attempted;
-              if (pending > 0) {
-                 if (!window.confirm(`You have ${pending} question(s) pending. Do you want to finish and submit the exam now?`)) return;
+            <Button variant="contained" disabled={isSubmitting} onClick={() => {
+              if (hasAnyAttempted) {
+                setShowSubmitConfirm(true);
+              } else {
+                finishExamWithSummary(solvedStatus);
               }
-              finishExamWithSummary(solvedStatus);
-            }} sx={{ bgcolor: Object.keys(solvedStatus).length > 0 ? '#22c55e' : '#f87171', color: '#000', fontWeight: 900, px: 4, py: 1.5, borderRadius: '10px', '&:hover': { bgcolor: Object.keys(solvedStatus).length > 0 ? '#16a34a' : '#ef4444' } }}>
-              {Object.keys(solvedStatus).length > 0 ? 'FINISH & SUBMIT EXAM' : 'EXIT'}
+            }} sx={{ bgcolor: hasAnyAttempted ? '#22c55e' : '#f87171', color: '#000', fontWeight: 900, px: 4, py: 1.5, borderRadius: '10px', '&:hover': { bgcolor: hasAnyAttempted ? '#16a34a' : '#ef4444' } }}>
+              {isSubmitting ? <CircularProgress size={18} sx={{ color: '#000' }} /> : (hasAnyAttempted ? 'FINISH & SUBMIT EXAM' : 'EXIT')}
             </Button>
           </Box>
           
@@ -1121,6 +1526,7 @@ export default function CodingExams() {
               const p = parseQuestion(q.question);
               const isSolved = solvedStatus[i] === 'solved';
               const isFailed = solvedStatus[i] === 'failed';
+              const isSaved = !!savedQuestions[i];
               return (
                 <Grid item xs={12} sm={6} md={4} key={i}>
                   <Box 
@@ -1130,15 +1536,17 @@ export default function CodingExams() {
                         setIdx(i);
                         setLanguage(targetLang);
                         setCode(codes[i] || DEFAULT_CODE[targetLang] || '');
-                        setResults([]);
-                        setBottomTab(0);
+                        resetTransientQuestionOutput();
                     }} 
-                    sx={{ p: 4, cursor: 'pointer', height: '100%', display: 'flex', flexDirection: 'column', transition: '0.3s', '&:hover': { transform: 'translateY(-5px)', border: '1px solid #2affff' }, border: isSolved ? '1px solid rgba(34, 197, 94, 0.5)' : isFailed ? '1px solid rgba(248, 113, 113, 0.5)' : '1px solid rgba(255,255,255,0.05)' }}
+                    sx={{ p: 4, cursor: 'pointer', height: '100%', display: 'flex', flexDirection: 'column', transition: '0.3s', '&:hover': { transform: 'translateY(-5px)', border: '1px solid #2affff' }, border: isSolved ? '1px solid rgba(34, 197, 94, 0.5)' : isFailed ? '1px solid rgba(248, 113, 113, 0.5)' : isSaved ? '1px solid rgba(42, 255, 255, 0.45)' : '1px solid rgba(255,255,255,0.05)' }}
                   >
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
                        <Typography variant="caption" sx={{ color: isSolved ? '#22c55e' : '#2affff', fontWeight: 900, letterSpacing: 1 }}>QUESTION {i + 1}</Typography>
                        {isSolved && <CheckCircle sx={{ color: '#22c55e', fontSize: 20 }} />}
-                       {isFailed && <Cancel sx={{ color: '#f87171', fontSize: 20 }} />}
+                       {!isSolved && isFailed && <Cancel sx={{ color: '#f87171', fontSize: 20 }} />}
+                       {!isSolved && !isFailed && isSaved && (
+                         <Chip label="SAVED" size="small" sx={{ height: 20, bgcolor: 'rgba(42,255,255,0.14)', color: '#2affff', fontWeight: 900, fontSize: '0.6rem', letterSpacing: 0.8 }} />
+                       )}
                     </Box>
                     <Typography variant="h6" sx={{ color: '#fff', fontWeight: 800, mb: 3, flexGrow: 1 }}>{p.title}</Typography>
                     <Stack direction="row" spacing={1} alignItems="center">
@@ -1150,6 +1558,8 @@ export default function CodingExams() {
             })}
           </Grid>
         </Box>
+        {submitConfirmDialog}
+        {examResultSummaryDialog}
       </StudentLayout>
     );
   }
@@ -1186,9 +1596,15 @@ export default function CodingExams() {
                 }} size="small" sx={{ color: '#fff', fontWeight: 900, letterSpacing: 1, fontSize: '0.7rem' }}>
                   &larr; BACK
                 </Button>
-                <Typography variant="caption" sx={{ color: '#2affff', fontWeight: 900, letterSpacing: 1 }}>
-                  {parsedQ.title || 'PROBLEM'}
-                </Typography>
+                <Button
+                  variant="contained"
+                  size="small"
+                  onClick={handleRequestExamSubmit}
+                  disabled={isSubmitting || isRunning}
+                  sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, fontSize: '0.7rem', px: 2.5, borderRadius: '8px', '&:hover': { bgcolor: '#00e5e5' }, minWidth: 90 }}
+                >
+                  {isSubmitting ? <CircularProgress size={14} sx={{ color: '#000' }} /> : 'SUBMIT'}
+                </Button>
               </Box>
 
               <Box sx={{ flexGrow: 1, overflowY: 'auto', p: 3 }}>
@@ -1435,8 +1851,23 @@ export default function CodingExams() {
                        theme="vs-dark" 
                        value={code} 
                        onChange={(v) => {
-                          setCode(v || '');
-                          setCodes(prev => ({ ...prev, [idx]: v || '' }));
+                          const nextVal = v || '';
+                          setCode(nextVal);
+                          if (idx !== null) {
+                            const prevLoaded = codes[idx] ?? DEFAULT_CODE[language] ?? '';
+                            setCodes(prev => ({ ...prev, [idx]: nextVal }));
+                            if (nextVal !== prevLoaded) {
+                              setEditedQuestions(prev => (prev[idx] ? prev : { ...prev, [idx]: true }));
+                              if (!dbSubmittedQuestions[idx] && runSnapshots[idx] && runSnapshots[idx].code !== nextVal) {
+                                setSolvedStatus(prev => {
+                                  if (!prev[idx]) return prev;
+                                  const next = { ...prev };
+                                  delete next[idx];
+                                  return next;
+                                });
+                              }
+                            }
+                          }
                        }} 
                        options={{ minimap: { enabled: false }, fontSize: 13, fontFamily: "'JetBrains Mono', monospace", padding: { top: 12 }, lineNumbersMinChars: 3, scrollBeyondLastLine: false, automaticLayout: true }} 
                     />
@@ -1522,24 +1953,24 @@ export default function CodingExams() {
                         <Chip size="small" label="🔒 SUBMITTED" sx={{ height: 20, fontSize: '0.6rem', fontWeight: 900, bgcolor: 'rgba(34,197,94,0.15)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.4)' }} />
                       )}
                       {!submissionLocked && (
-                        <>
-                          <Button
-                            variant="contained"
-                            onClick={() => execCode('run')}
-                            disabled={isRunning || isSubmitting || execStatus === 'RATE_LIMITED'}
-                            sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, fontSize: '0.7rem', px: 2.5, borderRadius: '8px', '&:hover': { bgcolor: '#00e5e5' }, minWidth: 80 }}
-                          >
-                            {isRunning ? <CircularProgress size={14} sx={{ color: '#000' }} /> : 'RUN'}
-                          </Button>
-                          <Button
-                            variant="contained"
-                            onClick={() => execCode('submit')}
-                            disabled={isSubmitting || isRunning || execStatus === 'RATE_LIMITED'}
-                            sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, fontSize: '0.7rem', px: 2.5, borderRadius: '8px', '&:hover': { bgcolor: '#00e5e5' }, minWidth: 90 }}
-                          >
-                            {isSubmitting ? <CircularProgress size={14} sx={{ color: '#000' }} /> : 'SUBMIT'}
-                          </Button>
-                        </>
+                        <Button
+                          variant="contained"
+                          onClick={() => execCode('run')}
+                          disabled={isRunning || isSubmitting || execStatus === 'RATE_LIMITED'}
+                          sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, fontSize: '0.7rem', px: 2.5, borderRadius: '8px', '&:hover': { bgcolor: '#00e5e5' }, minWidth: 80 }}
+                        >
+                          {isRunning ? <CircularProgress size={14} sx={{ color: '#000' }} /> : 'RUN'}
+                        </Button>
+                      )}
+                      {(!submissionLocked || idx < questions.length - 1) && (
+                        <Button
+                          variant="contained"
+                          onClick={handleSaveAndNext}
+                          disabled={isSubmitting || isRunning}
+                          sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, fontSize: '0.7rem', px: 2.5, borderRadius: '8px', '&:hover': { bgcolor: '#00e5e5' }, minWidth: 115, whiteSpace: 'nowrap' }}
+                        >
+                          SAVE &amp; NEXT
+                        </Button>
                       )}
                     </Stack>
                   </Box>
@@ -1824,106 +2255,8 @@ export default function CodingExams() {
         </DialogContent>
       </Dialog>
 
-      {/* Coding Exam Result Summary Dialog */}
-      <Dialog
-        open={!!examResultSummary}
-        onClose={() => setExamResultSummary(null)}
-        maxWidth="sm"
-        fullWidth
-        PaperProps={{
-          style: {
-            backgroundColor: '#0d0d0f',
-            border: '1px solid rgba(42, 255, 255, 0.25)',
-            borderRadius: '24px',
-            padding: '12px',
-          },
-        }}
-      >
-        <DialogTitle sx={{ m: 0, p: 2.5, textAlign: 'center', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-          <EmojiEvents sx={{ fontSize: 40, color: '#2affff', mb: 1 }} />
-          <Typography variant="h5" sx={{ color: '#fff', fontWeight: 900, letterSpacing: 0.5 }}>
-            {examResultSummary?.examTitle} Completed
-          </Typography>
-        </DialogTitle>
-        <DialogContent sx={{ p: 3.5, bgcolor: '#0d0d0f' }}>
-          <Box
-            sx={{
-              p: 3,
-              mb: 3,
-              borderRadius: '16px',
-              textAlign: 'center',
-              bgcolor: 'rgba(42, 255, 255, 0.08)',
-              border: '1px solid rgba(42, 255, 255, 0.25)',
-            }}
-          >
-            <Typography variant="caption" sx={{ color: '#2affff', fontWeight: 900, letterSpacing: 2, display: 'block', mb: 0.5 }}>
-              FINAL SCORE
-            </Typography>
-            <Typography variant="h2" sx={{ color: '#fff', fontWeight: 950, fontFamily: 'monospace' }}>
-              {examResultSummary?.solvedCount ?? 0}/{examResultSummary?.totalCount ?? 0}
-            </Typography>
-            <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.65)', mt: 0.75, fontWeight: 600 }}>
-              {examResultSummary?.solvedCount} out of {examResultSummary?.totalCount} question(s) executed &amp; passed
-            </Typography>
-          </Box>
-
-          <Stack spacing={1.25}>
-            {examResultSummary?.questionStatuses.map((qs, qIdx) => (
-              <Box
-                key={qIdx}
-                sx={{
-                  p: 1.5,
-                  borderRadius: '12px',
-                  border: '1px solid rgba(255,255,255,0.08)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                }}
-              >
-                <Typography variant="body2" sx={{ color: '#fff', fontWeight: 700 }}>
-                  Q{qIdx + 1}. {qs.title}
-                </Typography>
-                <Chip
-                  size="small"
-                  label={qs.status === 'solved' ? 'PASSED (100)' : qs.status === 'failed' ? 'FAILED' : 'NOT EXECUTED'}
-                  sx={{
-                    fontWeight: 900,
-                    fontSize: '0.68rem',
-                    bgcolor: qs.status === 'solved'
-                      ? 'rgba(34, 197, 94, 0.16)'
-                      : qs.status === 'failed'
-                        ? 'rgba(239, 68, 68, 0.16)'
-                        : 'rgba(255, 255, 255, 0.08)',
-                    color: qs.status === 'solved' ? '#22c55e' : qs.status === 'failed' ? '#f87171' : 'rgba(255,255,255,0.6)',
-                  }}
-                />
-              </Box>
-            ))}
-          </Stack>
-        </DialogContent>
-        <DialogActions sx={{ justifyContent: 'center', gap: 1.5, pb: 2.5, px: 3 }}>
-          <Button
-            variant="outlined"
-            onClick={() => {
-              setExamResultSummary(null);
-              navigate('/student/previous-scores');
-            }}
-            sx={{ borderColor: 'rgba(42,255,255,0.4)', color: '#2affff', fontWeight: 800, borderRadius: '12px', px: 2.5 }}
-          >
-            View Previous Scores
-          </Button>
-          <Button
-            variant="contained"
-            onClick={() => {
-              setExamResultSummary(null);
-              navigate(dashboardPath);
-            }}
-            sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, borderRadius: '12px', px: 3, '&:hover': { bgcolor: '#00e5e5' } }}
-          >
-            Back to Dashboard
-          </Button>
-        </DialogActions>
-      </Dialog>
+      {submitConfirmDialog}
+      {examResultSummaryDialog}
 
       {/* Already Attempted Block Dialog */}
       <Dialog 
