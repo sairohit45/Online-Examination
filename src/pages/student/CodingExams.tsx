@@ -965,6 +965,21 @@ export default function CodingExams() {
     };
   };
 
+  // Switch to another question index while applying the right language, draft code, and clean output state.
+  const navigateToQuestion = (
+    targetIdx: number,
+    nextCodes: Record<number, string> = codes,
+    nextLangs: Record<number, 'python' | 'java' | 'cpp' | 'c' | 'js'> = questionLanguages,
+  ) => {
+    const isMlLocked = !!lockedLanguage && ML_DOMAINS.includes(lockedLanguage);
+    const targetLang = isMlLocked ? language : (nextLangs[targetIdx] || language);
+    const targetCode = nextCodes[targetIdx] || DEFAULT_CODE[targetLang] || '';
+    setIdx(targetIdx);
+    if (!isMlLocked) setLanguage(targetLang);
+    setCode(targetCode);
+    resetTransientQuestionOutput();
+  };
+
   // Save current question draft & language and advance to next question (if available).
   const handleSaveAndNext = () => {
     if (idx === null || !questions[idx]) return;
@@ -976,13 +991,7 @@ export default function CodingExams() {
 
     if (idx < questions.length - 1) {
       const nextIdx = idx + 1;
-      const isMlLocked = !!lockedLanguage && ML_DOMAINS.includes(lockedLanguage);
-      const nextLang = isMlLocked ? language : (nextLangs[nextIdx] || language);
-      const nextCode = nextCodes[nextIdx] || DEFAULT_CODE[nextLang] || '';
-      setIdx(nextIdx);
-      if (!isMlLocked) setLanguage(nextLang);
-      setCode(nextCode);
-      resetTransientQuestionOutput();
+      navigateToQuestion(nextIdx, nextCodes, nextLangs);
       toast({
         title: `Question ${idx + 1} Saved`,
         description: `Moved to Question ${nextIdx + 1} of ${questions.length}.`,
@@ -993,6 +1002,16 @@ export default function CodingExams() {
         description: 'You are on the last question. Click SUBMIT at the top-left to submit your exam.',
       });
     }
+  };
+
+  // Preserve current question draft & language and move to the previous question.
+  const handlePreviousQuestion = () => {
+    if (idx === null || idx <= 0) return;
+    const nextCodes = { ...codes, [idx]: code };
+    const nextLangs = { ...questionLanguages, [idx]: language };
+    setCodes(nextCodes);
+    setQuestionLanguages(nextLangs);
+    navigateToQuestion(idx - 1, nextCodes, nextLangs);
   };
 
   const handleRequestExamSubmit = () => {
@@ -1531,13 +1550,7 @@ export default function CodingExams() {
                 <Grid item xs={12} sm={6} md={4} key={i}>
                   <Box 
                     className="premium-glass-card" 
-                    onClick={() => {
-                        const targetLang = questionLanguages[i] || language;
-                        setIdx(i);
-                        setLanguage(targetLang);
-                        setCode(codes[i] || DEFAULT_CODE[targetLang] || '');
-                        resetTransientQuestionOutput();
-                    }} 
+                    onClick={() => navigateToQuestion(i)} 
                     sx={{ p: 4, cursor: 'pointer', height: '100%', display: 'flex', flexDirection: 'column', transition: '0.3s', '&:hover': { transform: 'translateY(-5px)', border: '1px solid #2affff' }, border: isSolved ? '1px solid rgba(34, 197, 94, 0.5)' : isFailed ? '1px solid rgba(248, 113, 113, 0.5)' : isSaved ? '1px solid rgba(42, 255, 255, 0.45)' : '1px solid rgba(255,255,255,0.05)' }}
                   >
                     <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2 }}>
@@ -1589,22 +1602,43 @@ export default function CodingExams() {
                 <Tab label="RANKING" />
               </Tabs>
               
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', px: 2, py: 1.5, borderBottom: '1px solid rgba(255,255,255,0.08)', bgcolor: 'rgba(42, 255, 255, 0.03)' }}>
+              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, px: 2, py: 1.5, borderBottom: '1px solid rgba(255,255,255,0.08)', bgcolor: 'rgba(42, 255, 255, 0.03)' }}>
                 <Button onClick={() => {
                    setCodes(prev => ({ ...prev, [idx]: code }));
                    setIdx(null); 
                 }} size="small" sx={{ color: '#fff', fontWeight: 900, letterSpacing: 1, fontSize: '0.7rem' }}>
                   &larr; BACK
                 </Button>
-                <Button
-                  variant="contained"
-                  size="small"
-                  onClick={handleRequestExamSubmit}
-                  disabled={isSubmitting || isRunning}
-                  sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, fontSize: '0.7rem', px: 2.5, borderRadius: '8px', '&:hover': { bgcolor: '#00e5e5' }, minWidth: 90 }}
-                >
-                  {isSubmitting ? <CircularProgress size={14} sx={{ color: '#000' }} /> : 'SUBMIT'}
-                </Button>
+                <Stack direction="row" spacing={1} alignItems="center">
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    onClick={handlePreviousQuestion}
+                    disabled={idx <= 0 || isSubmitting || isRunning}
+                    sx={{
+                      borderColor: 'rgba(42, 255, 255, 0.5)',
+                      color: '#2affff',
+                      fontWeight: 900,
+                      fontSize: '0.7rem',
+                      px: 2,
+                      borderRadius: '8px',
+                      minWidth: 85,
+                      '&:hover': { borderColor: '#2affff', bgcolor: 'rgba(42, 255, 255, 0.08)' },
+                      '&.Mui-disabled': { borderColor: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.3)' },
+                    }}
+                  >
+                    PREVIOUS
+                  </Button>
+                  <Button
+                    variant="contained"
+                    size="small"
+                    onClick={handleRequestExamSubmit}
+                    disabled={isSubmitting || isRunning}
+                    sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, fontSize: '0.7rem', px: 2.5, borderRadius: '8px', '&:hover': { bgcolor: '#00e5e5' }, minWidth: 90 }}
+                  >
+                    {isSubmitting ? <CircularProgress size={14} sx={{ color: '#000' }} /> : 'SUBMIT'}
+                  </Button>
+                </Stack>
               </Box>
 
               <Box sx={{ flexGrow: 1, overflowY: 'auto', p: 3 }}>
