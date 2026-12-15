@@ -86,7 +86,16 @@ export default function PreviousScores() {
     hasAttempted: boolean;
     studentAnswerText?: string;
     correctAnswerText?: string;
-  }) => (
+  }) => {
+    const selectedOptObj = studentAnsLetter ? options.find((o) => o.letter === studentAnsLetter) : undefined;
+    const correctOptObj = correctOptionLetter ? options.find((o) => o.letter === correctOptionLetter) : undefined;
+    const displayStudentAnswer = hasAttempted
+      ? (studentAnswerText || (selectedOptObj ? `${selectedOptObj.letter}. ${selectedOptObj.text}` : studentAnsLetter) || '(Not Answered)')
+      : '(Not Answered)';
+    const displayCorrectAnswer =
+      correctAnswerText || (correctOptObj ? `${correctOptObj.letter}. ${correctOptObj.text}` : correctOptionLetter) || '';
+
+    return (
     <div
       key={keyId}
       className={`p-4 border-l-4 rounded-lg ${
@@ -108,11 +117,11 @@ export default function PreviousScores() {
           </span>
         ) : isCorrect ? (
           <span className="text-xs font-bold text-green-600 bg-green-100 dark:bg-green-900/30 px-2.5 py-1 rounded-full whitespace-nowrap">
-            Correct
+            Correct Answer
           </span>
         ) : (
           <span className="text-xs font-bold text-red-600 bg-red-100 dark:bg-red-900/30 px-2.5 py-1 rounded-full whitespace-nowrap">
-            Incorrect
+            Wrong Answer
           </span>
         )}
       </div>
@@ -127,11 +136,11 @@ export default function PreviousScores() {
         </div>
       )}
 
-      {options.length > 0 ? (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+      {options.length > 0 && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-3">
           {options.map(({ letter, text }) => {
             const isThisCorrect = Boolean(correctOptionLetter && letter === correctOptionLetter);
-            const isThisSelected = Boolean(studentAnsLetter && letter === studentAnsLetter);
+            const isThisSelected = Boolean(hasAttempted && studentAnsLetter && letter === studentAnsLetter);
 
             let classes = 'p-3 border rounded-lg transition-colors ';
             if (isThisCorrect) {
@@ -150,7 +159,12 @@ export default function PreviousScores() {
                   </span>
                   <div className="flex items-center gap-1.5 flex-shrink-0">
                     {isThisSelected && (
-                      <span className="text-[10px] font-bold uppercase opacity-80">Selected</span>
+                      <span className="text-[10px] font-bold uppercase opacity-80">
+                        {isCorrect ? 'Your Choice' : 'Wrong Answer'}
+                      </span>
+                    )}
+                    {!isThisSelected && isThisCorrect && (
+                      <span className="text-[10px] font-bold uppercase opacity-80">Correct</span>
                     )}
                     {isThisCorrect && <DoneIcon className="text-green-600 dark:text-green-400 text-lg" />}
                     {isThisSelected && !isThisCorrect && <CloseIcon className="text-red-600 dark:text-red-400 text-lg" />}
@@ -160,22 +174,45 @@ export default function PreviousScores() {
             );
           })}
         </div>
-      ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)]">
-            <h5 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-1">Your Answer</h5>
-            <p className="text-sm font-semibold text-[var(--text-primary)]">{studentAnswerText || '(Not Answered)'}</p>
-          </div>
-          {correctAnswerText && (
-            <div className="p-3 rounded-xl border border-green-500/30 bg-green-500/5">
-              <h5 className="text-xs font-bold text-green-600 dark:text-green-400 uppercase tracking-wider mb-1">Correct Answer</h5>
-              <p className="text-sm font-semibold text-green-600 dark:text-green-400">{correctAnswerText}</p>
-            </div>
-          )}
-        </div>
       )}
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-2">
+        <div
+          className={`p-3 rounded-xl border ${
+            !hasAttempted
+              ? 'border-[var(--border)] bg-[var(--background)]'
+              : isCorrect
+                ? 'border-green-500/30 bg-green-500/5'
+                : 'border-red-500/30 bg-red-500/5'
+          }`}
+        >
+          <h5 className="text-[11px] font-bold uppercase tracking-wider mb-1 text-[var(--text-secondary)]">
+            Your Answer {!hasAttempted ? '' : isCorrect ? '— Correct Answer' : '— Wrong Answer'}
+          </h5>
+          <p
+            className={`text-sm font-semibold ${
+              !hasAttempted
+                ? 'text-[var(--text-secondary)]'
+                : isCorrect
+                  ? 'text-green-600 dark:text-green-400'
+                  : 'text-red-600 dark:text-red-400'
+            }`}
+          >
+            {displayStudentAnswer}
+          </p>
+        </div>
+        {displayCorrectAnswer && (
+          <div className="p-3 rounded-xl border border-green-500/30 bg-green-500/5">
+            <h5 className="text-[11px] font-bold text-green-600 dark:text-green-400 uppercase tracking-wider mb-1">
+              Correct Answer
+            </h5>
+            <p className="text-sm font-semibold text-green-600 dark:text-green-400">{displayCorrectAnswer}</p>
+          </div>
+        )}
+      </div>
     </div>
-  );
+    );
+  };
 
   const getScoreColor = (score: number, total: number) => {
     return score >= total / 2 ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200';
@@ -449,7 +486,7 @@ export default function PreviousScores() {
                               : (Array.isArray(apt.question?.options) ? apt.question.options : []);
                             const mappedOptions = rawOpts
                               .map((optText: any, oIdx: number) => ({
-                                letter: 'ABCD'[oIdx] || String(oIdx + 1),
+                                letter: String.fromCharCode(65 + oIdx),
                                 text: String(optText ?? '').trim(),
                               }))
                               .filter((o: { letter: string; text: string }) => o.text !== '');

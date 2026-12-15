@@ -459,6 +459,26 @@ export default function CodingExams() {
 
   const timerEffectRef = useRef(false);
   const isSubmittingRef = useRef(false);
+  const aptitudeAnswersRef = useRef<Record<number, string>>(aptitudeAnswers);
+  aptitudeAnswersRef.current = aptitudeAnswers;
+  const submitEntireExamRef = useRef<(forceNavigate?: boolean) => Promise<void>>(async () => {});
+
+  const updateAptitudeDraft = (qIndex: number, value?: string) => {
+    const next = { ...aptitudeAnswersRef.current };
+    if (value === undefined) {
+      delete next[qIndex];
+    } else {
+      next[qIndex] = value;
+    }
+    aptitudeAnswersRef.current = next;
+    try {
+      localStorage.setItem('codingExamAptitudeAnswers', JSON.stringify(next));
+    } catch {}
+    setAptitudeAnswers(next);
+    if (value !== undefined) {
+      setEditedQuestions((prev) => ({ ...prev, [qIndex]: true }));
+    }
+  };
 
   // ── Browser Fullscreen Handler ──
   useEffect(() => {
@@ -499,9 +519,9 @@ export default function CodingExams() {
     if (selectedExam && timeLeft === 0 && !timerEffectRef.current) { 
         timerEffectRef.current = true;
         toast({ title: 'Time Expired', description: 'Exam time limit reached. Auto-submitting active draft...', variant: 'destructive' });
-        const hasAptDraft = Object.values(aptitudeAnswers).some((v) => String(v ?? '').trim() !== '');
+        const hasAptDraft = Object.values(aptitudeAnswersRef.current).some((v) => String(v ?? '').trim() !== '');
         if (idx !== null || Object.keys(codes).length > 0 || hasAptDraft) {
-          submitEntireExam(true);
+          submitEntireExamRef.current(true);
         } else {
           clearCodingExamStorage();
           navigate(dashboardPath);
@@ -659,6 +679,7 @@ export default function CodingExams() {
           setRanQuestions({});
           setRunSnapshots({});
           setDbSubmittedQuestions({});
+          aptitudeAnswersRef.current = {};
           setAptitudeAnswers({});
           setResults([]);
           setRunSummary(null);
@@ -791,7 +812,7 @@ export default function CodingExams() {
     const handleVisibilityChange = () => {
       if (document.hidden && examSettings.autoSubmitTabSwitch && idx !== null && !isSubmittingRef.current) {
         toast({ title: 'Violation Detected', description: 'Tab switching detected. Auto-submitting exam...', variant: 'destructive' });
-        submitEntireExam(true);
+        submitEntireExamRef.current(true);
       }
     };
 
@@ -838,6 +859,7 @@ export default function CodingExams() {
     setRanQuestions({});
     setRunSnapshots({});
     setDbSubmittedQuestions({});
+    aptitudeAnswersRef.current = {};
     setAptitudeAnswers({});
     setShowSubmitConfirm(false);
     isSubmittingRef.current = false;
@@ -873,7 +895,8 @@ export default function CodingExams() {
   ) => {
     const curQ = questions[qIndex];
     if (isAptitudeRow(curQ)) {
-      return Boolean(String(aptitudeAnswers[qIndex] ?? '').trim()) || Boolean(curSolved[qIndex]);
+      const val = aptitudeAnswersRef.current[qIndex] ?? aptitudeAnswers[qIndex] ?? '';
+      return Boolean(String(val).trim()) || Boolean(curSolved[qIndex]);
     }
     if (
       editedQuestions[qIndex] ||
@@ -1232,12 +1255,13 @@ export default function CodingExams() {
         const qIsApt = isAptitudeRow(curQ);
 
         if (qIsApt) {
-          const aptAns = String(aptitudeAnswers[i] ?? '').trim();
+          const latestAptMap = aptitudeAnswersRef.current;
+          const aptAns = String(latestAptMap[i] ?? aptitudeAnswers[i] ?? '').trim();
           const wasAptTouched = Boolean(editedQuestions[i] || savedQuestions[i]) || aptAns !== '';
           if (dbSubmittedQuestions[i] && !wasAptTouched) {
             continue;
           }
-          if (!isQuestionAttempted(i, effectiveCodes, nextSolvedStatus)) {
+          if (aptAns === '' && !isQuestionAttempted(i, effectiveCodes, nextSolvedStatus)) {
             continue;
           }
           aptitudeItemsToSave.push({
@@ -1361,6 +1385,7 @@ export default function CodingExams() {
       isSubmittingRef.current = false;
     }
   };
+  submitEntireExamRef.current = submitEntireExam;
 
   // ── Execution Logic (Run current problem) ──
   const execCode = async (mode: 'run' | 'submit', forceNavigate = false) => {
@@ -2079,9 +2104,7 @@ export default function CodingExams() {
                       disabled={submissionLocked}
                       value={aptitudeAnswers[idx] || ''}
                       onChange={(e) => {
-                        const val = e.target.value;
-                        setAptitudeAnswers((prev) => ({ ...prev, [idx]: val }));
-                        setEditedQuestions((prev) => ({ ...prev, [idx]: true }));
+                        updateAptitudeDraft(idx, e.target.value);
                       }}
                       placeholder="Enter answer here..."
                       style={{
@@ -2108,8 +2131,7 @@ export default function CodingExams() {
                           key={optIdx}
                           onClick={() => {
                             if (submissionLocked) return;
-                            setAptitudeAnswers((prev) => ({ ...prev, [idx]: optVal }));
-                            setEditedQuestions((prev) => ({ ...prev, [idx]: true }));
+                            updateAptitudeDraft(idx, optVal);
                           }}
                           sx={{
                             display: 'flex',
@@ -2159,11 +2181,7 @@ export default function CodingExams() {
                           size="small"
                           variant="text"
                           onClick={() => {
-                            setAptitudeAnswers((prev) => {
-                              const next = { ...prev };
-                              delete next[idx];
-                              return next;
-                            });
+                            updateAptitudeDraft(idx, undefined);
                           }}
                           sx={{ color: 'rgba(255,255,255,0.55)', fontWeight: 700, textTransform: 'none' }}
                         >

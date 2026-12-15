@@ -478,7 +478,7 @@ function buildAptitudeReviewItem(questionRow, submission = null) {
   const isFillBlank = String(effQ.question_type || '').toLowerCase() === 'fill_blank';
   const correctIdx = !isFillBlank ? resolveCorrectIndex(effQ, options) : null;
   const accepted = isFillBlank ? getAcceptedAnswers(effQ) : [];
-  const correctLetter = !isFillBlank && correctIdx != null ? ('ABCD'[correctIdx] || '') : '';
+  const correctLetter = !isFillBlank && correctIdx != null ? String.fromCharCode(65 + correctIdx) : '';
   const correctAnswerText = isFillBlank
     ? accepted.join(', ')
     : (correctIdx != null
@@ -488,11 +488,15 @@ function buildAptitudeReviewItem(questionRow, submission = null) {
   const rawStudentCode = submission?.code != null ? String(submission.code).trim() : '';
   const hasAttempted = Boolean(rawStudentCode && rawStudentCode !== '(Unanswered)');
   let studentLetter = '';
+  let studentAnswerDisplay = hasAttempted ? rawStudentCode : '';
   if (!isFillBlank && hasAttempted) {
     const idxSet = studentAnswerIndexes(rawStudentCode, options);
     const pickedIdx = idxSet.size > 0 ? Array.from(idxSet)[0] : null;
     if (pickedIdx != null) {
-      studentLetter = 'ABCD'[pickedIdx] || '';
+      studentLetter = String.fromCharCode(65 + pickedIdx);
+      if (options[pickedIdx] !== undefined) {
+        studentAnswerDisplay = `${studentLetter}. ${options[pickedIdx]}`;
+      }
     }
   }
 
@@ -508,7 +512,7 @@ function buildAptitudeReviewItem(questionRow, submission = null) {
     is_aptitude: true,
     question_type: effQ.question_type || 'mcq',
     options,
-    student_answer: hasAttempted ? rawStudentCode : '',
+    student_answer: studentAnswerDisplay,
     student_answer_letter: studentLetter,
     correct_option_letter: correctLetter,
     correct_answer: correctAnswerText,

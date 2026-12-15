@@ -352,7 +352,7 @@ router.post('/submissions', async (req, res) => {
       tabSwitched, stdout, stderr
     } = req.body;
 
-    if (!studentId || !questionId) {
+    if (studentId === undefined || studentId === null || String(studentId).trim() === '' || !questionId) {
       return res.status(400).json({ error: 'studentId and questionId are required' });
     }
 
@@ -636,7 +636,7 @@ router.post('/aptitude-submission', async (req, res) => {
   try {
     const { studentId, questionId, examId, answer, tabSwitched } = req.body || {};
 
-    if (!studentId || !questionId) {
+    if (studentId === undefined || studentId === null || String(studentId).trim() === '' || !questionId) {
       return res.status(400).json({ error: 'studentId and questionId are required' });
     }
 

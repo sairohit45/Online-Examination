@@ -181,6 +181,23 @@ test('gradeAptitudeResponse, reconcileAptitudeSubmission, and buildAptitudeRevie
   assert.equal(review.is_correct, true);
   assert.equal(review.score, 100);
   assert.equal(review.status, 'Accepted');
+  assert.equal(review.student_answer, 'B. O(log n)');
+  assert.equal(review.correct_answer, 'B. O(log n)');
+
+  const rawIndexReview = buildAptitudeReviewItem(qRow, {
+    id: 9002,
+    question_id: 601,
+    language: 'aptitude',
+    code: '0',
+    score: 0,
+    status: 'Wrong Answer',
+  });
+  assert.equal(rawIndexReview.has_attempted, true);
+  assert.equal(rawIndexReview.is_correct, false);
+  assert.equal(rawIndexReview.student_answer_letter, 'A');
+  assert.equal(rawIndexReview.student_answer, 'A. O(n)');
+  assert.equal(rawIndexReview.correct_option_letter, 'B');
+  assert.equal(rawIndexReview.correct_answer, 'B. O(log n)');
 
   const wrongSub = reconcileAptitudeSubmission(
     { ...misgradedSub, code: 'A. O(n)' },
@@ -497,4 +514,12 @@ test('frontend sources wire bulk aptitude saving, limit=200, and Coding/Aptitude
   );
   assert.match(subsDashSrc, /Aptitude Score/);
   assert.match(subsDashSrc, /Aptitude: \{selectedSub\.aptitudeCorrectCount/);
+
+  const prevScoresSrc = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'src', 'pages', 'student', 'PreviousScores.tsx'),
+    'utf8'
+  );
+  assert.match(prevScoresSrc, /Correct Answer/);
+  assert.match(prevScoresSrc, /Wrong Answer/);
+  assert.match(prevScoresSrc, /Your Answer/);
 });
