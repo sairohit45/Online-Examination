@@ -432,7 +432,7 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
             ID: s.id,
             'Student Name': s.student_name,
             'Roll Number': s.roll_number,
-            'Execution Completed Questions Count': s.totalCodingQuestions > 0 ? `${s.executionCompletedCount}/${s.totalCodingQuestions} (${s.codingPassedCount} passed)` : '0/0',
+            'Coding Score': s.totalCodingQuestions > 0 ? `${s.codingPassedCount}/${s.totalCodingQuestions} (${s.executionCompletedCount} executed)` : '0/0',
             Integrity: s.tab_switched ? 'Tab Switch' : 'Clean',
             ...codingTcCols,
             'Aptitude Score': s.totalAptitudeQuestions > 0 ? `${s.aptitudeCorrectCount}/${s.totalAptitudeQuestions}` : '-',
@@ -663,7 +663,7 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                         <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">ID</th>
                         <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Student Name</th>
                         <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Roll Number</th>
-                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Execution Completed Questions Count</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Coding Score</th>
                         <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Integrity</th>
                         {codingQuestionColumns.map((col, colIdx) => (
                           <th
@@ -755,11 +755,19 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                             <td className="px-4 py-4 text-sm whitespace-nowrap">
                               {sub.totalCodingQuestions > 0 ? (
                                 <div className="flex flex-col">
-                                  <span className="font-bold text-[var(--text-primary)]">
-                                    {sub.executionCompletedCount}/{sub.totalCodingQuestions}
+                                  <span
+                                    className={`font-bold ${
+                                      sub.codingPassedCount >= sub.totalCodingQuestions
+                                        ? 'text-green-600 dark:text-green-400'
+                                        : sub.codingPassedCount > 0
+                                          ? 'text-yellow-600 dark:text-yellow-400'
+                                          : 'text-red-600 dark:text-red-400'
+                                    }`}
+                                  >
+                                    {sub.codingPassedCount}/{sub.totalCodingQuestions}
                                   </span>
                                   <span className="text-[11px] text-[var(--text-secondary)] font-semibold">
-                                    {sub.codingPassedCount} passed
+                                    {sub.executionCompletedCount}/{sub.totalCodingQuestions} executed
                                   </span>
                                 </div>
                               ) : (

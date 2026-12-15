@@ -21,7 +21,7 @@ if (!fs.existsSync(MATERIALS_UPLOAD_DIR)) {
 
 const aiLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 20,
+  max: parseInt(process.env.RATE_LIMIT_AI_MAX || '150', 10),
   message: { error: true, message: 'Too many AI assistant requests. Please wait a moment.' },
   standardHeaders: true,
   legacyHeaders: false,

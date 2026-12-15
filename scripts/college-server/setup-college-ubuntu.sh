@@ -72,7 +72,16 @@ if ! command -v docker >/dev/null 2>&1; then
   apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 fi
 
+# Raise MySQL max_connections above backend DB_POOL_LIMIT (250) for 300-400 students
+if [[ -d /etc/mysql/mysql.conf.d ]]; then
+  cat <<'MYSQL_CNF' > /etc/mysql/mysql.conf.d/99-exam-portal.cnf
+[mysqld]
+max_connections = 400
+MYSQL_CNF
+fi
+
 systemctl enable --now mysql
+systemctl restart mysql || true
 systemctl enable --now docker
 systemctl enable --now nginx
 

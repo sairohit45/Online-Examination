@@ -17,8 +17,8 @@ POSTGRES_PASSWORD=ChangeMe_Judge0PgPass_2026
 AUTHN_HEADER=X-Auth-Token
 AUTHN_TOKEN=
 
-# Concurrency & limits (sized for college lab exams)
-MAX_QUEUE_SIZE=200
+# Concurrency & limits (sized for 300-400 concurrent college lab students)
+MAX_QUEUE_SIZE=500
 ENABLE_WAIT_RESULT=true
 ENABLE_COMPILER_OPTIONS=true
 CPU_TIME_LIMIT=5

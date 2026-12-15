@@ -235,3 +235,36 @@ test('getAssignedQuestionsForExam separates coding and aptitude IDs in ascending
   assert.deepEqual(breakdown.codingQuestionIds, [201, 202]);
   assert.deepEqual(breakdown.aptitudeQuestionIds, [205]);
 });
+
+test('codingPassed requires passing all test cases: 0/2, 1/2, 2/2, 3/3', () => {
+  const nonePassed = computeCodingExamScore(
+    [
+      { question_id: 101, passed_test_cases: 0, total_test_cases: 2, score: 35, status: 'Failed' },
+      { question_id: 102, passed_test_cases: 2, total_test_cases: 3, score: 67, status: 'Wrong Answer' },
+    ],
+    { totalQuestions: 2, codingCount: 2, aptitudeCount: 0 }
+  );
+  assert.equal(nonePassed.codingPassed, 0);
+  assert.equal(nonePassed.codingTotal, 2);
+
+  const onePassed = computeCodingExamScore(
+    [
+      { question_id: 101, passed_test_cases: 2, total_test_cases: 2, score: 100, status: 'Accepted' },
+      { question_id: 102, passed_test_cases: 1, total_test_cases: 3, score: 33, status: 'Wrong Answer' },
+    ],
+    { totalQuestions: 2, codingCount: 2, aptitudeCount: 0 }
+  );
+  assert.equal(onePassed.codingPassed, 1);
+  assert.equal(onePassed.codingTotal, 2);
+
+  const allThreePassed = computeCodingExamScore(
+    [
+      { question_id: 101, passed_test_cases: 2, total_test_cases: 2, score: 100, status: 'Accepted' },
+      { question_id: 102, passed_test_cases: 3, total_test_cases: 3, score: 100, status: 'Accepted' },
+      { question_id: 103, passed_test_cases: 4, total_test_cases: 4, score: 100, status: 'Accepted' },
+    ],
+    { totalQuestions: 3, codingCount: 3, aptitudeCount: 0 }
+  );
+  assert.equal(allThreePassed.codingPassed, 3);
+  assert.equal(allThreePassed.codingTotal, 3);
+});

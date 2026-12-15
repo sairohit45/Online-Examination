@@ -15,6 +15,7 @@ const {
   normalizeSemester,
   normalizeSection,
 } = require('../utils/studentContextFilters');
+const { invalidateExamCache } = require('../utils/examReadCache');
 
 // Wrap auth middleware to enforce department scope on dept-restricted admins.
 // Forces `department` in req.query and req.body to the admin's own department,
@@ -397,6 +398,7 @@ router.put('/questions/:id', authMiddleware, async (req, res) => {
       await db.query(`UPDATE questions ${setClause} WHERE id = ?`, [...baseParams, id]);
     }
 
+    invalidateExamCache();
     res.json({ message: 'Question updated successfully' });
   } catch (error) {
     console.error('Update question error:', error);
@@ -439,6 +441,7 @@ router.post('/questions', authMiddleware, async (req, res) => {
       ]
     );
 
+    invalidateExamCache();
     res.json({ id: result.insertId, message: 'Question added successfully' });
   } catch (error) {
     console.error('Add question error:', error);
@@ -458,6 +461,7 @@ router.delete('/questions/:id', authMiddleware, async (req, res) => {
     } else {
       await db.query('DELETE FROM questions WHERE id = ?', [id]);
     }
+    invalidateExamCache();
     res.json({ message: 'Question deleted successfully' });
   } catch (error) {
     console.error('Delete question error:', error);
@@ -552,6 +556,7 @@ router.post('/exam-config', authMiddleware, async (req, res) => {
       );
     }
 
+    invalidateExamCache();
     res.json({ message: 'Exam config saved successfully' });
   } catch (error) {
     console.error('Upsert exam config error:', error);
@@ -619,6 +624,7 @@ router.post('/exam-config/advanced', authMiddleware, async (req, res) => {
       );
     }
 
+    invalidateExamCache();
     res.json({ message: 'Exam config saved successfully' });
   } catch (error) {
     console.error('Advanced exam config error:', error);
@@ -669,6 +675,7 @@ router.post('/exam-config/toggle', authMiddleware, async (req, res) => {
       );
     }
 
+    invalidateExamCache();
     res.json({ message: `Exam ${isActive ? 'enabled' : 'disabled'} successfully` });
   } catch (error) {
     console.error('Toggle exam status error:', error);
@@ -719,6 +726,7 @@ router.post('/exam-config/toggle-shuffle', authMiddleware, async (req, res) => {
       );
     }
 
+    invalidateExamCache();
     res.json({ message: `Shuffle ${shuffleQuestions ? 'enabled' : 'disabled'} successfully` });
   } catch (error) {
     console.error('Toggle shuffle status error:', error);
@@ -994,6 +1002,7 @@ router.post('/exam-config/toggle-previous-scores', authMiddleware, async (req, r
       );
     }
 
+    invalidateExamCache();
     res.json({ message: `Previous scores ${showPreviousScores ? 'enabled' : 'disabled'} successfully` });
   } catch (error) {
     console.error('Toggle previous scores error:', error);
@@ -1034,6 +1043,7 @@ router.post('/seed-questions', authMiddleware, async (req, res) => {
       }
     }
 
+    invalidateExamCache();
     res.json({ message: `Seeded ${insertedCount} new questions`, total: sampleQuestions.length });
   } catch (error) {
     console.error('Seed questions error:', error);

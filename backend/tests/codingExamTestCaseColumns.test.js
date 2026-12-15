@@ -33,6 +33,7 @@ test('SubmissionsDashboard and backend attach and render dynamic per-question co
   assert.match(dashboardTsx, /extractCodingQuestionColumns/);
   assert.match(dashboardTsx, /codingQuestionColumns\.map/);
   assert.match(dashboardTsx, /sub\.codingTestCasesByQuestion\?\.\[col\.questionId\]/);
+  assert.match(dashboardTsx, /\{sub\.codingPassedCount\}\/\{sub\.totalCodingQuestions\}/);
   assert.doesNotMatch(dashboardTsx, /Passed TC \(1st Q\)/);
   assert.doesNotMatch(dashboardTsx, /Passed TC \(2nd Q\)/);
 });

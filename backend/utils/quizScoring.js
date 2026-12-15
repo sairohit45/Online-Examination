@@ -200,6 +200,7 @@ module.exports = {
   getOptions,
   getAcceptedAnswers,
   resolveCorrectIndex,
+  studentAnswerIndexes,
   scoreQuestion,
   scoreQuestionSet,
   fuzzyNormalize,

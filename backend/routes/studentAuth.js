@@ -28,6 +28,7 @@ const {
   loadExamQuestions,
   getAssignedQuestionsForExam,
   computeCodingExamScore,
+  buildAptitudeReviewItem,
 } = require('../utils/codingExamScoring');
 const { reconcileSubmissionCounts } = require('../utils/codingTestCases');
 const { getOptions, resolveCorrectIndex, getAcceptedAnswers } = require('../utils/quizScoring');
@@ -858,28 +859,19 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
       let parsed = {};
       try { parsed = JSON.parse(r.question_raw); } catch {}
       const isAptitude = Boolean(reconciled.is_aptitude || String(r.language || '').toLowerCase() === 'aptitude' || parsed.kind === 'aptitude');
-      const effQ = {
-        ...r,
-        question_type: r.question_type || parsed.questionType || 'mcq',
-        options: r.options || parsed.options || null,
-        correct_answer_index: r.correct_answer_index ?? parsed.correctIndex ?? null,
-        accepted_answers: r.accepted_answers || parsed.acceptedAnswers || null,
-      };
-      const options = isAptitude ? getOptions(effQ) : [];
-      const correctIdx = isAptitude && effQ.question_type !== 'fill_blank' ? resolveCorrectIndex(effQ, options) : null;
-      const accepted = isAptitude && effQ.question_type === 'fill_blank' ? getAcceptedAnswers(effQ) : [];
-      const correctAnswerText = isAptitude
-        ? (effQ.question_type === 'fill_blank'
-            ? accepted.join(', ')
-            : (correctIdx != null ? `${'ABCD'[correctIdx] || correctIdx + 1}. ${options[correctIdx] || ''}` : (r.correct_option || '')))
-        : undefined;
+      if (isAptitude) {
+        const aptItem = buildAptitudeReviewItem({ ...r, id: r.question_id }, reconciled);
+        const { question_raw, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, ...rest } = reconciled;
+        return {
+          ...rest,
+          ...aptItem,
+          id: reconciled.id,
+        };
+      }
       const { question_raw, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, ...rest } = reconciled;
       return {
         ...rest,
-        is_aptitude: isAptitude,
-        question_type: isAptitude ? effQ.question_type : undefined,
-        options: isAptitude ? options : undefined,
-        correct_answer: correctAnswerText,
+        is_aptitude: false,
         image_url: r.image_url || parsed.imageUrl || null,
         question: parsed,
       };
@@ -895,6 +887,36 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
       examId: exam_id,
       submittedQuestionIds: rows.map(r => r.question_id),
     });
+
+    const submittedAptByQId = new Map();
+    for (const sub of submissions) {
+      if (sub.is_aptitude) {
+        submittedAptByQId.set(Number(sub.question_id), sub);
+      }
+    }
+
+    const missingAptIds = (assignedInfo.aptitudeQuestionIds || []).filter(
+      (qId) => !submittedAptByQId.has(Number(qId))
+    );
+    if (missingAptIds.length > 0) {
+      const placeholders = missingAptIds.map(() => '?').join(',');
+      const [missingRows] = await db.query(
+        `SELECT id, subject, question as question_raw, question_type, options,
+                option_a, option_b, option_c, option_d,
+                correct_option, correct_answer_index, accepted_answers, image_url
+         FROM questions
+         WHERE id IN (${placeholders})`,
+        missingAptIds
+      );
+      for (const qRow of missingRows) {
+        submittedAptByQId.set(Number(qRow.id), buildAptitudeReviewItem(qRow, null));
+      }
+    }
+
+    const aptitudeQuestions = Array.from(submittedAptByQId.values()).sort(
+      (a, b) => Number(a.question_id) - Number(b.question_id)
+    );
+
     const {
       passedQuestions,
       totalQuestions,
@@ -907,6 +929,7 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
 
     res.json({
       submissions,
+      aptitudeQuestions,
       summary: {
         subject: rows[0]?.subject || 'Coding Assessment',
         passedQuestions,

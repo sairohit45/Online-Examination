@@ -141,10 +141,13 @@ export function summarizeCodingExamSubmissions(
     const examKey = sub.exam_id || 'practice';
     const key = `${roll}_${examKey}`;
     const curScore = Number(sub.score) || 0;
-    const curPassed = curScore >= 100 || String(sub.status || '').trim() === 'Accepted';
     const isApt = isAptitudeRawSubmission(sub);
     const passedTC = Number(sub.passed_test_cases) || 0;
     const totalTC = Number(sub.total_test_cases) || 0;
+    // A coding question only counts as passed when all of its test cases pass.
+    const curPassed = !isApt && totalTC > 0
+      ? passedTC >= totalTC
+      : (curScore >= 100 || String(sub.status || '').trim() === 'Accepted');
     const langClean = String(sub.language || '').trim().toUpperCase();
 
     const assigned = Number(sub.assigned_questions_count) || 0;

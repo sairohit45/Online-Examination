@@ -62,6 +62,121 @@ export default function PreviousScores() {
   const quizScores = useMemo(() => scores.filter(s => (s as any).type === 'mcq'), [scores]);
   const codingScores = useMemo(() => scores.filter(s => (s as any).type === 'coding'), [scores]);
 
+  const renderQuestionAnalysisCard = ({
+    keyId,
+    index,
+    questionText,
+    imageUrl,
+    options,
+    studentAnsLetter,
+    correctOptionLetter,
+    isCorrect,
+    hasAttempted,
+    studentAnswerText,
+    correctAnswerText,
+  }: {
+    keyId: string | number;
+    index: number;
+    questionText: string;
+    imageUrl?: string | null;
+    options: Array<{ letter: string; text: string }>;
+    studentAnsLetter: string;
+    correctOptionLetter: string;
+    isCorrect: boolean;
+    hasAttempted: boolean;
+    studentAnswerText?: string;
+    correctAnswerText?: string;
+  }) => (
+    <div
+      key={keyId}
+      className={`p-4 border-l-4 rounded-lg ${
+        !hasAttempted
+          ? 'border-l-gray-500 bg-gray-50 dark:bg-gray-900/10'
+          : isCorrect
+            ? 'border-l-green-500 bg-green-50 dark:bg-green-900/10'
+            : 'border-l-red-500 bg-red-50 dark:bg-red-900/10'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-3 mb-3">
+        <h4 className="text-base sm:text-lg font-bold text-[var(--text-primary)]">
+          <span className="text-cyan-500 mr-2">Q{index + 1}.</span>
+          <span className="whitespace-pre-wrap">{questionText}</span>
+        </h4>
+        {!hasAttempted ? (
+          <span className="text-xs font-bold text-gray-600 bg-gray-100 dark:bg-gray-900/30 px-2.5 py-1 rounded-full whitespace-nowrap">
+            Not Answered
+          </span>
+        ) : isCorrect ? (
+          <span className="text-xs font-bold text-green-600 bg-green-100 dark:bg-green-900/30 px-2.5 py-1 rounded-full whitespace-nowrap">
+            Correct
+          </span>
+        ) : (
+          <span className="text-xs font-bold text-red-600 bg-red-100 dark:bg-red-900/30 px-2.5 py-1 rounded-full whitespace-nowrap">
+            Incorrect
+          </span>
+        )}
+      </div>
+
+      {imageUrl && (
+        <div className="mb-3">
+          <img
+            src={imageUrl}
+            alt={`Question ${index + 1}`}
+            className="max-h-56 rounded-lg border border-[var(--border)] object-contain"
+          />
+        </div>
+      )}
+
+      {options.length > 0 ? (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {options.map(({ letter, text }) => {
+            const isThisCorrect = Boolean(correctOptionLetter && letter === correctOptionLetter);
+            const isThisSelected = Boolean(studentAnsLetter && letter === studentAnsLetter);
+
+            let classes = 'p-3 border rounded-lg transition-colors ';
+            if (isThisCorrect) {
+              classes += 'border-green-300 bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200';
+            } else if (isThisSelected && !isCorrect) {
+              classes += 'border-red-300 bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-200';
+            } else {
+              classes += 'border-[var(--border)] bg-[var(--background)] text-[var(--text-secondary)]';
+            }
+
+            return (
+              <div key={letter} className={classes}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-medium">
+                    <span className="opacity-60 mr-2">{letter}.</span> {text}
+                  </span>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    {isThisSelected && (
+                      <span className="text-[10px] font-bold uppercase opacity-80">Selected</span>
+                    )}
+                    {isThisCorrect && <DoneIcon className="text-green-600 dark:text-green-400 text-lg" />}
+                    {isThisSelected && !isThisCorrect && <CloseIcon className="text-red-600 dark:text-red-400 text-lg" />}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div className="p-3 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+            <h5 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-1">Your Answer</h5>
+            <p className="text-sm font-semibold text-[var(--text-primary)]">{studentAnswerText || '(Not Answered)'}</p>
+          </div>
+          {correctAnswerText && (
+            <div className="p-3 rounded-xl border border-green-500/30 bg-green-500/5">
+              <h5 className="text-xs font-bold text-green-600 dark:text-green-400 uppercase tracking-wider mb-1">Correct Answer</h5>
+              <p className="text-sm font-semibold text-green-600 dark:text-green-400">{correctAnswerText}</p>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   const getScoreColor = (score: number, total: number) => {
     return score >= total / 2 ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200';
   };
@@ -220,105 +335,155 @@ export default function PreviousScores() {
                   <p className="text-[var(--text-secondary)]">Loading details...</p>
                 </div>
               ) : detailType === 'coding' ? (
-                codingDetail && (
-                  <div className="space-y-8">
-                    {codingDetail.summary && (
-                      <div className="p-4 bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-200 dark:border-cyan-800 rounded-xl flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                          <h3 className="text-lg font-bold text-[var(--text-primary)] mb-0.5">{codingDetail.summary.subject}</h3>
-                          <p className="text-xs text-[var(--text-secondary)]">Questions Passed</p>
-                        </div>
-                        <div className="flex items-center gap-6">
-                          {(codingDetail.summary.codingTotal ?? 0) > 0 && (
-                            <div className="text-right">
-                              <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">Coding Score</p>
-                              <div className="text-lg font-extrabold text-cyan-500">
-                                {codingDetail.summary.codingScore ?? 0}{' '}
-                                <span className="text-xs text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.codingTotal}</span>
+                codingDetail && (() => {
+                  const isAptSub = (sub: any) => Boolean(
+                    sub.is_aptitude ||
+                    String(sub.language || '').toLowerCase() === 'aptitude' ||
+                    sub.question?.kind === 'aptitude' ||
+                    sub.question?.questionCategory === 'aptitude'
+                  );
+                  const codingSubmissions = (codingDetail.submissions || []).filter((sub: any) => !isAptSub(sub));
+                  const aptitudeList = Array.isArray(codingDetail.aptitudeQuestions) && codingDetail.aptitudeQuestions.length > 0
+                    ? codingDetail.aptitudeQuestions
+                    : (codingDetail.submissions || []).filter(isAptSub);
+
+                  return (
+                    <div className="space-y-8">
+                      {codingDetail.summary && (
+                        <div className="p-4 bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-200 dark:border-cyan-800 rounded-xl flex flex-wrap items-center justify-between gap-4">
+                          <div>
+                            <h3 className="text-lg font-bold text-[var(--text-primary)] mb-0.5">{codingDetail.summary.subject}</h3>
+                            <p className="text-xs text-[var(--text-secondary)]">Questions Passed</p>
+                          </div>
+                          <div className="flex items-center gap-6">
+                            {(codingDetail.summary.codingTotal ?? 0) > 0 && (
+                              <div className="text-right">
+                                <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">Coding Score</p>
+                                <div className="text-lg font-extrabold text-cyan-500">
+                                  {codingDetail.summary.codingScore ?? 0}{' '}
+                                  <span className="text-xs text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.codingTotal}</span>
+                                </div>
                               </div>
-                            </div>
-                          )}
-                          {(codingDetail.summary.aptitudeTotal ?? 0) > 0 && (
-                            <div className="text-right">
-                              <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">Aptitude Score</p>
-                              <div className="text-lg font-extrabold text-purple-500">
-                                {codingDetail.summary.aptitudeScore ?? 0}{' '}
-                                <span className="text-xs text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.aptitudeTotal}</span>
+                            )}
+                            {(codingDetail.summary.aptitudeTotal ?? 0) > 0 && (
+                              <div className="text-right">
+                                <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">Aptitude Score</p>
+                                <div className="text-lg font-extrabold text-purple-500">
+                                  {codingDetail.summary.aptitudeScore ?? 0}{' '}
+                                  <span className="text-xs text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.aptitudeTotal}</span>
+                                </div>
                               </div>
-                            </div>
-                          )}
-                          <div className="text-right">
-                            <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">Total Score</p>
-                            <div className="text-2xl font-extrabold text-cyan-500">
-                              {codingDetail.summary.passedQuestions}{' '}
-                              <span className="text-sm text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.totalQuestions}</span>
+                            )}
+                            <div className="text-right">
+                              <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">Total Score</p>
+                              <div className="text-2xl font-extrabold text-cyan-500">
+                                {codingDetail.summary.passedQuestions}{' '}
+                                <span className="text-sm text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.totalQuestions}</span>
+                              </div>
                             </div>
                           </div>
                         </div>
-                      </div>
-                    )}
-                    {codingDetail.submissions.map((sub: any, sIdx: number) => {
-                      const isApt = Boolean(
-                        sub.is_aptitude ||
-                        String(sub.language || '').toLowerCase() === 'aptitude' ||
-                        sub.question?.kind === 'aptitude' ||
-                        sub.question?.questionCategory === 'aptitude'
-                      );
-                      const isPassed = Number(sub.score) >= 100 || sub.status === 'Accepted';
-                      return (
-                        <div key={sub.id} className="p-6 bg-[rgba(99,102,241,0.05)] border border-[var(--border)] rounded-2xl">
-                          <div className="flex items-center justify-between mb-6 gap-4">
-                             <div>
+                      )}
+
+                      {codingSubmissions.map((sub: any, sIdx: number) => {
+                        const isPassed = Number(sub.score) >= 100 || sub.status === 'Accepted';
+                        return (
+                          <div key={sub.id} className="p-6 bg-[rgba(99,102,241,0.05)] border border-[var(--border)] rounded-2xl">
+                            <div className="flex items-center justify-between mb-6 gap-4">
+                              <div>
                                 <h3 className="text-xl font-bold text-[var(--text-primary)] mb-1">
                                   <span className="text-cyan-400 mr-2">Q{sIdx + 1}.</span> {sub.question?.title || `Question ${sIdx + 1}`}
                                 </h3>
                                 <p className="text-xs text-[var(--text-secondary)] uppercase font-bold tracking-widest">
-                                  {sub.subject} {isApt ? '• APTITUDE' : ''}
+                                  {sub.subject}
                                 </p>
-                             </div>
-                             <div className="text-right flex-shrink-0">
+                              </div>
+                              <div className="text-right flex-shrink-0">
                                 <div className={`text-2xl font-extrabold ${isPassed ? 'text-green-500' : 'text-red-500'}`}>{sub.score}%</div>
                                 <p className="text-[10px] text-[var(--text-secondary)] font-bold uppercase">
-                                  {isApt ? (isPassed ? 'Correct Answer' : 'Incorrect Answer') : `${sub.passed_test_cases}/${sub.total_test_cases} Test Cases`}
+                                  {`${sub.passed_test_cases}/${sub.total_test_cases} Test Cases`}
                                 </p>
-                             </div>
-                          </div>
-
-                          <div className="mb-6">
-                            <h4 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-2">
-                              {isApt ? 'Question' : 'Problem Description'}
-                            </h4>
-                            <p className="text-[var(--text-secondary)] text-sm leading-relaxed whitespace-pre-wrap">
-                              {sub.question?.description || sub.question?.questionText || ''}
-                            </p>
-                          </div>
-
-                          {isApt ? (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                              <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]">
-                                <h4 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-1">Your Answer</h4>
-                                <p className="text-sm font-semibold text-[var(--text-primary)]">{sub.code || '(No answer)'}</p>
                               </div>
-                              {sub.correct_answer && (
-                                <div className="p-4 rounded-xl border border-green-500/30 bg-green-500/5">
-                                  <h4 className="text-xs font-bold text-green-600 dark:text-green-400 uppercase tracking-wider mb-1">Correct Answer</h4>
-                                  <p className="text-sm font-semibold text-green-600 dark:text-green-400">{sub.correct_answer}</p>
-                                </div>
-                              )}
                             </div>
-                          ) : (
+
+                            <div className="mb-6">
+                              <h4 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-2">
+                                Problem Description
+                              </h4>
+                              <p className="text-[var(--text-secondary)] text-sm leading-relaxed whitespace-pre-wrap">
+                                {sub.question?.description || sub.question?.questionText || ''}
+                              </p>
+                            </div>
+
                             <div>
                               <h4 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-2">Submitted Code ({sub.language})</h4>
                               <div className="bg-gray-950 border border-gray-800 rounded-xl p-4 overflow-x-auto shadow-inner">
                                 <pre className="text-cyan-400 text-sm font-mono whitespace-pre-wrap leading-relaxed">{sub.code}</pre>
                               </div>
                             </div>
-                          )}
+                          </div>
+                        );
+                      })}
+
+                      {aptitudeList.length > 0 && (
+                        <div className="space-y-4">
+                          <div className="p-4 bg-purple-50 dark:bg-purple-900/20 border border-purple-200 dark:border-purple-800 rounded-xl flex items-center justify-between gap-4">
+                            <div>
+                              <h3 className="text-lg font-bold text-[var(--text-primary)]">Aptitude Questions Review</h3>
+                              <p className="text-xs text-[var(--text-secondary)]">Selected answer vs. correct answer</p>
+                            </div>
+                            <div className="text-right">
+                              <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">Aptitude Score</p>
+                              <div className="text-2xl font-extrabold text-purple-500">
+                                {codingDetail.summary?.aptitudeScore ?? 0}{' '}
+                                <span className="text-sm text-[var(--text-secondary)] font-normal">
+                                  / {codingDetail.summary?.aptitudeTotal ?? aptitudeList.length}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+
+                          {aptitudeList.map((apt: any, aIdx: number) => {
+                            const rawOpts = Array.isArray(apt.options)
+                              ? apt.options
+                              : (Array.isArray(apt.question?.options) ? apt.question.options : []);
+                            const mappedOptions = rawOpts
+                              .map((optText: any, oIdx: number) => ({
+                                letter: 'ABCD'[oIdx] || String(oIdx + 1),
+                                text: String(optText ?? '').trim(),
+                              }))
+                              .filter((o: { letter: string; text: string }) => o.text !== '');
+                            const questionText =
+                              apt.question?.description ||
+                              apt.question?.questionText ||
+                              apt.question?.title ||
+                              `Aptitude Question ${aIdx + 1}`;
+                            const isCorrect = apt.is_correct !== undefined
+                              ? Boolean(apt.is_correct)
+                              : (Number(apt.score) >= 100 || apt.status === 'Accepted');
+                            const hasAttempted = apt.has_attempted !== undefined
+                              ? Boolean(apt.has_attempted)
+                              : Boolean(apt.code && String(apt.code).trim() !== '' && String(apt.code).trim() !== '(Unanswered)');
+
+                            return renderQuestionAnalysisCard({
+                              keyId: apt.id || `apt-${apt.question_id}-${aIdx}`,
+                              index: aIdx,
+                              questionText,
+                              imageUrl: apt.image_url,
+                              options: mappedOptions,
+                              studentAnsLetter: String(apt.student_answer_letter || '').toUpperCase(),
+                              correctOptionLetter: String(apt.correct_option_letter || '').toUpperCase(),
+                              isCorrect,
+                              hasAttempted,
+                              studentAnswerText: apt.student_answer || apt.code,
+                              correctAnswerText: apt.correct_answer,
+                            });
+                          })}
                         </div>
-                      );
-                    })}
-                  </div>
-                )
+                      )}
+                    </div>
+                  );
+                })()
               ) : scoreDetail ? (
                 <div className="space-y-4">
                   <div className="p-4 bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-200 dark:border-cyan-800 rounded-xl">
@@ -330,8 +495,6 @@ export default function PreviousScores() {
 
                   {scoreDetail.questions.map((q, idx) => {
                     const rawStudentAns = scoreDetail.studentAnswers[q.id];
-                    
-                    // Normalize option letters and numeric string indices (e.g. '0' -> 'A', '1' -> 'B', etc.)
                     const normalizeOption = (ans: any) => {
                       if (ans === undefined || ans === null) return '';
                       const s = String(ans).trim();
@@ -348,69 +511,25 @@ export default function PreviousScores() {
                         ? q.correct_option
                         : (q as any).correct_answer_index
                     );
-
                     const isCorrect = (q as any).is_correct !== undefined ? (q as any).is_correct : (studentAnsLetter === correctOptionLetter);
                     const hasAttempted = rawStudentAns !== undefined && rawStudentAns !== null && rawStudentAns !== '';
+                    const mappedOptions = ['A', 'B', 'C', 'D']
+                      .map((opt) => ({
+                        letter: opt,
+                        text: String((q[`option_${opt.toLowerCase()}` as keyof typeof q] as string) || '').trim(),
+                      }))
+                      .filter((o) => o.text !== '');
 
-                    return (
-                      <div key={q.id} className={`p-4 border-l-4 rounded-lg ${
-                        !hasAttempted 
-                          ? 'border-l-gray-500 bg-gray-50 dark:bg-gray-900/10' 
-                          : isCorrect 
-                            ? 'border-l-green-500 bg-green-50 dark:bg-green-900/10' 
-                            : 'border-l-red-500 bg-red-50 dark:bg-red-900/10'
-                      }`}>
-                        <div className="flex items-center justify-between mb-3">
-                          <h4 className="text-lg font-bold text-[var(--text-primary)]">
-                            <span className="text-cyan-500 mr-2">Q{idx + 1}.</span> <span className="whitespace-pre-wrap">{q.question}</span>
-                          </h4>
-                          {!hasAttempted ? (
-                            <span className="text-xs font-bold text-gray-600 bg-gray-100 dark:bg-gray-900/30 px-2.5 py-1 rounded-full">
-                              Not Answered
-                            </span>
-                          ) : isCorrect ? (
-                            <span className="text-xs font-bold text-green-600 bg-green-100 dark:bg-green-900/30 px-2.5 py-1 rounded-full">
-                              Correct
-                            </span>
-                          ) : (
-                            <span className="text-xs font-bold text-red-600 bg-red-100 dark:bg-red-900/30 px-2.5 py-1 rounded-full">
-                              Incorrect
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          {['A', 'B', 'C', 'D'].map((opt) => {
-                            const optText = q[`option_${opt.toLowerCase()}` as keyof typeof q] as string;
-                            if (!optText) return null;
-
-                            const isThisCorrect = opt === correctOptionLetter;
-                            const isThisSelected = opt === studentAnsLetter;
-
-                            let classes = 'p-3 border rounded-lg transition-colors ';
-                            if (isThisCorrect) {
-                              classes += 'border-green-300 bg-green-100 dark:bg-green-900/30 text-green-800 dark:text-green-200';
-                            } else if (isThisSelected && !isCorrect) {
-                              classes += 'border-red-300 bg-red-100 dark:bg-red-900/30 text-red-800 dark:text-red-200';
-                            } else {
-                              classes += 'border-[var(--border)] bg-[var(--background)] text-[var(--text-secondary)]';
-                            }
-
-                            return (
-                              <div key={opt} className={classes}>
-                                <div className="flex items-center justify-between">
-                                  <span className="font-medium">
-                                    <span className="opacity-60 mr-2">{opt}.</span> {optText}
-                                  </span>
-                                  {isThisCorrect && <DoneIcon className="text-green-600 dark:text-green-400 text-lg" />}
-                                  {isThisSelected && !isThisCorrect && <CloseIcon className="text-red-600 dark:text-red-400 text-lg" />}
-                                </div>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    );
+                    return renderQuestionAnalysisCard({
+                      keyId: q.id,
+                      index: idx,
+                      questionText: q.question,
+                      options: mappedOptions,
+                      studentAnsLetter,
+                      correctOptionLetter,
+                      isCorrect,
+                      hasAttempted,
+                    });
                   })}
                 </div>
               ) : (

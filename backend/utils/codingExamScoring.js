@@ -7,6 +7,12 @@
 
 const { isMasterRoll } = require('./masterStudent');
 const { isGlobalSection } = require('./studentContextFilters');
+const {
+  getOptions,
+  resolveCorrectIndex,
+  getAcceptedAnswers,
+  studentAnswerIndexes,
+} = require('./quizScoring');
 
 function normDept(value) {
   return String(value || '').replace(/[\s()._-]/g, '').toLowerCase();
@@ -191,8 +197,13 @@ function countAssignedQuestionsForExam(examQuestions, options = {}) {
   return getAssignedQuestionsForExam(examQuestions, options).totalQuestions;
 }
 
-function isCodingSubmissionPassed(sub) {
+function isCodingSubmissionPassed(sub, isApt = false) {
   if (!sub) return false;
+  const totalTC = Number(sub.total_test_cases) || 0;
+  const passedTC = Number(sub.passed_test_cases) || 0;
+  if (!isApt && totalTC > 0) {
+    return passedTC >= totalTC;
+  }
   return Number(sub.score) >= 100 || String(sub.status || '').trim() === 'Accepted';
 }
 
@@ -229,8 +240,8 @@ function computeCodingExamScore(submissionsForExam, totalAssignedOrInfo = 1) {
     if (qId == null) continue;
     const key = String(qId);
     const curScore = Number(sub.score) || 0;
-    const curPassed = isCodingSubmissionPassed(sub);
     const curIsAptitude = isAptitudeSubmission(sub, aptitudeIdSet);
+    const curPassed = isCodingSubmissionPassed(sub, curIsAptitude);
     const prev = bestByQuestion.get(key);
     if (!prev) {
       bestByQuestion.set(key, { score: curScore, passed: curPassed, isAptitude: curIsAptitude });
@@ -282,6 +293,78 @@ function computeCodingExamScore(submissionsForExam, totalAssignedOrInfo = 1) {
   };
 }
 
+/**
+ * Builds a normalized aptitude question review item (matching Quiz Results
+ * analysis) for both submitted and unanswered aptitude questions in a coding exam.
+ */
+function buildAptitudeReviewItem(questionRow, submission = null) {
+  const rawQuestion = questionRow?.question_raw ?? questionRow?.question ?? {};
+  let parsed = {};
+  if (typeof rawQuestion === 'string') {
+    try {
+      parsed = JSON.parse(rawQuestion);
+    } catch {
+      parsed = {};
+    }
+  } else if (rawQuestion && typeof rawQuestion === 'object') {
+    parsed = rawQuestion;
+  }
+
+  const effQ = {
+    ...questionRow,
+    question_type: questionRow?.question_type || parsed.questionType || 'mcq',
+    options: questionRow?.options || parsed.options || null,
+    correct_answer_index: questionRow?.correct_answer_index ?? parsed.correctIndex ?? null,
+    accepted_answers: questionRow?.accepted_answers || parsed.acceptedAnswers || null,
+  };
+
+  const options = getOptions(effQ);
+  const isFillBlank = String(effQ.question_type || '').toLowerCase() === 'fill_blank';
+  const correctIdx = !isFillBlank ? resolveCorrectIndex(effQ, options) : null;
+  const accepted = isFillBlank ? getAcceptedAnswers(effQ) : [];
+  const correctLetter = !isFillBlank && correctIdx != null ? ('ABCD'[correctIdx] || '') : '';
+  const correctAnswerText = isFillBlank
+    ? accepted.join(', ')
+    : (correctIdx != null
+        ? `${correctLetter}. ${options[correctIdx] || ''}`
+        : (questionRow?.correct_option || ''));
+
+  const rawStudentCode = submission?.code != null ? String(submission.code).trim() : '';
+  const hasAttempted = Boolean(rawStudentCode && rawStudentCode !== '(Unanswered)');
+  let studentLetter = '';
+  if (!isFillBlank && hasAttempted) {
+    const idxSet = studentAnswerIndexes(rawStudentCode, options);
+    const pickedIdx = idxSet.size > 0 ? Array.from(idxSet)[0] : null;
+    if (pickedIdx != null) {
+      studentLetter = 'ABCD'[pickedIdx] || '';
+    }
+  }
+
+  const isCorrect = Boolean(
+    submission &&
+    (Number(submission.score) >= 100 || String(submission.status || '').trim() === 'Accepted')
+  );
+
+  return {
+    id: submission?.id ?? `unanswered-${questionRow.id}`,
+    question_id: Number(questionRow?.id ?? submission?.question_id),
+    subject: questionRow?.subject || submission?.subject || 'Aptitude',
+    is_aptitude: true,
+    question_type: effQ.question_type || 'mcq',
+    options,
+    student_answer: hasAttempted ? rawStudentCode : '',
+    student_answer_letter: studentLetter,
+    correct_option_letter: correctLetter,
+    correct_answer: correctAnswerText,
+    has_attempted: hasAttempted,
+    is_correct: isCorrect,
+    score: submission ? (Number(submission.score) || 0) : 0,
+    status: submission?.status || (hasAttempted ? 'Wrong Answer' : 'Unanswered'),
+    image_url: questionRow?.image_url || parsed.imageUrl || null,
+    question: parsed,
+  };
+}
+
 module.exports = {
   normDept,
   normSec,
@@ -296,4 +379,5 @@ module.exports = {
   isCodingSubmissionPassed,
   isAptitudeSubmission,
   computeCodingExamScore,
+  buildAptitudeReviewItem,
 };

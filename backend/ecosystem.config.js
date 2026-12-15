@@ -28,7 +28,8 @@ module.exports = {
       restart_delay: 3000,        // wait 3s between restarts
 
       // ── Resource limits ──────────────────────────────────────────────────
-      max_memory_restart: '400M', // restart if RAM exceeds 400 MB
+      // Keep single instance while executionQueue uses an in-process semaphore
+      max_memory_restart: '1G', // restart if RAM exceeds 1 GB under 300-400 user load
 
       // ── Logs ─────────────────────────────────────────────────────────────
       output: './logs/pm2-out.log',

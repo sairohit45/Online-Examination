@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const { computeCodingExamScore } = require('../utils/codingExamScoring');
+const { computeCodingExamScore, buildAptitudeReviewItem } = require('../utils/codingExamScoring');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const readRel = (relPath) => fs.readFileSync(path.join(ROOT, relPath), 'utf8');
@@ -91,4 +91,47 @@ test('studentAuth routes and PreviousScores page expose aptitude score fields an
   assert.match(previousScores, /Aptitude Score/);
   assert.match(previousScores, /score\.aptitude_score/);
   assert.match(previousScores, /codingDetail\.summary\.aptitudeScore/);
+  assert.match(studentAuth, /aptitudeQuestions/);
+  assert.match(previousScores, /codingDetail\.aptitudeQuestions/);
+  assert.match(previousScores, /student_answer_letter/);
+  assert.match(previousScores, /correct_option_letter/);
+});
+
+test('buildAptitudeReviewItem maps submitted and unanswered aptitude options for Quiz-style review', () => {
+  const questionRow = {
+    id: 301,
+    subject: 'DSA',
+    question_type: 'mcq',
+    options: JSON.stringify(['Queue', 'Stack', 'Tree', 'Graph']),
+    correct_answer_index: 1,
+    question: JSON.stringify({
+      usageType: 'exam',
+      kind: 'aptitude',
+      title: 'LIFO Structure',
+      description: 'Which structure uses LIFO?',
+      options: ['Queue', 'Stack', 'Tree', 'Graph'],
+      correctIndex: 1,
+    }),
+  };
+
+  const wrongSub = buildAptitudeReviewItem(questionRow, {
+    id: 55,
+    question_id: 301,
+    code: 'A. Queue',
+    score: 0,
+    status: 'Wrong Answer',
+  });
+  assert.equal(wrongSub.student_answer_letter, 'A');
+  assert.equal(wrongSub.correct_option_letter, 'B');
+  assert.equal(wrongSub.is_correct, false);
+  assert.equal(wrongSub.has_attempted, true);
+  assert.deepEqual(wrongSub.options, ['Queue', 'Stack', 'Tree', 'Graph']);
+
+  const unanswered = buildAptitudeReviewItem(questionRow, null);
+  assert.equal(unanswered.student_answer_letter, '');
+  assert.equal(unanswered.correct_option_letter, 'B');
+  assert.equal(unanswered.is_correct, false);
+  assert.equal(unanswered.has_attempted, false);
+  assert.equal(unanswered.status, 'Unanswered');
+  assert.deepEqual(unanswered.options, ['Queue', 'Stack', 'Tree', 'Graph']);
 });

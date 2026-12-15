@@ -20,28 +20,28 @@ import { StudentProtectedRoute } from '@/components/StudentProtectedRoute';
 import { PrivateRouteSeoGuard } from '@/components/SeoHead';
 import AiAssistantWidget from '@/components/assistant/AiAssistantWidget';
 
-/* Public Portal & Educational Pages (eagerly bundled for fast initial public crawl & paint) */
+/* Primary Landing & Login Entry Pages */
 import Home from './pages/Home';
-import LearnHub from './pages/public/LearnHub';
-import ArticleDetail from './pages/public/ArticleDetail';
-import ProgrammingGuide from './pages/public/ProgrammingGuide';
-import ComputerScienceHub from './pages/public/ComputerScienceHub';
-import SubjectDetail from './pages/public/SubjectDetail';
-import CodingPracticeGuide from './pages/public/CodingPracticeGuide';
-import StudyResources from './pages/public/StudyResources';
-import InterviewPreparation from './pages/public/InterviewPreparation';
-import PrivacyPolicy from './pages/PrivacyPolicy';
-import About from './pages/About';
-import Contact from './pages/Contact';
-import TermsAndConditions from './pages/TermsAndConditions';
-import Disclaimer from './pages/Disclaimer';
 import NotFound from './pages/NotFound';
-
-/* Login Entry Pages */
 import AdminLogin from './pages/admin/Login';
 import ITAdminLogin from './pages/it-admin/Login';
 import StudentRegister from './pages/student/Register';
 import StudentLogin from './pages/student/Login';
+
+/* Lazy-loaded Public Educational & Legal Pages */
+const LearnHub = lazy(() => import('./pages/public/LearnHub'));
+const ArticleDetail = lazy(() => import('./pages/public/ArticleDetail'));
+const ProgrammingGuide = lazy(() => import('./pages/public/ProgrammingGuide'));
+const ComputerScienceHub = lazy(() => import('./pages/public/ComputerScienceHub'));
+const SubjectDetail = lazy(() => import('./pages/public/SubjectDetail'));
+const CodingPracticeGuide = lazy(() => import('./pages/public/CodingPracticeGuide'));
+const StudyResources = lazy(() => import('./pages/public/StudyResources'));
+const InterviewPreparation = lazy(() => import('./pages/public/InterviewPreparation'));
+const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const About = lazy(() => import('./pages/About'));
+const Contact = lazy(() => import('./pages/Contact'));
+const TermsAndConditions = lazy(() => import('./pages/TermsAndConditions'));
+const Disclaimer = lazy(() => import('./pages/Disclaimer'));
 
 /* Lazy-loaded Authenticated, Examination, Analytics & Event Pages */
 const StudentDetails = lazy(() => import('./pages/StudentDetails'));

@@ -37,10 +37,15 @@ app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 const rateLimit = require('express-rate-limit');
 
-// Rate limiting for high-traffic student, auth & playground endpoints
+const envInt = (name, fallback) => {
+  const parsed = parseInt(process.env[name] || '', 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
+};
+
+// Rate limiting sized for 300-400 concurrent students on college LAN / shared IPs
 const loginLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 100,
+  max: envInt('RATE_LIMIT_LOGIN_MAX', 500),
   message: { error: 'Too many login attempts, please try again in a minute.' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -48,7 +53,7 @@ const loginLimiter = rateLimit({
 
 const otpLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 20,
+  max: envInt('RATE_LIMIT_OTP_MAX', 60),
   message: { error: 'Too many verification requests, please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -56,7 +61,7 @@ const otpLimiter = rateLimit({
 
 const playgroundLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 30,
+  max: envInt('RATE_LIMIT_PLAYGROUND_MAX', 200),
   message: { error: 'Code execution rate limit exceeded. Please wait before running again.' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -64,14 +69,14 @@ const playgroundLimiter = rateLimit({
 
 const submissionLimiter = rateLimit({
   windowMs: 1 * 60 * 1000,
-  max: 200,
+  max: envInt('RATE_LIMIT_SUBMISSION_MAX', 500),
   message: { error: 'Submission rate limit exceeded. Please wait a moment.' },
 });
 
 // ML execution rate limit (IP-level; per-student is handled inside executionQueue)
 const mlExecLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 30,  // 30 runs/min per IP
+  max: envInt('RATE_LIMIT_ML_EXEC_MAX', 200),
   message: { error: 'ML execution rate limit exceeded. Please wait before running again.' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -79,7 +84,7 @@ const mlExecLimiter = rateLimit({
 
 const assistantLimiter = rateLimit({
   windowMs: 60 * 1000,
-  max: 40,
+  max: envInt('RATE_LIMIT_ASSISTANT_MAX', 200),
   message: { error: true, message: 'Too many AI Assistant messages. Please wait a minute before sending more.' },
   standardHeaders: true,
   legacyHeaders: false,
@@ -87,7 +92,7 @@ const assistantLimiter = rateLimit({
 
 const contactLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 15,
+  max: envInt('RATE_LIMIT_CONTACT_MAX', 60),
   message: { error: true, message: 'Too many contact enquiries submitted. Please try again later.' },
   standardHeaders: true,
   legacyHeaders: false,

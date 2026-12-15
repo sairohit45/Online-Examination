@@ -12,6 +12,7 @@ const {
   normalizeSection,
   isGlobalSection,
 } = require('../utils/studentContextFilters');
+const { getOrLoad } = require('../utils/examReadCache');
 
 // Normalize any incoming exam date ("2026-08-13", ISO datetime, Date) to YYYY-MM-DD
 const normDate = (d) => {
@@ -99,28 +100,27 @@ router.get('/exam-config', async (req, res) => {
     department = department?.replace(/\s+/g, '').replace('(', '').replace(')', '');
     section = section?.replace('Section ', '');
 
-    let query = `SELECT * FROM exam_configs
-       WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-       AND (section = ? OR section = 'ALL')
-       AND year = ?
-       AND semester = ?
-       AND subject = ?`;
-    const params = [department, section, year || '1', semester || '1', subject || ''];
+    const cacheKey = `exam-config:${department || ''}|${section || ''}|${year || '1'}|${semester || '1'}|${subject || ''}|${examDate || ''}`;
+    const configPayload = await getOrLoad(cacheKey, async () => {
+      let query = `SELECT * FROM exam_configs
+         WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
+         AND (section = ? OR section = 'ALL')
+         AND year = ?
+         AND semester = ?
+         AND subject = ?`;
+      const params = [department, section, year || '1', semester || '1', subject || ''];
 
-    // Add date filter if provided
-    if (examDate) {
-      query += ` AND DATE(exam_date) = ?`;
-      params.push(examDate);
-    }
+      // Add date filter if provided
+      if (examDate) {
+        query += ` AND DATE(exam_date) = ?`;
+        params.push(examDate);
+      }
 
-    const [rows] = await db.query(query, params);
+      const [rows] = await db.query(query, params);
+      return rows.length > 0 ? rows[0] : { is_active: false, time_limit: 15 };
+    });
 
-    if (rows.length > 0) {
-      res.json(rows[0]);
-    } else {
-      // Return default config if not found (exam not configured = not active)
-      res.json({ is_active: false, time_limit: 15 });
-    }
+    res.json(configPayload);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Failed to fetch exam config' });
@@ -135,74 +135,80 @@ router.get('/questions', async (req, res) => {
   section = section?.replace('Section ', '');
 
   try {
-    // Check if shuffle is enabled for this exam config
-    let configQuery = `SELECT shuffle_questions FROM exam_configs
-       WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-       AND (section = ? OR section = 'ALL')
-       AND year = ?
-       AND semester = ?`;
-    const configParams = [department, section, year || '1', semester || '1'];
+    const cacheKey = `questions:${department || ''}|${section || ''}|${year || '1'}|${semester || '1'}|${subject || ''}|${examDate || ''}`;
+    const { shouldShuffle, rows } = await getOrLoad(cacheKey, async () => {
+      // Check if shuffle is enabled for this exam config
+      let configQuery = `SELECT shuffle_questions FROM exam_configs
+         WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
+         AND (section = ? OR section = 'ALL')
+         AND year = ?
+         AND semester = ?`;
+      const configParams = [department, section, year || '1', semester || '1'];
 
-    if (subject) {
-      configQuery += ` AND subject = ?`;
-      configParams.push(subject);
-    }
-
-    if (examDate) {
-      configQuery += ` AND DATE(exam_date) = ?`;
-      configParams.push(examDate);
-    }
-
-    const [configRows] = await db.query(configQuery, configParams);
-    const shouldShuffle = configRows.length > 0 && configRows[0].shuffle_questions === 1;
-
-    let questionsQuery = `SELECT id, department, section, year, semester, subject, question,
-       option_a, option_b, option_c, option_d, correct_option, image_url,
-       question_type, options, correct_answer_index, accepted_answers
-       FROM questions
-       WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-       AND (section = ? OR section = 'ALL')
-       AND year = ?
-       AND semester = ?`;
-    const questionParams = [department, section, year || '1', semester || '1'];
-
-    if (subject) {
-      questionsQuery += ` AND subject = ?`;
-      questionParams.push(subject);
-    }
-
-    // Filter by exam date if provided
-    if (examDate) {
-      questionsQuery += ` AND DATE(exam_date) = ?`;
-      questionParams.push(examDate);
-    }
-
-    const [rawRows] = await db.query(questionsQuery, questionParams);
-    const rows = rawRows.filter((q) => !isCodingPayloadRow(q));
-
-    // Hydrate: parse JSON, fill options[] from legacy option_a..d, drop correct_option for security
-    for (const q of rows) {
-      if (typeof q.options === 'string') { try { q.options = JSON.parse(q.options); } catch { q.options = null; } }
-      if (typeof q.accepted_answers === 'string') { try { q.accepted_answers = JSON.parse(q.accepted_answers); } catch { q.accepted_answers = null; } }
-      if ((!q.options || !q.options.length) && (q.option_a || q.option_b || q.option_c || q.option_d)) {
-        q.options = [q.option_a, q.option_b, q.option_c, q.option_d].map(v => v == null ? '' : String(v));
+      if (subject) {
+        configQuery += ` AND subject = ?`;
+        configParams.push(subject);
       }
-      if (!q.question_type) q.question_type = 'mcq';
-      // Never leak the correct answer to students
-      delete q.correct_option;
-      delete q.correct_answer_index;
-      delete q.accepted_answers;
-    }
 
-    // Shuffle questions if enabled (Fisher-Yates algorithm)
-    if (shouldShuffle && rows.length > 1) {
-      for (let i = rows.length - 1; i > 0; i--) {
+      if (examDate) {
+        configQuery += ` AND DATE(exam_date) = ?`;
+        configParams.push(examDate);
+      }
+
+      const [configRows] = await db.query(configQuery, configParams);
+      const shuffleEnabled = configRows.length > 0 && configRows[0].shuffle_questions === 1;
+
+      let questionsQuery = `SELECT id, department, section, year, semester, subject, question,
+         option_a, option_b, option_c, option_d, correct_option, image_url,
+         question_type, options, correct_answer_index, accepted_answers
+         FROM questions
+         WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
+         AND (section = ? OR section = 'ALL')
+         AND year = ?
+         AND semester = ?`;
+      const questionParams = [department, section, year || '1', semester || '1'];
+
+      if (subject) {
+        questionsQuery += ` AND subject = ?`;
+        questionParams.push(subject);
+      }
+
+      // Filter by exam date if provided
+      if (examDate) {
+        questionsQuery += ` AND DATE(exam_date) = ?`;
+        questionParams.push(examDate);
+      }
+
+      const [rawRows] = await db.query(questionsQuery, questionParams);
+      const hydrated = rawRows.filter((q) => !isCodingPayloadRow(q));
+
+      // Hydrate: parse JSON, fill options[] from legacy option_a..d, drop correct_option for security
+      for (const q of hydrated) {
+        if (typeof q.options === 'string') { try { q.options = JSON.parse(q.options); } catch { q.options = null; } }
+        if (typeof q.accepted_answers === 'string') { try { q.accepted_answers = JSON.parse(q.accepted_answers); } catch { q.accepted_answers = null; } }
+        if ((!q.options || !q.options.length) && (q.option_a || q.option_b || q.option_c || q.option_d)) {
+          q.options = [q.option_a, q.option_b, q.option_c, q.option_d].map(v => v == null ? '' : String(v));
+        }
+        if (!q.question_type) q.question_type = 'mcq';
+        // Never leak the correct answer to students
+        delete q.correct_option;
+        delete q.correct_answer_index;
+        delete q.accepted_answers;
+      }
+
+      return { shouldShuffle: shuffleEnabled, rows: hydrated };
+    });
+
+    // Clone shallow array before shuffling so each student receives an independent order
+    const responseRows = [...rows];
+    if (shouldShuffle && responseRows.length > 1) {
+      for (let i = responseRows.length - 1; i > 0; i--) {
         const j = Math.floor(Math.random() * (i + 1));
-        [rows[i], rows[j]] = [rows[j], rows[i]];
+        [responseRows[i], responseRows[j]] = [responseRows[j], responseRows[i]];
       }
     }
 
-    res.json(rows);
+    res.json(responseRows);
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: 'Failed to fetch questions' });
@@ -215,75 +221,79 @@ router.get('/coding-questions', async (req, res) => {
   try {
     const { type, department, section, year, semester, subject, examDate } = req.query;
 
-    const params = [];
-    let sql = `SELECT * FROM questions WHERE section IS NOT NULL AND section <> ''`;
+    const cacheKey = `coding-questions:${type || ''}|${department || ''}|${section || ''}|${year || ''}|${semester || ''}|${subject || ''}|${examDate || ''}`;
+    const filteredQs = await getOrLoad(cacheKey, async () => {
+      const params = [];
+      let sql = `SELECT * FROM questions WHERE section IS NOT NULL AND section <> ''`;
 
-    if (subject)  { sql += ` AND subject = ?`;         params.push(subject); }
-    if (examDate) { sql += ` AND DATE(exam_date) = ?`; params.push(examDate); }
+      if (subject)  { sql += ` AND subject = ?`;         params.push(subject); }
+      if (examDate) { sql += ` AND DATE(exam_date) = ?`; params.push(examDate); }
 
-    console.log('[coding-questions] filter:', { type, department, section, year, semester, subject, examDate });
+      console.log('[coding-questions] filter:', { type, department, section, year, semester, subject, examDate });
 
-    const [rows] = await db.query(sql, params);
+      const [rows] = await db.query(sql, params);
 
-    const isAll = (v) => !v || String(v).trim().toUpperCase() === 'ALL';
+      const isAll = (v) => !v || String(v).trim().toUpperCase() === 'ALL';
 
-    const filteredQs = rows
-      .filter(q => {
-        try {
-          const parsed = JSON.parse(q.question);
-          if (type && parsed.usageType !== type) return false;
-        } catch {
-          return false;
-        }
-
-        if (!isAll(department) && normalizeDepartment(q.department) !== normalizeDepartment(department)) {
-          return false;
-        }
-        if (!isAll(year) && normalizeYear(q.year) !== normalizeYear(year)) {
-          return false;
-        }
-        if (!isAll(semester) && normalizeSemester(q.semester) !== normalizeSemester(semester)) {
-          return false;
-        }
-        if (!isAll(section)) {
-          if (!isGlobalSection(q.section) && normalizeSection(q.section) !== normalizeSection(section)) {
+      const result = rows
+        .filter(q => {
+          try {
+            const parsed = JSON.parse(q.question);
+            if (type && parsed.usageType !== type) return false;
+          } catch {
             return false;
           }
-        }
-        return true;
-      })
-      .map(q => {
-        const sanitized = {
-          ...q,
-          exam_date: q.exam_date ? (normDate(q.exam_date) || q.exam_date) : q.exam_date,
-        };
-        if (typeof sanitized.options === 'string') {
-          try { sanitized.options = JSON.parse(sanitized.options); } catch { sanitized.options = null; }
-        }
-        try {
-          const parsed = JSON.parse(sanitized.question);
-          if ((!sanitized.options || !sanitized.options.length) && Array.isArray(parsed.options) && parsed.options.length) {
-            sanitized.options = parsed.options;
-          }
-          if ((!sanitized.options || !sanitized.options.length) && (sanitized.question_type === 'mcq' || parsed.kind === 'aptitude') && (sanitized.option_a || sanitized.option_b || sanitized.option_c || sanitized.option_d)) {
-            sanitized.options = [sanitized.option_a, sanitized.option_b, sanitized.option_c, sanitized.option_d]
-              .map(v => v == null ? '' : String(v))
-              .filter(Boolean);
-          }
-          if (parsed && (parsed.correctIndex !== undefined || parsed.correctOption !== undefined || parsed.acceptedAnswers !== undefined)) {
-            delete parsed.correctIndex;
-            delete parsed.correctOption;
-            delete parsed.acceptedAnswers;
-            sanitized.question = JSON.stringify(parsed);
-          }
-        } catch {}
-        delete sanitized.correct_option;
-        delete sanitized.correct_answer_index;
-        delete sanitized.accepted_answers;
-        return sanitized;
-      });
 
-    console.log(`[coding-questions] returned=${filteredQs.length} (raw=${rows.length}) section=${section || 'ANY'}`);
+          if (!isAll(department) && normalizeDepartment(q.department) !== normalizeDepartment(department)) {
+            return false;
+          }
+          if (!isAll(year) && normalizeYear(q.year) !== normalizeYear(year)) {
+            return false;
+          }
+          if (!isAll(semester) && normalizeSemester(q.semester) !== normalizeSemester(semester)) {
+            return false;
+          }
+          if (!isAll(section)) {
+            if (!isGlobalSection(q.section) && normalizeSection(q.section) !== normalizeSection(section)) {
+              return false;
+            }
+          }
+          return true;
+        })
+        .map(q => {
+          const sanitized = {
+            ...q,
+            exam_date: q.exam_date ? (normDate(q.exam_date) || q.exam_date) : q.exam_date,
+          };
+          if (typeof sanitized.options === 'string') {
+            try { sanitized.options = JSON.parse(sanitized.options); } catch { sanitized.options = null; }
+          }
+          try {
+            const parsed = JSON.parse(sanitized.question);
+            if ((!sanitized.options || !sanitized.options.length) && Array.isArray(parsed.options) && parsed.options.length) {
+              sanitized.options = parsed.options;
+            }
+            if ((!sanitized.options || !sanitized.options.length) && (sanitized.question_type === 'mcq' || parsed.kind === 'aptitude') && (sanitized.option_a || sanitized.option_b || sanitized.option_c || sanitized.option_d)) {
+              sanitized.options = [sanitized.option_a, sanitized.option_b, sanitized.option_c, sanitized.option_d]
+                .map(v => v == null ? '' : String(v))
+                .filter(Boolean);
+            }
+            if (parsed && (parsed.correctIndex !== undefined || parsed.correctOption !== undefined || parsed.acceptedAnswers !== undefined)) {
+              delete parsed.correctIndex;
+              delete parsed.correctOption;
+              delete parsed.acceptedAnswers;
+              sanitized.question = JSON.stringify(parsed);
+            }
+          } catch {}
+          delete sanitized.correct_option;
+          delete sanitized.correct_answer_index;
+          delete sanitized.accepted_answers;
+          return sanitized;
+        });
+
+      console.log(`[coding-questions] returned=${result.length} (raw=${rows.length}) section=${section || 'ANY'}`);
+      return result;
+    });
 
     res.json(filteredQs);
   } catch (err) {
