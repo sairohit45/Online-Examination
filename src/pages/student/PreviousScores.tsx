@@ -125,6 +125,12 @@ export default function PreviousScores() {
                     <tr>
                       <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Subject</th>
                       <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Score</th>
+                      {tabValue === 1 && (
+                        <>
+                          <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Coding Score</th>
+                          <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Aptitude Score</th>
+                        </>
+                      )}
                       <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Submitted</th>
                       <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Tab Switched</th>
                       <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Actions</th>
@@ -132,13 +138,35 @@ export default function PreviousScores() {
                   </thead>
                   <tbody className="divide-y divide-[var(--border)]">
                     {(tabValue === 0 ? quizScores : codingScores).map((score) => (
-                      <tr key={score.id} className="hover:bg-[rgba(99,102,241,0.02)] transition-colors">
+                      <tr key={`${score.type || 'row'}-${score.id}`} className="hover:bg-[rgba(99,102,241,0.02)] transition-colors">
                         <td className="px-6 py-4 text-sm text-[var(--text-primary)] font-medium">{score.subject}</td>
                         <td className="px-6 py-4">
                           <span className={`px-2 py-1 text-xs font-medium rounded-full ${getScoreColor(score.score, score.total_marks)}`}>
                             {score.score}/{score.total_marks}
                           </span>
                         </td>
+                        {tabValue === 1 && (
+                          <>
+                            <td className="px-6 py-4">
+                              {(score.coding_total ?? 0) > 0 ? (
+                                <span className={`px-2 py-1 text-xs font-medium rounded-full ${getScoreColor(score.coding_score ?? 0, score.coding_total!)}`}>
+                                  {score.coding_score ?? 0}/{score.coding_total}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-[var(--text-secondary)]">—</span>
+                              )}
+                            </td>
+                            <td className="px-6 py-4">
+                              {(score.aptitude_total ?? 0) > 0 ? (
+                                <span className={`px-2 py-1 text-xs font-medium rounded-full ${getScoreColor(score.aptitude_score ?? 0, score.aptitude_total!)}`}>
+                                  {score.aptitude_score ?? 0}/{score.aptitude_total}
+                                </span>
+                              ) : (
+                                <span className="text-xs text-[var(--text-secondary)]">—</span>
+                              )}
+                            </td>
+                          </>
+                        )}
                         <td className="px-6 py-4 text-sm text-[var(--text-secondary)]">
                           {format(new Date(score.submitted_at), 'dd MMM yyyy, hh:mm a')}
                         </td>
@@ -195,14 +223,37 @@ export default function PreviousScores() {
                 codingDetail && (
                   <div className="space-y-8">
                     {codingDetail.summary && (
-                      <div className="p-4 bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-200 dark:border-cyan-800 rounded-xl flex items-center justify-between">
+                      <div className="p-4 bg-cyan-50 dark:bg-cyan-900/20 border border-cyan-200 dark:border-cyan-800 rounded-xl flex flex-wrap items-center justify-between gap-4">
                         <div>
                           <h3 className="text-lg font-bold text-[var(--text-primary)] mb-0.5">{codingDetail.summary.subject}</h3>
                           <p className="text-xs text-[var(--text-secondary)]">Questions Passed</p>
                         </div>
-                        <div className="text-2xl font-extrabold text-cyan-500">
-                          {codingDetail.summary.passedQuestions}{' '}
-                          <span className="text-sm text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.totalQuestions}</span>
+                        <div className="flex items-center gap-6">
+                          {(codingDetail.summary.codingTotal ?? 0) > 0 && (
+                            <div className="text-right">
+                              <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">Coding Score</p>
+                              <div className="text-lg font-extrabold text-cyan-500">
+                                {codingDetail.summary.codingScore ?? 0}{' '}
+                                <span className="text-xs text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.codingTotal}</span>
+                              </div>
+                            </div>
+                          )}
+                          {(codingDetail.summary.aptitudeTotal ?? 0) > 0 && (
+                            <div className="text-right">
+                              <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">Aptitude Score</p>
+                              <div className="text-lg font-extrabold text-purple-500">
+                                {codingDetail.summary.aptitudeScore ?? 0}{' '}
+                                <span className="text-xs text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.aptitudeTotal}</span>
+                              </div>
+                            </div>
+                          )}
+                          <div className="text-right">
+                            <p className="text-[10px] uppercase font-bold tracking-wider text-[var(--text-secondary)]">Total Score</p>
+                            <div className="text-2xl font-extrabold text-cyan-500">
+                              {codingDetail.summary.passedQuestions}{' '}
+                              <span className="text-sm text-[var(--text-secondary)] font-normal">/ {codingDetail.summary.totalQuestions}</span>
+                            </div>
+                          </div>
                         </div>
                       </div>
                     )}

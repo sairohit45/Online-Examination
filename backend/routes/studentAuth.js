@@ -23,7 +23,7 @@ const {
 const {
   normDate: normalizeCodingExamDate,
   loadExamQuestions,
-  countAssignedQuestionsForExam,
+  getAssignedQuestionsForExam,
   computeCodingExamScore,
 } = require('../utils/codingExamScoring');
 const { reconcileSubmissionCounts } = require('../utils/codingTestCases');
@@ -485,8 +485,9 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
         [req.student.rollNumber]
       ),
       db.query(
-        `SELECT cs.id, cs.student_id, cs.question_id, cs.exam_id, cs.score, cs.status,
+        `SELECT cs.id, cs.student_id, cs.question_id, cs.exam_id, cs.language, cs.score, cs.status,
                 cs.tab_switched, cs.created_at,
+                q.question_type, q.question as question_json,
                 COALESCE(q.subject, 'Coding Assessment') as subject,
                 COALESCE(s.department, 'ALL') as department,
                 COALESCE(s.section, 'ALL') as section,
@@ -536,7 +537,7 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
     const examQuestions = codingGroups.size > 0 ? await loadExamQuestions(db) : [];
     const codingRows = Array.from(codingGroups.values()).map((g) => {
       const questionIdsList = Array.from(g.questionIds);
-      const totalAssigned = countAssignedQuestionsForExam(examQuestions, {
+      const assignedInfo = getAssignedQuestionsForExam(examQuestions, {
         rollNumber: req.student.rollNumber,
         department: g.department,
         section: g.section,
@@ -545,13 +546,24 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
         examId: g.examId,
         submittedQuestionIds: questionIdsList,
       });
-      const { passedQuestions, totalQuestions } = computeCodingExamScore(g.submissions, totalAssigned);
+      const {
+        passedQuestions,
+        totalQuestions,
+        codingPassed,
+        codingTotal,
+        aptitudeScore,
+        aptitudeTotal,
+      } = computeCodingExamScore(g.submissions, assignedInfo);
 
       return {
         id: g.minId,
         subject: g.subject,
         score: passedQuestions,
         total_marks: totalQuestions,
+        coding_score: codingPassed,
+        coding_total: codingTotal,
+        aptitude_score: aptitudeScore,
+        aptitude_total: aptitudeTotal,
         tab_switched: g.tabSwitched,
         submitted_at: g.maxCreatedAt,
         exam_date: g.maxCreatedAt,
@@ -840,7 +852,7 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
     });
 
     const examQuestions = await loadExamQuestions(db);
-    const totalAssigned = countAssignedQuestionsForExam(examQuestions, {
+    const assignedInfo = getAssignedQuestionsForExam(examQuestions, {
       rollNumber: req.student.rollNumber,
       department,
       section,
@@ -849,7 +861,15 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
       examId: exam_id,
       submittedQuestionIds: rows.map(r => r.question_id),
     });
-    const { passedQuestions, totalQuestions, percentage } = computeCodingExamScore(submissions, totalAssigned);
+    const {
+      passedQuestions,
+      totalQuestions,
+      codingPassed,
+      codingTotal,
+      aptitudeScore,
+      aptitudeTotal,
+      percentage,
+    } = computeCodingExamScore(submissions, assignedInfo);
 
     res.json({
       submissions,
@@ -857,6 +877,10 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
         subject: rows[0]?.subject || 'Coding Assessment',
         passedQuestions,
         totalQuestions,
+        codingScore: codingPassed,
+        codingTotal,
+        aptitudeScore,
+        aptitudeTotal,
         percentage,
       },
     });

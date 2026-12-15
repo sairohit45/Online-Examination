@@ -89,6 +89,11 @@ export interface PreviousScore {
   subject: string;
   score: number;
   total_marks: number;
+  coding_score?: number;
+  coding_total?: number;
+  aptitude_score?: number;
+  aptitude_total?: number;
+  type?: 'mcq' | 'coding';
   tab_switched: boolean;
   submitted_at: string;
   department: string;

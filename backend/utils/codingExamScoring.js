@@ -192,7 +192,32 @@ function isCodingSubmissionPassed(sub) {
   return Number(sub.score) >= 100 || String(sub.status || '').trim() === 'Accepted';
 }
 
-function computeCodingExamScore(submissionsForExam, totalAssignedQuestions = 1) {
+function isAptitudeSubmission(sub, aptitudeIdSet = new Set()) {
+  if (!sub) return false;
+  if (sub.is_aptitude === true) return true;
+  if (String(sub.language || '').trim().toLowerCase() === 'aptitude') return true;
+  if (String(sub.question_type || '').trim().toLowerCase() === 'fill_blank') return true;
+  const qId = sub.question_id ?? sub.questionId;
+  if (qId != null && aptitudeIdSet.has(String(qId))) return true;
+  const rawQ = sub.question_json ?? sub.question_raw ?? (typeof sub.question === 'object' ? sub.question : null);
+  if (rawQ) {
+    try {
+      const parsed = typeof rawQ === 'string' ? JSON.parse(rawQ) : rawQ;
+      if (parsed && (parsed.kind === 'aptitude' || parsed.questionCategory === 'aptitude')) return true;
+    } catch {
+      // Ignore malformed legacy question payload
+    }
+  }
+  return false;
+}
+
+function computeCodingExamScore(submissionsForExam, totalAssignedOrInfo = 1) {
+  const isAssignedObj = totalAssignedOrInfo && typeof totalAssignedOrInfo === 'object';
+  const aptitudeIdSet = new Set(
+    isAssignedObj && Array.isArray(totalAssignedOrInfo.aptitudeQuestionIds)
+      ? totalAssignedOrInfo.aptitudeQuestionIds.map((id) => String(id))
+      : []
+  );
   const bestByQuestion = new Map();
 
   for (const sub of submissionsForExam || []) {
@@ -201,23 +226,53 @@ function computeCodingExamScore(submissionsForExam, totalAssignedQuestions = 1) 
     const key = String(qId);
     const curScore = Number(sub.score) || 0;
     const curPassed = isCodingSubmissionPassed(sub);
+    const curIsAptitude = isAptitudeSubmission(sub, aptitudeIdSet);
     const prev = bestByQuestion.get(key);
-    if (!prev || curScore > prev.score || (curPassed && !prev.passed)) {
-      bestByQuestion.set(key, { score: curScore, passed: curPassed });
+    if (!prev) {
+      bestByQuestion.set(key, { score: curScore, passed: curPassed, isAptitude: curIsAptitude });
+    } else if (curScore > prev.score || (curPassed && !prev.passed)) {
+      bestByQuestion.set(key, { score: curScore, passed: curPassed, isAptitude: prev.isAptitude || curIsAptitude });
+    } else if (curIsAptitude && !prev.isAptitude) {
+      bestByQuestion.set(key, { ...prev, isAptitude: true });
     }
   }
 
   let passedQuestions = 0;
+  let codingPassed = 0;
+  let codingAttempted = 0;
+  let aptitudeScore = 0;
+  let aptitudeAttempted = 0;
+
   for (const entry of bestByQuestion.values()) {
     if (entry.passed) passedQuestions += 1;
+    if (entry.isAptitude) {
+      aptitudeAttempted += 1;
+      if (entry.passed) aptitudeScore += 1;
+    } else {
+      codingAttempted += 1;
+      if (entry.passed) codingPassed += 1;
+    }
   }
 
-  const totalQuestions = Math.max(Number(totalAssignedQuestions) || 0, bestByQuestion.size, 1);
+  const codingTotal = isAssignedObj
+    ? Math.max(Number(totalAssignedOrInfo.codingCount) || 0, codingAttempted)
+    : codingAttempted;
+  const aptitudeTotal = isAssignedObj
+    ? Math.max(Number(totalAssignedOrInfo.aptitudeCount) || 0, aptitudeAttempted)
+    : aptitudeAttempted;
+  const assignedTotal = isAssignedObj
+    ? Number(totalAssignedOrInfo.totalQuestions) || 0
+    : Number(totalAssignedOrInfo) || 0;
+  const totalQuestions = Math.max(assignedTotal, codingTotal + aptitudeTotal, bestByQuestion.size, 1);
   const percentage = Math.round((passedQuestions / totalQuestions) * 100);
 
   return {
     passedQuestions,
     totalQuestions,
+    codingPassed,
+    codingTotal,
+    aptitudeScore,
+    aptitudeTotal,
     attemptedQuestions: bestByQuestion.size,
     percentage,
   };
@@ -234,5 +289,6 @@ module.exports = {
   getAssignedQuestionsForExam,
   countAssignedQuestionsForExam,
   isCodingSubmissionPassed,
+  isAptitudeSubmission,
   computeCodingExamScore,
 };
