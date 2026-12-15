@@ -23,6 +23,15 @@ const {
   reconcileSubmissionCounts,
 } = require('../utils/codingTestCases');
 const { submitJudge0 } = require('../utils/judge0Client');
+const { normalizeSection } = require('../utils/studentContextFilters');
+const { isMasterRoll } = require('../utils/masterStudent');
+const {
+  scoreQuestion,
+  getOptions,
+  resolveCorrectIndex,
+  getAcceptedAnswers,
+  studentAnswerIndexes,
+} = require('../utils/quizScoring');
 
 const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
 const isSuperDept = (d) =>
@@ -315,7 +324,8 @@ router.post('/submissions', async (req, res) => {
     }
 
     let finalScore = score || 0;
-    if (finalScore < 100 && code) {
+    const isAptitudeLang = String(language || '').trim().toLowerCase() === 'aptitude';
+    if (!isAptitudeLang && finalScore < 100 && code) {
       const flowScore = evaluateCodeFlow(code, language, '');
       finalScore = Math.max(finalScore, flowScore);
     }
@@ -391,6 +401,99 @@ router.post('/submissions', async (req, res) => {
     res.json({ success: true, submissionId: result.insertId });
   } catch (err) {
     console.error('[coding/submissions/post]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Grade and record an Aptitude (MCQ or Fill-in-the-Blank) answer inside a Coding Exam
+router.post('/aptitude-submission', async (req, res) => {
+  try {
+    const { studentId, questionId, examId, answer, tabSwitched } = req.body || {};
+
+    if (!studentId || !questionId) {
+      return res.status(400).json({ error: 'studentId and questionId are required' });
+    }
+
+    const [qRows] = await db.query(
+      `SELECT id, question, question_type, options, option_a, option_b, option_c, option_d,
+              correct_option, correct_answer_index, accepted_answers
+       FROM questions WHERE id = ? LIMIT 1`,
+      [questionId]
+    );
+    if (!qRows.length) {
+      return res.status(404).json({ error: 'Question not found' });
+    }
+
+    const row = qRows[0];
+    let parsedJson = {};
+    try {
+      parsedJson = typeof row.question === 'string' ? JSON.parse(row.question) : (row.question || {});
+    } catch {}
+
+    const effectiveQuestion = {
+      ...row,
+      question_type: row.question_type || parsedJson.questionType || 'mcq',
+      options: row.options || parsedJson.options || null,
+      correct_answer_index: row.correct_answer_index ?? parsedJson.correctIndex ?? null,
+      accepted_answers: row.accepted_answers || parsedJson.acceptedAnswers || null,
+    };
+
+    const options = getOptions(effectiveQuestion);
+    const passed = Boolean(scoreQuestion(effectiveQuestion, answer));
+    const score = passed ? 100 : 0;
+    const status = passed ? 'Accepted' : 'Wrong Answer';
+    const passedTestCases = passed ? 1 : 0;
+    const totalTestCases = 1;
+
+    let formattedAnswer = '(Unanswered)';
+    if (answer != null && String(answer).trim() !== '') {
+      if ((effectiveQuestion.question_type || 'mcq') === 'fill_blank') {
+        formattedAnswer = String(answer).trim();
+      } else {
+        const idxSet = studentAnswerIndexes(answer, options);
+        const pickedIdx = idxSet.size > 0 ? Array.from(idxSet)[0] : null;
+        if (pickedIdx != null && options[pickedIdx] !== undefined) {
+          formattedAnswer = `${'ABCD'[pickedIdx] || pickedIdx + 1}. ${options[pickedIdx]}`;
+        } else {
+          formattedAnswer = String(answer).trim();
+        }
+      }
+    }
+
+    const isMaster = parseInt(studentId, 10) === 0 || isMasterRoll(studentId);
+    const [existing] = isMaster
+      ? [[]]
+      : await db.query(
+          `SELECT id, score FROM code_submissions
+           WHERE student_id = ? AND question_id = ? AND (exam_id = ? OR (exam_id IS NULL AND ? IS NULL))`,
+          [studentId, questionId, examId || null, examId || null]
+        );
+
+    if (!isMaster && existing.length > 0) {
+      await db.query(
+        `UPDATE code_submissions
+         SET code = ?, language = 'aptitude', status = ?,
+             passed_test_cases = ?, total_test_cases = ?,
+             score = ?, execution_time = 0, memory = 0,
+             tab_switched = ?, stdout = NULL, stderr = NULL,
+             created_at = CURRENT_TIMESTAMP
+         WHERE id = ?`,
+        [formattedAnswer, status, passedTestCases, totalTestCases, score, tabSwitched ? 1 : 0, existing[0].id]
+      );
+      return res.json({ success: true, updated: true, submissionId: existing[0].id, passed, score, status });
+    }
+
+    const [result] = await db.query(
+      `INSERT INTO code_submissions
+        (student_id, question_id, exam_id, code, language, status,
+         passed_test_cases, total_test_cases, score, execution_time, memory, tab_switched, stdout, stderr)
+       VALUES (?, ?, ?, ?, 'aptitude', ?, ?, ?, ?, 0, 0, ?, NULL, NULL)`,
+      [studentId, questionId, examId || null, formattedAnswer, status, passedTestCases, totalTestCases, score, tabSwitched ? 1 : 0]
+    );
+
+    res.json({ success: true, submissionId: result.insertId, passed, score, status });
+  } catch (err) {
+    console.error('[coding/aptitude-submission/post]', err);
     res.status(500).json({ error: err.message });
   }
 });
@@ -590,10 +693,10 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
     }
     if (subject && subject !== 'ALL') { sql += ' AND q.subject = ?'; params.push(subject); }
     if (section && section !== 'ALL') {
-      const normSec = section.replace(/[\s()]/g, '').toLowerCase();
+      const normSec = normalizeSection(section);
       sql += ` AND (
-        LOWER(REPLACE(s.section, ' ', '')) = ?
-        OR LOWER(cs.exam_id) LIKE ?
+        LOWER(REPLACE(REPLACE(s.section, 'Section ', ''), ' ', '')) = ?
+        OR LOWER(REPLACE(cs.exam_id, ' ', '')) LIKE ?
       )`;
       params.push(normSec, `%_${normSec}_%`);
     }
@@ -667,7 +770,9 @@ router.get('/admin/submission/:id', authMiddleware, async (req, res) => {
         COALESCE(s.roll_number, cs.student_id) as roll_number, 
         s.department,
         q.subject as question_subject,
-        q.question as question_json
+        q.question as question_json,
+        q.question_type, q.options, q.option_a, q.option_b, q.option_c, q.option_d,
+        q.correct_option, q.correct_answer_index, q.accepted_answers, q.image_url
       FROM code_submissions cs
       LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
       LEFT JOIN questions q ON q.id = cs.question_id
@@ -683,13 +788,39 @@ router.get('/admin/submission/:id', authMiddleware, async (req, res) => {
       if (a !== b) return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
     }
 
-    const reconciled = reconcileSubmissionCounts(rows[0], rows[0].question_json);
-    const meta = parseQuestionMeta(rows[0].question_json);
-    const { question_json, ...submissionData } = reconciled;
+    const row = rows[0];
+    const reconciled = reconcileSubmissionCounts(row, row.question_json);
+    const meta = parseQuestionMeta(row.question_json);
+    let parsedQ = {};
+    try { parsedQ = typeof row.question_json === 'string' ? JSON.parse(row.question_json) : (row.question_json || {}); } catch {}
+    const isAptitude = Boolean(meta.isAptitude || String(row.language || '').toLowerCase() === 'aptitude');
+    const effQ = {
+      ...row,
+      question_type: row.question_type || parsedQ.questionType || 'mcq',
+      options: row.options || parsedQ.options || null,
+      correct_answer_index: row.correct_answer_index ?? parsedQ.correctIndex ?? null,
+      accepted_answers: row.accepted_answers || parsedQ.acceptedAnswers || null,
+    };
+    const options = isAptitude ? getOptions(effQ) : [];
+    const correctIdx = isAptitude && effQ.question_type !== 'fill_blank' ? resolveCorrectIndex(effQ, options) : null;
+    const accepted = isAptitude && effQ.question_type === 'fill_blank' ? getAcceptedAnswers(effQ) : [];
+    const correctAnswerText = isAptitude
+      ? (effQ.question_type === 'fill_blank'
+          ? accepted.join(', ')
+          : (correctIdx != null ? `${'ABCD'[correctIdx] || correctIdx + 1}. ${options[correctIdx] || ''}` : (row.correct_option || '')))
+      : undefined;
+
+    const { question_json, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, ...submissionData } = reconciled;
     res.json({
       submission: {
         ...submissionData,
+        is_aptitude: isAptitude,
         question_title: submissionData.question_title || meta.title,
+        question_text: isAptitude ? (parsedQ.description || parsedQ.questionText || '') : undefined,
+        question_type: isAptitude ? effQ.question_type : undefined,
+        options: isAptitude ? options : undefined,
+        correct_answer: correctAnswerText,
+        image_url: row.image_url || parsedQ.imageUrl || null,
         visible_cases_count: submissionData.visible_cases_count ?? meta.visibleCount,
         hidden_cases_count: submissionData.hidden_cases_count ?? meta.hiddenCount,
       },

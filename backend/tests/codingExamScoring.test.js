@@ -124,3 +124,53 @@ test('Master student sees all exam questions bypassing per-student allowlists', 
   });
   assert.equal(totalForMaster, 3);
 });
+
+test('Global section ("ALL" / "Global") questions are counted for every available section on that date', () => {
+  const mixedQuestions = [
+    ...sampleExamQuestions,
+    {
+      id: 104,
+      department: 'CSE(AI&ML)',
+      section: 'ALL',
+      year: '2nd Year',
+      semester: 'I Sem',
+      exam_date: '2026-12-09',
+      assignedStudents: [],
+    },
+    {
+      id: 105,
+      department: 'CSE(AI&ML)',
+      section: 'Global',
+      year: '2nd Year',
+      semester: 'I Sem',
+      exam_date: '2026-12-10', // different date -> must not leak into 2026-12-09
+      assignedStudents: [],
+    },
+  ];
+
+  // Section A has 2 section-A questions + 1 Global question on 2026-12-09 = 3
+  assert.equal(
+    countAssignedQuestionsForExam(mixedQuestions, {
+      rollNumber: '23251A6601',
+      department: 'CSE(AI&ML)',
+      section: 'A',
+      year: '2nd Year',
+      semester: 'I Sem',
+      examId: '2026-12-09_CSE(AI&ML)_A_2nd Year_I Sem',
+    }),
+    3
+  );
+
+  // Section B has 0 section-B questions + 1 Global question on 2026-12-09 = 1
+  assert.equal(
+    countAssignedQuestionsForExam(mixedQuestions, {
+      rollNumber: '23251A6602',
+      department: 'CSE(AI&ML)',
+      section: 'B',
+      year: '2nd Year',
+      semester: 'I Sem',
+      examId: '2026-12-09_CSE(AI&ML)_B_2nd Year_I Sem',
+    }),
+    1
+  );
+});

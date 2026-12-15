@@ -5,10 +5,24 @@ const db = require('../config/db');
 const { isMasterRoll } = require('../utils/masterStudent');
 const { scoreQuestionSet } = require('../utils/quizScoring');
 const { submitJudge0 } = require('../utils/judge0Client');
+const {
+  normalizeDepartment,
+  normalizeYear,
+  normalizeSemester,
+  normalizeSection,
+  isGlobalSection,
+} = require('../utils/studentContextFilters');
 
 // Normalize any incoming exam date ("2026-08-13", ISO datetime, Date) to YYYY-MM-DD
 const normDate = (d) => {
   if (!d) return null;
+  if (d instanceof Date) {
+    if (isNaN(d.getTime())) return null;
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, '0');
+    const day = String(d.getDate()).padStart(2, '0');
+    return `${y}-${m}-${day}`;
+  }
   const s = d.toString().trim();
   const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
   if (m) return m[1];
@@ -16,6 +30,18 @@ const normDate = (d) => {
   return isNaN(dt.getTime()) ? null : dt.toISOString().slice(0, 10);
 };
 
+
+function isCodingPayloadRow(q) {
+  if (!q || typeof q.question !== 'string') return false;
+  const trimmed = q.question.trim();
+  if (!trimmed.startsWith('{')) return false;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Boolean(parsed && (parsed.usageType === 'exam' || parsed.usageType === 'practice'));
+  } catch {
+    return false;
+  }
+}
 
 // Base route for health check
 router.get('/', (req, res) => {
@@ -151,7 +177,8 @@ router.get('/questions', async (req, res) => {
       questionParams.push(examDate);
     }
 
-    const [rows] = await db.query(questionsQuery, questionParams);
+    const [rawRows] = await db.query(questionsQuery, questionParams);
+    const rows = rawRows.filter((q) => !isCodingPayloadRow(q));
 
     // Hydrate: parse JSON, fill options[] from legacy option_a..d, drop correct_option for security
     for (const q of rows) {
@@ -183,38 +210,78 @@ router.get('/questions', async (req, res) => {
 });
 
 // Get practice/exam questions directly by extracting their JSON usageType
-// STRICT section-aware filtering at SQL level
+// STRICT section-aware filtering (including Global 'ALL' section questions)
 router.get('/coding-questions', async (req, res) => {
   try {
     const { type, department, section, year, semester, subject, examDate } = req.query;
 
-    const norm = (v) => String(v || '').replace(/\s+/g, '').replace(/\(/g, '').replace(/\)/g, '').toLowerCase();
-
     const params = [];
     let sql = `SELECT * FROM questions WHERE section IS NOT NULL AND section <> ''`;
 
-    if (department && department.toUpperCase() !== 'ALL') {
-      sql += ` AND LOWER(REPLACE(REPLACE(REPLACE(department,' ',''),'(',''),')','')) = ?`;
-      params.push(norm(department));
-    }
-    if (section && section.toUpperCase() !== 'ALL')  { sql += ` AND LOWER(REPLACE(section,' ','')) = ?`;  params.push(norm(section)); }
-    if (year && year.toUpperCase() !== 'ALL')     { sql += ` AND LOWER(REPLACE(year,' ',''))    = ?`;  params.push(norm(year)); }
-    if (semester && semester.toUpperCase() !== 'ALL') { sql += ` AND LOWER(REPLACE(semester,' ','')) = ?`; params.push(norm(semester)); }
-    if (subject)  { sql += ` AND subject = ?`;                          params.push(subject); }
-    if (examDate) { sql += ` AND DATE(exam_date) = ?`;                  params.push(examDate); }
+    if (subject)  { sql += ` AND subject = ?`;         params.push(subject); }
+    if (examDate) { sql += ` AND DATE(exam_date) = ?`; params.push(examDate); }
 
     console.log('[coding-questions] filter:', { type, department, section, year, semester, subject, examDate });
 
     const [rows] = await db.query(sql, params);
 
-    const filteredQs = rows.filter(q => {
-      try {
-        const parsed = JSON.parse(q.question);
-        return !type || parsed.usageType === type;
-      } catch (err) {
-        return false;
-      }
-    });
+    const isAll = (v) => !v || String(v).trim().toUpperCase() === 'ALL';
+
+    const filteredQs = rows
+      .filter(q => {
+        try {
+          const parsed = JSON.parse(q.question);
+          if (type && parsed.usageType !== type) return false;
+        } catch {
+          return false;
+        }
+
+        if (!isAll(department) && normalizeDepartment(q.department) !== normalizeDepartment(department)) {
+          return false;
+        }
+        if (!isAll(year) && normalizeYear(q.year) !== normalizeYear(year)) {
+          return false;
+        }
+        if (!isAll(semester) && normalizeSemester(q.semester) !== normalizeSemester(semester)) {
+          return false;
+        }
+        if (!isAll(section)) {
+          if (!isGlobalSection(q.section) && normalizeSection(q.section) !== normalizeSection(section)) {
+            return false;
+          }
+        }
+        return true;
+      })
+      .map(q => {
+        const sanitized = {
+          ...q,
+          exam_date: q.exam_date ? (normDate(q.exam_date) || q.exam_date) : q.exam_date,
+        };
+        if (typeof sanitized.options === 'string') {
+          try { sanitized.options = JSON.parse(sanitized.options); } catch { sanitized.options = null; }
+        }
+        try {
+          const parsed = JSON.parse(sanitized.question);
+          if ((!sanitized.options || !sanitized.options.length) && Array.isArray(parsed.options) && parsed.options.length) {
+            sanitized.options = parsed.options;
+          }
+          if ((!sanitized.options || !sanitized.options.length) && (sanitized.question_type === 'mcq' || parsed.kind === 'aptitude') && (sanitized.option_a || sanitized.option_b || sanitized.option_c || sanitized.option_d)) {
+            sanitized.options = [sanitized.option_a, sanitized.option_b, sanitized.option_c, sanitized.option_d]
+              .map(v => v == null ? '' : String(v))
+              .filter(Boolean);
+          }
+          if (parsed && (parsed.correctIndex !== undefined || parsed.correctOption !== undefined || parsed.acceptedAnswers !== undefined)) {
+            delete parsed.correctIndex;
+            delete parsed.correctOption;
+            delete parsed.acceptedAnswers;
+            sanitized.question = JSON.stringify(parsed);
+          }
+        } catch {}
+        delete sanitized.correct_option;
+        delete sanitized.correct_answer_index;
+        delete sanitized.accepted_answers;
+        return sanitized;
+      });
 
     console.log(`[coding-questions] returned=${filteredQs.length} (raw=${rows.length}) section=${section || 'ANY'}`);
 
@@ -464,7 +531,8 @@ router.post('/submit-exam', async (req, res) => {
     }
 
 
-    let [questions] = await db.query(qQuery, qParams);
+    let [rawQuizQuestions] = await db.query(qQuery, qParams);
+    let questions = rawQuizQuestions.filter((q) => !isCodingPayloadRow(q));
 
     // Safety fallback: if the client did not pass the exact exam date, score only
     // the question ids that were actually shown/answered instead of mixing exams.
@@ -473,12 +541,12 @@ router.post('/submit-exam', async (req, res) => {
       if (answeredIds.length > 0) {
         const placeholders = answeredIds.map(() => '?').join(',');
         const [answeredQuestions] = await db.query(
-          `SELECT id, correct_option, question_type, correct_answer_index, accepted_answers,
+          `SELECT id, question, correct_option, question_type, correct_answer_index, accepted_answers,
             options, option_a, option_b, option_c, option_d
            FROM questions WHERE id IN (${placeholders})`,
           answeredIds
         );
-        questions = answeredQuestions;
+        questions = answeredQuestions.filter((q) => !isCodingPayloadRow(q));
       }
     }
 

@@ -144,6 +144,10 @@ export default function ManageExams() {
       await Promise.all(group.rawQuestions.map((q: any) => {
         let parsed = JSON.parse(q.question);
         parsed.isActive = newValue;
+        const qType: 'mcq' | 'fill_blank' | undefined =
+          parsed.kind === 'aptitude' || parsed.questionCategory === 'aptitude' || q.question_type === 'fill_blank'
+            ? (q.question_type === 'fill_blank' || parsed.questionType === 'fill_blank' ? 'fill_blank' : 'mcq')
+            : undefined;
         return adminAPI.updateQuestion(q.id, {
           department: q.department,
           section: q.section,
@@ -151,11 +155,19 @@ export default function ManageExams() {
           semester: q.semester,
           subject: q.subject,
           question: JSON.stringify(parsed),
-          optionA: q.option_a || 'N/A',
-          optionB: q.option_b || 'N/A',
-          optionC: q.option_c || 'N/A',
-          optionD: q.option_d || 'N/A',
-          correctOption: q.correct_option || 'A',
+          ...(qType ? {
+            questionType: qType,
+            options: qType === 'mcq' ? (Array.isArray(q.options) ? q.options : parsed.options) : undefined,
+            correctIndex: qType === 'mcq' ? (q.correct_answer_index ?? undefined) : undefined,
+            acceptedAnswers: qType === 'fill_blank' ? (Array.isArray(q.accepted_answers) ? q.accepted_answers : undefined) : undefined,
+            imageUrl: q.image_url || parsed.imageUrl || undefined,
+          } : {}),
+          optionA: q.option_a ?? (qType ? '' : 'N/A'),
+          optionB: q.option_b ?? (qType ? '' : 'N/A'),
+          optionC: q.option_c ?? (qType ? '' : 'N/A'),
+          optionD: q.option_d ?? (qType ? '' : 'N/A'),
+          correctOption: q.correct_option ?? (qType === 'fill_blank' ? undefined : 'A'),
+          timer: parsed.timer || q.time_limit || 60,
           examDate: q.exam_date
         });
       }));
@@ -218,7 +230,10 @@ export default function ManageExams() {
       const matchesDept = !filters.department || exam.department === filters.department;
       const matchesSem = !filters.semester || exam.semester === filters.semester;
       const matchesYear = !filters.year || String(exam.year) === filters.year;
-      const matchesSection = !filters.section || exam.section === filters.section;
+      const matchesSection =
+        !filters.section ||
+        exam.section === filters.section ||
+        (filters.section !== 'ALL' && String(exam.section || '').toUpperCase() === 'ALL');
       return matchesSearch && matchesDate && matchesDept && matchesSem && matchesYear && matchesSection;
     });
   }, [quizExams, searchTerm, filters]);
@@ -231,7 +246,10 @@ export default function ManageExams() {
       const matchesDept = !filters.department || exam.department === filters.department;
       const matchesSem = !filters.semester || exam.semester === filters.semester;
       const matchesYear = !filters.year || String(exam.year) === filters.year;
-      const matchesSection = !filters.section || exam.section === filters.section;
+      const matchesSection =
+        !filters.section ||
+        exam.section === filters.section ||
+        (filters.section !== 'ALL' && String(exam.section || '').toUpperCase() === 'ALL');
       return matchesSearch && matchesDate && matchesDept && matchesSem && matchesYear && matchesSection;
     });
   }, [codingExams, searchTerm, filters]);
@@ -343,6 +361,7 @@ export default function ManageExams() {
               className="px-4 py-3 bg-[var(--background)] border border-[var(--border)] rounded-xl text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] focus:border-transparent transition-all duration-200"
             >
               <option value="">All Sections</option>
+              <option value="ALL">Global</option>
               {sections.map(sec => (
                 <option key={sec.value} value={sec.value}>{sec.label}</option>
               ))}
@@ -393,7 +412,9 @@ export default function ManageExams() {
                           <span className="text-[var(--text-secondary)]">Year {exam.year} · Sem {exam.semester}</span>
                         </td>
                         <td className="px-6 py-4">
-                          <span className="text-[var(--text-secondary)]">{exam.section || 'ALL'}</span>
+                          <span className="text-[var(--text-secondary)]">
+                            {String(exam.section || 'ALL').toUpperCase() === 'ALL' ? 'Global' : exam.section}
+                          </span>
                         </td>
                         <td className="px-6 py-4">
                           <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">
@@ -448,7 +469,9 @@ export default function ManageExams() {
                           <span className="text-[var(--text-secondary)]">Year {exam.year} · Sem {exam.semester}</span>
                         </td>
                         <td className="px-6 py-4">
-                          <span className="text-[var(--text-secondary)]">{exam.section || 'ALL'}</span>
+                          <span className="text-[var(--text-secondary)]">
+                            {String(exam.section || 'ALL').toUpperCase() === 'ALL' ? 'Global' : exam.section}
+                          </span>
                         </td>
                         <td className="px-6 py-4">
                           <span className="inline-flex items-center gap-1 text-[var(--text-secondary)]">

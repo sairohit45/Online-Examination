@@ -129,7 +129,12 @@ export default function AvailableExams() {
         if (filterDept && e.department !== filterDept) return false;
         if (filterYear && e.year !== filterYear) return false;
         if (filterSem && e.semester !== filterSem) return false;
-        if (filterSection && e.section !== filterSection) return false;
+        if (filterSection) {
+          const normFilter = String(filterSection).replace(/^section\s+/i, '').trim().toUpperCase();
+          const normExamSec = String(e.section || '').replace(/^section\s+/i, '').trim().toUpperCase();
+          const examIsGlobal = normExamSec === 'ALL' || normExamSec === 'GLOBAL';
+          if (normFilter !== normExamSec && !(normFilter !== 'ALL' && examIsGlobal)) return false;
+        }
         if (filterSubject && e.subject !== filterSubject) return false;
         return true;
       });
@@ -313,7 +318,7 @@ export default function AvailableExams() {
                 >
                   <MenuItem value=""><em>All Sections</em></MenuItem>
                   {sections.map((s) => (
-                    <MenuItem key={s} value={s}>{s}</MenuItem>
+                    <MenuItem key={s} value={s}>{String(s).toUpperCase() === 'ALL' ? 'Global (ALL)' : s}</MenuItem>
                   ))}
                 </Select>
               </FormControl>

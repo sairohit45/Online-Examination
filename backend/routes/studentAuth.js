@@ -12,13 +12,22 @@ const {
   isMasterConfigured,
   isMasterRoll,
 } = require('../utils/masterStudent');
-const { matchesStudentContext, normalizeDepartment } = require('../utils/studentContextFilters');
 const {
+  matchesStudentContext,
+  normalizeDepartment,
+  normalizeYear,
+  normalizeSemester,
+  normalizeSection,
+  isGlobalSection,
+} = require('../utils/studentContextFilters');
+const {
+  normDate: normalizeCodingExamDate,
   loadExamQuestions,
   countAssignedQuestionsForExam,
   computeCodingExamScore,
 } = require('../utils/codingExamScoring');
 const { reconcileSubmissionCounts } = require('../utils/codingTestCases');
+const { getOptions, resolveCorrectIndex, getAcceptedAnswers } = require('../utils/quizScoring');
 
 const otpStore = {}; // Temporary memory store for OTPs
 const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
@@ -301,7 +310,7 @@ router.get('/available-exams', studentAuth, async (req, res) => {
   }
 });
 
-// Get Coding Exams (grouping active questions by exam_date and subject)
+// Get Coding Exams (grouping active questions by exam_date and context, merging Global 'ALL' section questions)
 router.get('/available-coding-exams', studentAuth, async (req, res) => {
   try {
     let s;
@@ -316,51 +325,50 @@ router.get('/available-coding-exams', studentAuth, async (req, res) => {
       if (student.length === 0) return res.status(404).json({ message: 'Student not found' });
       s = student[0];
     }
-    const normalizedStudentDept = (s.department || '').replace(/\s+/g, '').replace('(', '').replace(')', '').toLowerCase();
+    const normalizedStudentDept = normalizeDepartment(s.department);
 
     console.log(`\n--- DEBUG CODING EXAMS FETCH FOR STUDENT: ${req.student.rollNumber} ---`);
     console.log(`Student Context: Dept=${s.department} (${normalizedStudentDept}), Year=${s.year}, Sem=${s.semester}, Sec=${s.section}`);
 
-    // Fetch ALL coding questions to debug filtering
     const [questions] = await db.query(`SELECT id, department, section, year, semester, subject, exam_date, question FROM questions`);
 
     const examsMap = new Map();
+    const globalCountByDateContext = new Map();
     let debugStats = { totalQs: questions.length, parseErrors: 0, notExamType: 0, notLive: 0, contextMismatch: 0, validAdded: 0 };
-    
-    // Get today's Date at midnight UTC for comparison
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
 
     questions.forEach(q => {
       try {
         const payload = JSON.parse(q.question);
-        
-        // 1. Check Targeted Assignment (PRIORITY)
-        const studentRoll = String(req.student.rollNumber).trim().toUpperCase();
-        const hasAssignedList = payload.assignedStudents && Array.isArray(payload.assignedStudents);
-        const isExplicitlyAssigned = hasAssignedList && payload.assignedStudents.map(r => String(r).toUpperCase()).includes(studentRoll);
-
-        if (hasAssignedList && !isExplicitlyAssigned) {
-            // Admin explicitly assigned students, and this student is not one of them
-            debugStats.contextMismatch++;
-            return;
+        if (payload.usageType && payload.usageType !== 'exam') {
+          debugStats.notExamType++;
+          return;
         }
 
-        // 2. If not explicitly assigned via list, check general context
-        //    Master student bypasses this check entirely.
-        if (!isExplicitlyAssigned && !req.student.isMaster) {
-            const normalizedQDept = (q.department || '').replace(/\s+/g, '').replace('(', '').replace(')', '').toLowerCase();
-            const isDeptMatch = normalizedQDept === normalizedStudentDept;
-            
-            const normalizeStr = (val) => String(val || '').replace(/\s+/g, '').toLowerCase();
-            const isSecMatch = normalizeStr(q.section) === normalizeStr(s.section);
-            const isYearMatch = normalizeStr(q.year) === normalizeStr(s.year);
-            const isSemMatch = normalizeStr(q.semester) === normalizeStr(s.semester);
+        // 1. Check Targeted Assignment (PRIORITY)
+        const studentRoll = String(req.student.rollNumber || '').trim().toUpperCase();
+        const assignedList = Array.isArray(payload.assignedStudents)
+          ? payload.assignedStudents.map(r => String(r || '').trim().toUpperCase()).filter(Boolean)
+          : [];
+        const hasAssignedList = assignedList.length > 0;
+        const isExplicitlyAssigned = hasAssignedList && assignedList.includes(studentRoll);
 
-            if (!isDeptMatch || !isYearMatch || !isSemMatch || !isSecMatch) {
-              debugStats.contextMismatch++;
-              return;
-            }
+        if (hasAssignedList && !isExplicitlyAssigned && !req.student.isMaster) {
+          debugStats.contextMismatch++;
+          return;
+        }
+
+        // 2. If not explicitly assigned via list, check general context (including Global 'ALL' section)
+        const qIsGlobal = isGlobalSection(q.section);
+        if (!isExplicitlyAssigned && !req.student.isMaster) {
+          const isDeptMatch = normalizeDepartment(q.department) === normalizedStudentDept;
+          const isSecMatch = qIsGlobal || normalizeSection(q.section) === normalizeSection(s.section);
+          const isYearMatch = normalizeYear(q.year) === normalizeYear(s.year);
+          const isSemMatch = normalizeSemester(q.semester) === normalizeSemester(s.semester);
+
+          if (!isDeptMatch || !isYearMatch || !isSemMatch || !isSecMatch) {
+            debugStats.contextMismatch++;
+            return;
+          }
         }
 
         // 3. Check if live
@@ -370,56 +378,88 @@ router.get('/available-coding-exams', studentAuth, async (req, res) => {
           return;
         }
 
-        // Check date logic
-        let isValidDate = true;
-        const rawDate = q.exam_date ? (typeof q.exam_date === 'string' ? q.exam_date : q.exam_date.toISOString()) : '';
-        if (rawDate) {
-           const examDateLocal = new Date(rawDate);
-           examDateLocal.setHours(0,0,0,0);
-           // Allow today and future
-           if (examDateLocal < today) {
-              isValidDate = true; 
-           }
+        const dateOnly = normalizeCodingExamDate(q.exam_date) || 'no-date';
+        // Global section coding questions only apply to their scheduled exam date.
+        if (qIsGlobal && dateOnly === 'no-date') {
+          debugStats.contextMismatch++;
+          return;
         }
-        
-        if (!isValidDate) return;
 
         // GROUP EXAMS by Date (Normalized) and Context
         debugStats.validAdded++;
-        const dateOnly = rawDate.split('T')[0] || 'no-date';
-        const key = `${dateOnly}_${q.department}_${q.section}_${q.year}_${q.semester}`;
-        
-        if (!examsMap.has(key)) {
-            examsMap.set(key, {
-                id: key, // Use the unique composite key as the exam ID for grouping
-                department: q.department,
-                section: q.section,
-                year: q.year,
-                semester: q.semester,
-                subject: 'Coding Assessment',
-                exam_date: q.exam_date,
-                time_limit: payload.timer || 60,
-                is_active: true,
-                question_count: 0
-            });
+        const dateContextKey = `${dateOnly}__${normalizeDepartment(q.department)}__${normalizeYear(q.year)}__${normalizeSemester(q.semester)}`;
+        if (qIsGlobal) {
+          const prev = globalCountByDateContext.get(dateContextKey) || { total: 0, coding: 0, aptitude: 0 };
+          prev.total += 1;
+          if (payload.kind === 'aptitude' || payload.questionCategory === 'aptitude') {
+            prev.aptitude += 1;
+          } else {
+            prev.coding += 1;
+          }
+          globalCountByDateContext.set(dateContextKey, prev);
         }
-        
-        const exam = examsMap.get(key);
+
+        const effectiveSec = req.student.isMaster
+          ? q.section
+          : (qIsGlobal ? (s.section || 'ALL') : q.section);
+        const groupKey = req.student.isMaster
+          ? `${dateContextKey}__${normalizeSection(q.section)}`
+          : dateContextKey;
+        const examId = `${dateOnly}_${q.department}_${effectiveSec}_${q.year}_${q.semester}`;
+        const normalizedExamDate = dateOnly !== 'no-date' ? dateOnly : q.exam_date;
+
+        if (!examsMap.has(groupKey)) {
+          examsMap.set(groupKey, {
+            id: examId,
+            department: q.department,
+            section: effectiveSec,
+            year: q.year,
+            semester: q.semester,
+            subject: 'Coding Assessment',
+            exam_date: normalizedExamDate,
+            time_limit: payload.timer || 60,
+            is_active: true,
+            question_count: 0,
+            coding_count: 0,
+            aptitude_count: 0,
+            _dateContextKey: dateContextKey,
+          });
+        } else if (!req.student.isMaster && !qIsGlobal && isGlobalSection(examsMap.get(groupKey).section)) {
+          // Prefer section-specific identifier & timer when both section and Global questions exist on the same date.
+          const existing = examsMap.get(groupKey);
+          existing.id = examId;
+          existing.section = q.section;
+          if (payload.timer) existing.time_limit = payload.timer;
+        }
+
+        const exam = examsMap.get(groupKey);
         exam.question_count += 1;
+        if (payload.kind === 'aptitude' || payload.questionCategory === 'aptitude') {
+          exam.aptitude_count += 1;
+        } else {
+          exam.coding_count += 1;
+        }
       } catch (e) {
         debugStats.parseErrors++;
       }
     });
 
-    console.log(`Stats for Coding Exams logic:`, debugStats);
-    if (examsMap.size === 0) {
-      console.log(`[DEBUG] No exams found for student ${req.student.rollNumber}. Checking a few raw questions...`);
-      const sample = questions.slice(0, 3).map(q => ({ id: q.id, dept: q.department, sec: q.section, date: q.exam_date }));
-      console.log(`Sample Questions:`, sample);
-    }
+    const exams = Array.from(examsMap.values())
+      .map((exam) => {
+        const { _dateContextKey, ...rest } = exam;
+        if (req.student.isMaster && !isGlobalSection(rest.section)) {
+          const gCounts = globalCountByDateContext.get(_dateContextKey);
+          if (gCounts) {
+            rest.question_count += gCounts.total;
+            rest.coding_count += gCounts.coding;
+            rest.aptitude_count += gCounts.aptitude;
+          }
+        }
+        return rest;
+      })
+      .sort((a, b) => new Date(b.exam_date || 0) - new Date(a.exam_date || 0));
 
-    const exams = Array.from(examsMap.values()).sort((a, b) => new Date(b.exam_date) - new Date(a.exam_date));
-    
+    console.log(`Stats for Coding Exams logic:`, debugStats);
     console.log("Returned Exam Tiles:", exams);
     console.log(`------------------------------------------------------------------------\n`);
 
@@ -758,7 +798,9 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
     const queryParams = isMaster ? [exam_id, student_id, created_at] : [exam_id, student_id];
 
     const [rows] = await db.query(
-      `SELECT cs.*, q.subject, q.question as question_raw
+      `SELECT cs.*, q.subject, q.question as question_raw,
+              q.question_type, q.options, q.option_a, q.option_b, q.option_c, q.option_d,
+              q.correct_option, q.correct_answer_index, q.accepted_answers, q.image_url
        FROM code_submissions cs
        JOIN questions q ON q.id = cs.question_id
        WHERE cs.exam_id = ? AND cs.student_id = ?${timeBucketClause}`,
@@ -769,8 +811,32 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
       const reconciled = reconcileSubmissionCounts(r, r.question_raw);
       let parsed = {};
       try { parsed = JSON.parse(r.question_raw); } catch {}
-      const { question_raw, ...rest } = reconciled;
-      return { ...rest, question: parsed };
+      const isAptitude = Boolean(reconciled.is_aptitude || String(r.language || '').toLowerCase() === 'aptitude' || parsed.kind === 'aptitude');
+      const effQ = {
+        ...r,
+        question_type: r.question_type || parsed.questionType || 'mcq',
+        options: r.options || parsed.options || null,
+        correct_answer_index: r.correct_answer_index ?? parsed.correctIndex ?? null,
+        accepted_answers: r.accepted_answers || parsed.acceptedAnswers || null,
+      };
+      const options = isAptitude ? getOptions(effQ) : [];
+      const correctIdx = isAptitude && effQ.question_type !== 'fill_blank' ? resolveCorrectIndex(effQ, options) : null;
+      const accepted = isAptitude && effQ.question_type === 'fill_blank' ? getAcceptedAnswers(effQ) : [];
+      const correctAnswerText = isAptitude
+        ? (effQ.question_type === 'fill_blank'
+            ? accepted.join(', ')
+            : (correctIdx != null ? `${'ABCD'[correctIdx] || correctIdx + 1}. ${options[correctIdx] || ''}` : (r.correct_option || '')))
+        : undefined;
+      const { question_raw, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, ...rest } = reconciled;
+      return {
+        ...rest,
+        is_aptitude: isAptitude,
+        question_type: isAptitude ? effQ.question_type : undefined,
+        options: isAptitude ? options : undefined,
+        correct_answer: correctAnswerText,
+        image_url: r.image_url || parsed.imageUrl || null,
+        question: parsed,
+      };
     });
 
     const examQuestions = await loadExamQuestions(db);

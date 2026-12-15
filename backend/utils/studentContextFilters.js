@@ -31,6 +31,16 @@ function normalizeSection(value) {
     .replace(/[^a-z0-9]/g, '');
 }
 
+function isGlobalSection(value) {
+  const norm = normalizeSection(value);
+  return norm === 'all' || norm === 'global';
+}
+
+function isWildcardContextValue(value) {
+  const norm = String(value || '').trim().toLowerCase();
+  return !norm || norm === 'all' || norm === 'global';
+}
+
 function matchesStudentContext(student, context = {}) {
   const dimensions = [
     ['department', normalizeDepartment],
@@ -40,7 +50,10 @@ function matchesStudentContext(student, context = {}) {
   ];
 
   return dimensions.every(([field, normalize]) => {
-    if (!context[field]) return true;
+    if (isWildcardContextValue(context[field])) return true;
+    if (field === 'section' && (isGlobalSection(context[field]) || isGlobalSection(student[field]))) {
+      return true;
+    }
     return normalize(student[field]) === normalize(context[field]);
   });
 }
@@ -51,4 +64,5 @@ module.exports = {
   normalizeYear,
   normalizeSemester,
   normalizeSection,
+  isGlobalSection,
 };

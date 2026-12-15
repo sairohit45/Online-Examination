@@ -3,13 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import { 
   Box, Button, Card, Typography, TextField, MenuItem, 
   FormControl, InputLabel, Select, IconButton, Switch, FormControlLabel,
-  Grid, Chip, Fade, Divider, Paper, CircularProgress, LinearProgress
+  Grid, Chip, Fade, Divider, Paper, CircularProgress, LinearProgress,
+  Radio, Tooltip
 } from '@mui/material';
 import { 
   Search as SearchIcon, Add as AddIcon, ArrowBack as BackIcon,
   Delete as DeleteIcon, Edit as EditIcon, PlayArrow as PlayIcon, 
   Shuffle as ShuffleIcon, AccessTime as TimeIcon, BarChart as BarChartIcon,
-  UploadFile as UploadIcon, AssignmentInd as AssignmentIndIcon, Close as CloseIcon
+  UploadFile as UploadIcon, AssignmentInd as AssignmentIndIcon, Close as CloseIcon,
+  Code as CodeIcon, Quiz as QuizIcon
 } from '@mui/icons-material';
 import { useAdmin } from '@/context/AdminContext';
 import { adminAPI, Question } from '@/lib/api';
@@ -17,6 +19,8 @@ import { useToast } from '@/hooks/use-toast';
 import { useLookupData } from '@/hooks/use-lookup-data';
 import AdminLayout from '@/components/layouts/AdminLayout';
 import QuestionForm, { ALL_LANG_OPTIONS, getLangLabel } from '@/components/admin/QuestionForm';
+import { ImageUpload } from '@/components/ImageUpload';
+import { parseAptitudeWordText, ParsedAptitudeQuestion } from '@/lib/aptitudeWordParser';
 import mammoth from 'mammoth';
 
 function normalizeExamDate(raw: unknown): string {
@@ -38,6 +42,15 @@ function normDept(v: unknown): string {
 
 function normSection(v: unknown): string {
   return String(v || '').replace(/^section\s+/i, '').replace(/[\s()]/g, '').toUpperCase();
+}
+
+function isGlobalSection(v: unknown): boolean {
+  const n = normSection(v);
+  return n === 'ALL' || n === 'GLOBAL';
+}
+
+function formatSectionDisplay(v: unknown): string {
+  return isGlobalSection(v) ? 'Global' : String(v || '');
 }
 
 function normYear(v: unknown): string {
@@ -67,6 +80,100 @@ function assertAdminApiSuccess(res: any, fallbackMessage: string) {
   }
 }
 
+function isAptitudeQuestion(q?: any, parsedPayload?: Record<string, any>): boolean {
+  const p = parsedPayload || (q ? safeParseQuestion(q.question) : {});
+  if (p.kind === 'aptitude' || p.questionCategory === 'aptitude') return true;
+  if (q?.question_type === 'fill_blank') return true;
+  return false;
+}
+
+function createEmptyAptitudeDraft(type: 'mcq' | 'fill_blank' = 'mcq'): ParsedAptitudeQuestion {
+  return {
+    id: Date.now() + Math.random(),
+    q: '',
+    questionType: type,
+    options: type === 'mcq' ? ['', '', '', ''] : [],
+    correctIndex: 0,
+    acceptedAnswers: type === 'fill_blank' ? [''] : [],
+    imageUrl: '',
+  };
+}
+
+function mapQuestionRowToAptitudeDraft(q: any, parsedPayload?: Record<string, any>): ParsedAptitudeQuestion {
+  const p = parsedPayload || safeParseQuestion(q?.question || '{}');
+  const qType: 'mcq' | 'fill_blank' =
+    q?.question_type === 'fill_blank' || p.questionType === 'fill_blank' ? 'fill_blank' : 'mcq';
+
+  let options: string[] = [];
+  if (qType === 'mcq') {
+    if (Array.isArray(q?.options) && q.options.length > 0) {
+      options = q.options.map((v: any) => String(v ?? ''));
+    } else if (Array.isArray(p.options) && p.options.length > 0) {
+      options = p.options.map((v: any) => String(v ?? ''));
+    } else {
+      options = [q?.option_a, q?.option_b, q?.option_c, q?.option_d]
+        .filter((v: any) => v != null && String(v).trim() !== '')
+        .map((v: any) => String(v));
+    }
+    if (options.length < 2) options = ['', '', '', ''];
+  }
+
+  let correctIndex = q?.correct_answer_index;
+  if (correctIndex == null && q?.correct_option) {
+    const idx = 'ABCD'.indexOf(String(q.correct_option).toUpperCase());
+    correctIndex = idx >= 0 ? idx : 0;
+  }
+  if (correctIndex == null || correctIndex < 0 || correctIndex >= options.length) {
+    correctIndex = 0;
+  }
+
+  let acceptedAnswers: string[] = [];
+  if (qType === 'fill_blank') {
+    if (Array.isArray(q?.accepted_answers) && q.accepted_answers.length > 0) {
+      acceptedAnswers = q.accepted_answers.map((v: any) => String(v ?? ''));
+    } else if (Array.isArray(p.acceptedAnswers) && p.acceptedAnswers.length > 0) {
+      acceptedAnswers = p.acceptedAnswers.map((v: any) => String(v ?? ''));
+    } else {
+      acceptedAnswers = [''];
+    }
+  }
+
+  return {
+    id: q?.id || Date.now(),
+    q: p.description || p.questionText || p.title || '',
+    questionType: qType,
+    options,
+    correctIndex,
+    acceptedAnswers,
+    imageUrl: q?.image_url || p.imageUrl || '',
+  };
+}
+
+function buildPreservedQuestionColumns(q: any, parsedPayload: Record<string, any>) {
+  if (!isAptitudeQuestion(q, parsedPayload)) {
+    return {
+      optionA: q.option_a || 'N/A',
+      optionB: q.option_b || 'N/A',
+      optionC: q.option_c || 'N/A',
+      optionD: q.option_d || 'N/A',
+      correctOption: q.correct_option || 'A',
+    };
+  }
+  const draft = mapQuestionRowToAptitudeDraft(q, parsedPayload);
+  return {
+    questionType: draft.questionType,
+    options: draft.questionType === 'mcq' ? draft.options : undefined,
+    correctIndex: draft.questionType === 'mcq' ? draft.correctIndex : undefined,
+    acceptedAnswers: draft.questionType === 'fill_blank' ? draft.acceptedAnswers : undefined,
+    optionA: draft.questionType === 'mcq' ? (draft.options[0] || '') : '',
+    optionB: draft.questionType === 'mcq' ? (draft.options[1] || '') : '',
+    optionC: draft.questionType === 'mcq' ? (draft.options[2] || '') : '',
+    optionD: draft.questionType === 'mcq' ? (draft.options[3] || '') : '',
+    correctOption: draft.questionType === 'mcq' ? ('ABCD'[draft.correctIndex] || 'A') : undefined,
+    imageUrl: draft.imageUrl || undefined,
+  };
+}
+
 export default function CodingExams() {
   const navigate = useNavigate();
   const { logout, isAuthenticated } = useAdmin();
@@ -81,7 +188,13 @@ export default function CodingExams() {
     return saved ? (parseInt(saved, 10) as any) : 1;
   });
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const aptitudeFileInputRef = useRef<HTMLInputElement>(null);
   const [isParsing, setIsParsing] = useState(false);
+  const [step3Mode, setStep3Mode] = useState<'coding' | 'aptitude'>('coding');
+  const [aptitudeTopic, setAptitudeTopic] = useState<string>('Aptitude');
+  const [aptitudeDrafts, setAptitudeDrafts] = useState<ParsedAptitudeQuestion[]>([
+    createEmptyAptitudeDraft('mcq'),
+  ]);
 
   // Global Context & Settings
   const [examContext, setExamContext] = useState(() => {
@@ -147,7 +260,7 @@ export default function CodingExams() {
 
   // --- ACTIONS ---
 
-  const handleSearch = async (overrideContext?: typeof examContext) => {
+  const handleSearch = async (overrideContext?: typeof examContext, preserveStep = false) => {
     const ctx = overrideContext || examContext;
     const isCtxComplete = Boolean(ctx.date && ctx.dept && ctx.year && ctx.sem && ctx.sec && ctx.lang);
     if (!isCtxComplete) {
@@ -160,23 +273,36 @@ export default function CodingExams() {
       const data = await adminAPI.getQuestions();
       if (Array.isArray(data)) {
         const ctxLang = String(ctx.lang || 'any').toLowerCase();
+        const isSearchingGlobal = isGlobalSection(ctx.sec);
         let filtered = data.filter(q => {
           try {
             const parsed = JSON.parse(q.question);
-            if (!parsed.description && !parsed.title) return false;
+            const qIsAptitude = isAptitudeQuestion(q, parsed);
+            if (!qIsAptitude && !parsed.description && !parsed.title) return false;
+            if (qIsAptitude && !parsed.description && !parsed.questionText && !parsed.title) return false;
             if (parsed.usageType && parsed.usageType !== 'exam' && !q.exam_date) return false;
 
             if (normDept(q.department) !== normDept(ctx.dept)) return false;
             if (normYear(q.year) !== normYear(ctx.year)) return false;
             if (normSem(q.semester) !== normSem(ctx.sem)) return false;
-            if (normSection(q.section) !== normSection(ctx.sec)) return false;
 
-            const qLang = String(parsed.programmingLanguage || 'any').toLowerCase();
-            if (ctxLang !== 'any' && qLang !== 'any' && qLang !== ctxLang) return false;
+            const qIsGlobal = isGlobalSection(q.section);
+            if (isSearchingGlobal) {
+              if (!qIsGlobal) return false;
+            } else if (!qIsGlobal && normSection(q.section) !== normSection(ctx.sec)) {
+              return false;
+            }
 
-            if (q.exam_date) {
-              const qDate = normalizeExamDate(q.exam_date);
-              if (qDate && qDate !== ctx.date) return false;
+            if (!qIsAptitude) {
+              const qLang = String(parsed.programmingLanguage || 'any').toLowerCase();
+              if (ctxLang !== 'any' && qLang !== 'any' && qLang !== ctxLang) return false;
+            }
+
+            const qDate = normalizeExamDate(q.exam_date);
+            if (qIsGlobal) {
+              if (!qDate || qDate !== ctx.date) return false;
+            } else if (q.exam_date && qDate && qDate !== ctx.date) {
+              return false;
             }
             return true;
           } catch {
@@ -188,11 +314,12 @@ export default function CodingExams() {
 
         if (filtered.length === 0) {
           // No items found -> Step 2
-          setStep(2);
+          if (!preserveStep) setStep(2);
         } else {
           // Items found -> Step 4
-          // Inherit the global setting from the first item
-          const firstPayload = safeParseQuestion(filtered[0].question);
+          // Inherit global settings, preferring section-specific settings when both exist
+          const settingsSource = filtered.find(q => !isGlobalSection(q.section)) || filtered[0];
+          const firstPayload = safeParseQuestion(settingsSource.question);
           setExamSettings({
             isLive: firstPayload.isActive || false,
             shuffleLogic: firstPayload.shuffleLogic || false,
@@ -201,7 +328,7 @@ export default function CodingExams() {
             enableCopyPaste: firstPayload.enableCopyPaste || false,
             autoSubmitTabSwitch: firstPayload.autoSubmitTabSwitch || false
           });
-          setStep(4);
+          if (!preserveStep) setStep(4);
         }
       }
     } catch {
@@ -211,13 +338,40 @@ export default function CodingExams() {
     }
   };
 
+  const openAddCodingQuestion = () => {
+    setSelectedQuestion(null);
+    setStep3Mode('coding');
+    setStep(3);
+  };
+
+  const openAddAptitudeQuestion = () => {
+    setSelectedQuestion(null);
+    setAptitudeTopic('Aptitude');
+    setAptitudeDrafts([createEmptyAptitudeDraft('mcq')]);
+    setStep3Mode('aptitude');
+    setStep(3);
+  };
+
   const handleEdit = (q: Question) => {
+    const parsed = safeParseQuestion(q.question);
     setSelectedQuestion(q);
+    if (isAptitudeQuestion(q, parsed)) {
+      setAptitudeTopic(q.subject || 'Aptitude');
+      setAptitudeDrafts([mapQuestionRowToAptitudeDraft(q, parsed)]);
+      setStep3Mode('aptitude');
+    } else {
+      setStep3Mode('coding');
+    }
     setStep(3);
   };
 
   const handleDelete = async (id: number) => {
-    if (!confirm('Are you certain you want to delete this specific question from the exam?')) return;
+    const targetQ = questions.find(q => q.id === id);
+    const confirmMsg =
+      targetQ && isGlobalSection(targetQ.section) && !isGlobalSection(examContext.sec)
+        ? 'This is a GLOBAL question shared across all sections on this date. Deleting it will remove it from every section. Continue?'
+        : 'Are you certain you want to delete this specific question from the exam?';
+    if (!confirm(confirmMsg)) return;
     try {
       await adminAPI.deleteQuestion(id);
       toast({ title: 'Deleted', description: 'Question removed.' });
@@ -237,9 +391,18 @@ export default function CodingExams() {
   const applySettingsToAll = async (newSettings: typeof examSettings) => {
     setLoading(true);
     setExamSettings(newSettings);
-    
+
+    const viewingSpecificSection = !isGlobalSection(examContext.sec);
+    const sectionScoped = viewingSpecificSection
+      ? questions.filter(q => !isGlobalSection(q.section))
+      : questions;
+    const targetQs = viewingSpecificSection && sectionScoped.length > 0 ? sectionScoped : questions;
+    const skippedGlobalCount = questions.length - targetQs.length;
+    const updatingOnlyGlobalFromSection =
+      viewingSpecificSection && sectionScoped.length === 0 && targetQs.some(q => isGlobalSection(q.section));
+
     try {
-      const results = await Promise.all(questions.map(q => {
+      const results = await Promise.all(targetQs.map(q => {
         let parsed = safeParseQuestion(q.question);
         parsed.isActive = newSettings.isLive;
         parsed.shuffleLogic = newSettings.shuffleLogic;
@@ -256,15 +419,21 @@ export default function CodingExams() {
           semester: q.semester, 
           subject: q.subject,
           question: JSON.stringify(parsed), 
-          optionA: 'N/A', optionB: 'N/A', optionC: 'N/A', optionD: 'N/A', 
-          correctOption: 'A',
+          ...buildPreservedQuestionColumns(q, parsed),
           timer: newSettings.timer,
-          examDate: examContext.date
+          examDate: normalizeExamDate(q.exam_date) || examContext.date
         };
         return adminAPI.updateQuestion(q.id, payload);
       }));
       results.forEach(r => assertAdminApiSuccess(r, 'Failed to apply settings.'));
-      toast({ title: 'Settings Applied', description: 'All questions in this exam profile have been updated with the new settings.' });
+      toast({
+        title: 'Settings Applied',
+        description: skippedGlobalCount > 0
+          ? `Updated ${targetQs.length} section-specific question(s); ${skippedGlobalCount} shared Global question(s) were left unchanged (select Section Global to edit them).`
+          : updatingOnlyGlobalFromSection
+          ? `Updated ${targetQs.length} shared Global question(s); changes apply across all sections on ${examContext.date}.`
+          : 'All questions in this exam profile have been updated with the new settings.'
+      });
     } catch {
       toast({ title: 'Error', description: 'Failed to apply global settings.', variant: 'destructive' });
     } finally {
@@ -368,6 +537,7 @@ export default function CodingExams() {
   const saveStudentAssignments = async () => {
       setLoading(true);
       try {
+          const rosterRolls = new Set(studentsList.map(s => String(s.roll_number || '').trim().toUpperCase()));
           const results = await Promise.all(questions.map(q => {
              const parsed = safeParseQuestion(q.question);
              
@@ -378,8 +548,16 @@ export default function CodingExams() {
                      newAssigned.push(roll.toUpperCase());
                  }
              });
+
+             const prevAssigned = Array.isArray(parsed.assignedStudents)
+               ? parsed.assignedStudents.map((r: any) => String(r || '').trim().toUpperCase()).filter(Boolean)
+               : [];
+             const preservedOtherSections =
+               isGlobalSection(q.section) && !isGlobalSection(examContext.sec)
+                 ? prevAssigned.filter((roll: string) => !rosterRolls.has(roll))
+                 : [];
              
-             parsed.assignedStudents = newAssigned;
+             parsed.assignedStudents = Array.from(new Set([...preservedOtherSections, ...newAssigned]));
              
              const payload = {
                  department: q.department,
@@ -388,13 +566,9 @@ export default function CodingExams() {
                  semester: q.semester,
                  subject: q.subject,
                  question: JSON.stringify(parsed),
-                 optionA: q.option_a || 'N/A',
-                 optionB: q.option_b || 'N/A',
-                 optionC: q.option_c || 'N/A',
-                 optionD: q.option_d || 'N/A',
-                 correctOption: q.correct_option || 'A',
+                 ...buildPreservedQuestionColumns(q, parsed),
                  timer: (q as any).time_limit || 60,
-                 examDate: examContext.date
+                 examDate: normalizeExamDate(q.exam_date) || examContext.date
              };
              return adminAPI.updateQuestion(q.id, payload as any);
           }));
@@ -431,16 +605,16 @@ export default function CodingExams() {
     const stringifiedModifiedPayload = JSON.stringify(parsedPayload);
     
     const dbPayload = {
-        department: examContext.dept, 
-        section: examContext.sec, 
-        year: examContext.year, 
-        semester: examContext.sem, 
+        department: selectedQuestion ? selectedQuestion.department : examContext.dept, 
+        section: selectedQuestion ? selectedQuestion.section : examContext.sec, 
+        year: selectedQuestion ? selectedQuestion.year : examContext.year, 
+        semester: selectedQuestion ? selectedQuestion.semester : examContext.sem, 
         subject: rawFormData?.topic || 'Coding', // Extracted Topic name from step 3
         question: stringifiedModifiedPayload, 
         optionA: 'N/A', optionB: 'N/A', optionC: 'N/A', optionD: 'N/A', 
         correctOption: 'A',
         timer: examSettings.timer,
-        examDate: examContext.date
+        examDate: (selectedQuestion ? normalizeExamDate(selectedQuestion.exam_date) : '') || examContext.date
     };
 
     try {
@@ -613,6 +787,318 @@ export default function CodingExams() {
     }
   };
 
+  const updateAptitudeDraft = (draftId: number, field: string, value: any) => {
+    setAptitudeDrafts((prev) => prev.map((d) => (d.id === draftId ? { ...d, [field]: value } : d)));
+  };
+
+  const handleAddAptitudeDraftOption = (draftId: number) => {
+    setAptitudeDrafts((prev) =>
+      prev.map((d) => (d.id === draftId && d.options.length < 4 ? { ...d, options: [...d.options, ''] } : d))
+    );
+  };
+
+  const handleDeleteAptitudeDraftOption = (draftId: number, optIdx: number) => {
+    setAptitudeDrafts((prev) =>
+      prev.map((d) => {
+        if (d.id !== draftId || d.options.length <= 2) return d;
+        const nextOptions = d.options.filter((_, idx) => idx !== optIdx);
+        const nextCorrect = d.correctIndex >= nextOptions.length ? nextOptions.length - 1 : d.correctIndex;
+        return { ...d, options: nextOptions, correctIndex: nextCorrect };
+      })
+    );
+  };
+
+  const handleAddAptitudeDraftSlot = (type: 'mcq' | 'fill_blank') => {
+    setAptitudeDrafts((prev) => [...prev, createEmptyAptitudeDraft(type)]);
+  };
+
+  const handleRemoveAptitudeDraftSlot = (draftId: number) => {
+    setAptitudeDrafts((prev) => (prev.length <= 1 ? prev : prev.filter((d) => d.id !== draftId)));
+  };
+
+  const buildAptitudeDbPayload = (qObj: ParsedAptitudeQuestion, existingRow?: Question | null) => {
+    const cleanText = qObj.q.trim();
+    const shortTitle = cleanText.length > 72 ? `${cleanText.slice(0, 69)}...` : cleanText;
+    const oldParsed = existingRow ? safeParseQuestion(existingRow.question) : {};
+    const qType: 'mcq' | 'fill_blank' = qObj.questionType === 'fill_blank' ? 'fill_blank' : 'mcq';
+    const cleanOptions = qType === 'mcq' ? qObj.options.map((opt) => opt.trim()) : [];
+    const safeCorrectIndex = qType === 'mcq'
+      ? Math.min(Math.max(Number(qObj.correctIndex) || 0, 0), Math.max(cleanOptions.length - 1, 0))
+      : undefined;
+    const cleanAccepted = qType === 'fill_blank'
+      ? qObj.acceptedAnswers.map((a) => a.trim()).filter(Boolean)
+      : undefined;
+
+    const parsedPayload = {
+      usageType: 'exam',
+      kind: 'aptitude',
+      questionCategory: 'aptitude',
+      questionType: qType,
+      title: shortTitle || 'Aptitude Question',
+      description: cleanText,
+      questionText: cleanText,
+      options: cleanOptions,
+      imageUrl: qObj.imageUrl || '',
+      programmingLanguage: 'any',
+      isActive: examSettings.isLive,
+      shuffleLogic: examSettings.shuffleLogic,
+      timer: examSettings.timer,
+      showPrev: examSettings.showPrev,
+      enableCopyPaste: examSettings.enableCopyPaste,
+      autoSubmitTabSwitch: examSettings.autoSubmitTabSwitch,
+      assignedStudents: Array.isArray(oldParsed.assignedStudents) ? oldParsed.assignedStudents : [],
+    };
+
+    const optA = qType === 'mcq' ? (cleanOptions[0] || '') : '';
+    const optB = qType === 'mcq' ? (cleanOptions[1] || '') : '';
+    const optC = qType === 'mcq' ? (cleanOptions[2] || '') : '';
+    const optD = qType === 'mcq' ? (cleanOptions[3] || '') : '';
+    const correctOpt = qType === 'mcq' ? ('ABCD'[safeCorrectIndex ?? 0] || 'A') : undefined;
+
+    return {
+      department: existingRow ? existingRow.department : examContext.dept,
+      section: existingRow ? existingRow.section : examContext.sec,
+      year: existingRow ? existingRow.year : examContext.year,
+      semester: existingRow ? existingRow.semester : examContext.sem,
+      subject: aptitudeTopic.trim() || existingRow?.subject || 'Aptitude',
+      question: JSON.stringify(parsedPayload),
+      questionType: qType,
+      options: qType === 'mcq' ? cleanOptions : undefined,
+      correctIndex: safeCorrectIndex,
+      acceptedAnswers: cleanAccepted,
+      optionA: optA,
+      optionB: optB,
+      optionC: optC,
+      optionD: optD,
+      correctOption: correctOpt,
+      imageUrl: qObj.imageUrl || undefined,
+      timer: examSettings.timer,
+      examDate: (existingRow ? normalizeExamDate(existingRow.exam_date) : '') || examContext.date,
+    };
+  };
+
+  const validateAptitudeDrafts = (drafts: ParsedAptitudeQuestion[]): string | null => {
+    for (let i = 0; i < drafts.length; i++) {
+      const qObj = drafts[i];
+      const prefix = drafts.length > 1 ? `Question ${i + 1}: ` : '';
+      if (!qObj.q || !qObj.q.trim()) {
+        return `${prefix}Please enter the question text.`;
+      }
+      if (qObj.questionType === 'mcq') {
+        if (!qObj.options || qObj.options.length < 2) {
+          return `${prefix}Please provide at least two options.`;
+        }
+        if (qObj.options.some((opt) => !opt || !opt.trim())) {
+          return `${prefix}Please fill in all options or remove unused option fields.`;
+        }
+      } else {
+        const cleanAccepted = (qObj.acceptedAnswers || []).map((a) => a.trim()).filter(Boolean);
+        if (cleanAccepted.length === 0) {
+          return `${prefix}Please enter at least one accepted answer.`;
+        }
+      }
+    }
+    return null;
+  };
+
+  const handleSaveAptitudeQuestions = async (addMoreAfter = false) => {
+    const validationErr = validateAptitudeDrafts(aptitudeDrafts);
+    if (validationErr) {
+      toast({ title: 'Incomplete Question', description: validationErr, variant: 'destructive' });
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (selectedQuestion) {
+        const dbPayload = buildAptitudeDbPayload(aptitudeDrafts[0], selectedQuestion);
+        const res = await adminAPI.updateQuestion(selectedQuestion.id, dbPayload);
+        assertAdminApiSuccess(res, 'Failed to update aptitude question.');
+        toast({ title: 'Aptitude Question Updated', description: 'Question changes saved to the exam.' });
+        setSelectedQuestion(null);
+        await handleSearch();
+        return;
+      }
+
+      for (const draft of aptitudeDrafts) {
+        const dbPayload = buildAptitudeDbPayload(draft, null);
+        const res = await adminAPI.addQuestion(dbPayload);
+        assertAdminApiSuccess(res, 'Failed to save aptitude question.');
+      }
+
+      toast({
+        title: 'Aptitude Saved',
+        description: `${aptitudeDrafts.length} aptitude question(s) added to this exam.`,
+      });
+
+      if (addMoreAfter) {
+        const lastType = aptitudeDrafts[aptitudeDrafts.length - 1]?.questionType || 'mcq';
+        setAptitudeDrafts([createEmptyAptitudeDraft(lastType)]);
+        await handleSearch(undefined, true);
+      } else {
+        setAptitudeDrafts([createEmptyAptitudeDraft('mcq')]);
+        await handleSearch();
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Save Failed',
+        description: err?.message || 'Failed to save aptitude question(s).',
+        variant: 'destructive',
+      });
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAptitudeWordUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.name.toLowerCase().endsWith('.doc') && !file.name.toLowerCase().endsWith('.docx')) {
+      return toast({ title: 'Invalid File', description: 'Please upload a .doc or .docx file', variant: 'destructive' });
+    }
+
+    setIsParsing(true);
+    toast({ title: 'Importing Aptitude Questions', description: 'Extracting aptitude questions from Word Document...' });
+
+    try {
+      const arrayBuffer = await file.arrayBuffer();
+      const result = await mammoth.extractRawText({ arrayBuffer });
+      const text = result.value;
+
+      if (!text.trim()) {
+        throw new Error('Word document appears to be empty.');
+      }
+
+      const extracted = parseAptitudeWordText(text);
+      if (extracted.length === 0) {
+        throw new Error('No aptitude questions found. Use "Q1." / "1.", options "A)"–"D)", and "Answer: A".');
+      }
+
+      toast({ title: 'Saving Aptitude Questions', description: `Extracted ${extracted.length} question(s). Saving to database...` });
+
+      let savedCount = 0;
+      let failCount = 0;
+      for (const qObj of extracted) {
+        try {
+          const dbPayload = buildAptitudeDbPayload(qObj, null);
+          const addRes = await adminAPI.addQuestion(dbPayload);
+          assertAdminApiSuccess(addRes, 'Failed to save imported aptitude question');
+          savedCount++;
+        } catch {
+          failCount++;
+        }
+      }
+
+      await handleSearch();
+      toast({
+        title: 'Aptitude Import Complete',
+        description: `${savedCount} aptitude question(s) saved${failCount > 0 ? `, ${failCount} failed` : ''}.`,
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Import Failed',
+        description: err?.message || 'Failed to parse aptitude Word document',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsParsing(false);
+      if (aptitudeFileInputRef.current) aptitudeFileInputRef.current.value = '';
+    }
+  };
+
+  const renderCreationActionButtons = (compact = false) => (
+    <Box
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(220px, 1fr))', lg: 'repeat(4, minmax(200px, 1fr))' },
+        gap: compact ? 2 : 2.5,
+        maxWidth: 1120,
+        mx: 'auto',
+        width: '100%',
+      }}
+    >
+      <Button
+        variant="outlined"
+        color="primary"
+        size="large"
+        onClick={() => fileInputRef.current?.click()}
+        disabled={isParsing || loading}
+        startIcon={<UploadIcon />}
+        sx={{
+          py: compact ? 1.5 : 2,
+          px: 2.5,
+          borderRadius: 3,
+          fontWeight: 700,
+          borderWidth: 2,
+          textTransform: 'none',
+          '&:hover': { borderWidth: 2 },
+        }}
+      >
+        {isParsing ? 'Importing...' : 'Import Word for Coding Exams'}
+      </Button>
+
+      <Button
+        variant="contained"
+        color="secondary"
+        size="large"
+        onClick={openAddCodingQuestion}
+        disabled={loading}
+        startIcon={<CodeIcon />}
+        sx={{
+          py: compact ? 1.5 : 2,
+          px: 2.5,
+          borderRadius: 3,
+          fontWeight: 700,
+          textTransform: 'none',
+          backgroundImage: 'linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%)',
+          boxShadow: '0 8px 20px -5px rgba(59, 130, 246, 0.45)',
+        }}
+      >
+        Add Coding Questions
+      </Button>
+
+      <Button
+        variant="outlined"
+        color="secondary"
+        size="large"
+        onClick={() => aptitudeFileInputRef.current?.click()}
+        disabled={isParsing || loading}
+        startIcon={<UploadIcon />}
+        sx={{
+          py: compact ? 1.5 : 2,
+          px: 2.5,
+          borderRadius: 3,
+          fontWeight: 700,
+          borderWidth: 2,
+          textTransform: 'none',
+          '&:hover': { borderWidth: 2 },
+        }}
+      >
+        {isParsing ? 'Importing...' : 'Import Word for Aptitude'}
+      </Button>
+
+      <Button
+        variant="contained"
+        size="large"
+        onClick={openAddAptitudeQuestion}
+        disabled={loading}
+        startIcon={<QuizIcon />}
+        sx={{
+          py: compact ? 1.5 : 2,
+          px: 2.5,
+          borderRadius: 3,
+          fontWeight: 700,
+          color: '#fff',
+          textTransform: 'none',
+          backgroundImage: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+          boxShadow: '0 8px 20px -5px rgba(16, 185, 129, 0.45)',
+        }}
+      >
+        Add Aptitude Questions
+      </Button>
+    </Box>
+  );
+
 
   // --- RENDERING --- //
 
@@ -651,6 +1137,7 @@ export default function CodingExams() {
 
       <Box sx={{ position: 'relative' }}>
         <input type="file" ref={fileInputRef} accept=".doc,.docx" style={{ display: 'none' }} onChange={handleWordUpload} />
+        <input type="file" ref={aptitudeFileInputRef} accept=".doc,.docx" style={{ display: 'none' }} onChange={handleAptitudeWordUpload} />
           
         {/* STEP 1: SEARCH & FILTER */}
         {step === 1 && (
@@ -694,6 +1181,7 @@ export default function CodingExams() {
                   <FormControl fullWidth>
                       <InputLabel>Section *</InputLabel>
                       <Select value={examContext.sec} label="Section *" onChange={e => setExamContext({...examContext, sec: e.target.value})}>
+                          <MenuItem value="ALL">Global</MenuItem>
                           {sections.map(s => <MenuItem key={s.value} value={s.value}>{s.label}</MenuItem>)}
                       </Select>
                   </FormControl>
@@ -735,36 +1223,17 @@ export default function CodingExams() {
                 <Chip color="primary" variant="outlined" label={`Target: ${examContext.date}`} />
                 <Chip color="primary" variant="outlined" label={`Dept: ${examContext.dept}`} />
                 <Chip color="primary" variant="outlined" label={`Y: ${examContext.year} / S: ${examContext.sem}`} />
-                <Chip color="primary" variant="outlined" label={`Sec: ${examContext.sec}`} />
+                <Chip color="primary" variant="outlined" label={`Sec: ${formatSectionDisplay(examContext.sec)}`} />
               </Box>
               <Typography variant="h4" sx={{ fontWeight: 800, color: 'text.primary', mb: 2 }}>
                 No Exam Configured Yet
               </Typography>
-              <Typography variant="body1" sx={{ color: 'text.secondary', maxWidth: 600, mx: 'auto', mb: 5 }}>
-                Your selected parameters have no active questions. Begin constructing this new coding sequence by adding your first challenge.
+              <Typography variant="body1" sx={{ color: 'text.secondary', maxWidth: 680, mx: 'auto', mb: 5 }}>
+                Your selected parameters have no active questions. Import or add coding or aptitude questions below to start building this exam.
               </Typography>
               
               {isParsing && <LinearProgress sx={{ mb: 3, maxWidth: 400, mx: 'auto', borderRadius: '4px' }} color="primary" />}
-              <Box sx={{ display: 'flex', justifyContent: 'center', gap: 3, flexWrap: 'wrap' }}>
-                <Button 
-                  variant="outlined" color="primary" size="large" 
-                  onClick={() => fileInputRef.current?.click()} 
-                  disabled={isParsing}
-                  startIcon={<UploadIcon fontSize="medium" />} 
-                  sx={{ px: 6, py: 2, fontSize: '1.1rem', borderRadius: 3, fontWeight: 700, borderWidth: 2, '&:hover': { borderWidth: 2 } }}
-                >
-                    {isParsing ? 'Importing...' : 'Import from Word'}
-                </Button>
-
-                <Button 
-                  variant="contained" color="secondary" size="large" 
-                  onClick={() => { setSelectedQuestion(null); setStep(3); }} 
-                  startIcon={<AddIcon fontSize="medium" />} 
-                  sx={{ px: 6, py: 2, fontSize: '1.1rem', borderRadius: 3, backgroundImage: 'linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%)', boxShadow: '0 10px 25px -5px rgba(59, 130, 246, 0.5)' }}
-                >
-                    Add First Question
-                </Button>
-              </Box>
+              {renderCreationActionButtons(false)}
             </Box>
           </Fade>
         )}
@@ -774,18 +1243,240 @@ export default function CodingExams() {
           <Fade in={step === 3}>
             <Box>
                <Typography variant="body2" sx={{ color: 'text.secondary', mb: 2, fontWeight: 700 }}>
-                 Adding to Context: {examContext.date} | {examContext.dept} | {examContext.year}-{examContext.sem} | Sec {examContext.sec}
+                 Adding to Context: {examContext.date} | {examContext.dept} | {examContext.year}-{examContext.sem} | {isGlobalSection(examContext.sec) ? 'Global (All Sections)' : `Sec ${examContext.sec}`}
                </Typography>
-               <QuestionForm 
-                  onSave={handleSaveQuestion}
-                  onCancel={() => {
-                    if (questions.length > 0) setStep(4);
-                    else setStep(2);
-                  }}
-                  isLoading={loading}
-                  initialData={step3InitialData}
-                  editId={selectedQuestion ? selectedQuestion.id : null}
-                />
+               {step3Mode === 'coding' ? (
+                 <QuestionForm 
+                    onSave={handleSaveQuestion}
+                    onCancel={() => {
+                      if (questions.length > 0) setStep(4);
+                      else setStep(2);
+                    }}
+                    isLoading={loading}
+                    initialData={step3InitialData}
+                    editId={selectedQuestion ? selectedQuestion.id : null}
+                 />
+               ) : (
+                 <Card className="glass" sx={{ p: { xs: 2.5, md: 4 }, borderRadius: 4, borderColor: 'divider' }}>
+                   <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 3 }}>
+                     <Box>
+                       <Typography variant="h6" sx={{ fontWeight: 800, color: '#10b981' }}>
+                         {selectedQuestion ? 'Edit Aptitude Question' : 'Add Aptitude Questions'}
+                       </Typography>
+                       <Typography variant="body2" color="text.secondary">
+                         Create Multiple Choice (MCQ) or Fill-in-the-Blank aptitude questions just like Quiz Exams.
+                       </Typography>
+                     </Box>
+                     <TextField
+                       size="small"
+                       label="Topic / Section Title"
+                       value={aptitudeTopic}
+                       onChange={(e) => setAptitudeTopic(e.target.value)}
+                       placeholder="e.g. Aptitude, Logical Reasoning"
+                       sx={{ minWidth: 240 }}
+                     />
+                   </Box>
+
+                   <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+                     {aptitudeDrafts.map((qObj, draftIdx) => (
+                       <Card key={qObj.id} variant="outlined" sx={{ p: 3, borderRadius: 3, bgcolor: 'background.paper' }}>
+                         <Box sx={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'center', gap: 2, mb: 2.5 }}>
+                           <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
+                             <Chip
+                               size="small"
+                               label={`Question ${draftIdx + 1}`}
+                               color="secondary"
+                               sx={{ fontWeight: 800 }}
+                             />
+                             <FormControl size="small" sx={{ minWidth: 220 }}>
+                               <InputLabel>Question Type</InputLabel>
+                               <Select
+                                 label="Question Type"
+                                 value={qObj.questionType}
+                                 onChange={(e) => {
+                                   const nextType = e.target.value as 'mcq' | 'fill_blank';
+                                   setAptitudeDrafts((prev) =>
+                                     prev.map((d) =>
+                                       d.id !== qObj.id
+                                         ? d
+                                         : {
+                                             ...d,
+                                             questionType: nextType,
+                                             options: nextType === 'mcq' ? (d.options.length >= 2 ? d.options : ['', '', '', '']) : [],
+                                             acceptedAnswers: nextType === 'fill_blank' ? (d.acceptedAnswers.length > 0 ? d.acceptedAnswers : ['']) : [],
+                                           }
+                                     )
+                                   );
+                                 }}
+                               >
+                                 <MenuItem value="mcq">Multiple Choice (MCQ)</MenuItem>
+                                 <MenuItem value="fill_blank">Fill in the Blanks</MenuItem>
+                               </Select>
+                             </FormControl>
+                           </Box>
+                           {!selectedQuestion && aptitudeDrafts.length > 1 && (
+                             <IconButton
+                               color="error"
+                               size="small"
+                               onClick={() => handleRemoveAptitudeDraftSlot(qObj.id)}
+                               title="Remove question unit"
+                             >
+                               <DeleteIcon fontSize="small" />
+                             </IconButton>
+                           )}
+                         </Box>
+
+                         <TextField
+                           fullWidth
+                           minRows={3}
+                           multiline
+                           label="Question Text *"
+                           placeholder="Enter your aptitude question here..."
+                           sx={{ mb: 3 }}
+                           value={qObj.q}
+                           onChange={(e) => updateAptitudeDraft(qObj.id, 'q', e.target.value)}
+                         />
+
+                         <Box sx={{ mb: 3 }}>
+                           <ImageUpload
+                             value={qObj.imageUrl}
+                             onChange={(url) => updateAptitudeDraft(qObj.id, 'imageUrl', url || '')}
+                             label="Question Image (Optional)"
+                           />
+                         </Box>
+
+                         {qObj.questionType === 'fill_blank' ? (
+                           <TextField
+                             fullWidth
+                             size="small"
+                             label="Accepted Answer(s) (comma-separated if multiple) *"
+                             placeholder="e.g. 42, forty two"
+                             value={(qObj.acceptedAnswers || []).join(', ')}
+                             onChange={(e) => {
+                               const list = e.target.value.split(',').map((s) => s.trim());
+                               updateAptitudeDraft(qObj.id, 'acceptedAnswers', list);
+                             }}
+                           />
+                         ) : (
+                           <Box>
+                             <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 700, display: 'block', mb: 1.5 }}>
+                               Select the radio button next to the correct option:
+                             </Typography>
+                             <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2, mb: 1.5 }}>
+                               {(qObj.options || []).map((optText, optIdx) => (
+                                 <Box key={optIdx} sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                   <Tooltip title="Mark as correct answer">
+                                     <Radio
+                                       checked={qObj.correctIndex === optIdx}
+                                       onChange={() => updateAptitudeDraft(qObj.id, 'correctIndex', optIdx)}
+                                       sx={{
+                                         color: qObj.correctIndex === optIdx ? '#10B981 !important' : 'inherit',
+                                         '&.Mui-checked': { color: '#10B981 !important' },
+                                       }}
+                                     />
+                                   </Tooltip>
+                                   <TextField
+                                     fullWidth
+                                     size="small"
+                                     label={`Option ${String.fromCharCode(65 + optIdx)} *`}
+                                     value={optText}
+                                     onChange={(e) => {
+                                       const nextOpts = [...qObj.options];
+                                       nextOpts[optIdx] = e.target.value;
+                                       updateAptitudeDraft(qObj.id, 'options', nextOpts);
+                                     }}
+                                   />
+                                   {qObj.options.length > 2 && (
+                                     <Tooltip title="Delete Option">
+                                       <IconButton
+                                         size="small"
+                                         color="error"
+                                         onClick={() => handleDeleteAptitudeDraftOption(qObj.id, optIdx)}
+                                       >
+                                         <DeleteIcon fontSize="small" />
+                                       </IconButton>
+                                     </Tooltip>
+                                   )}
+                                 </Box>
+                               ))}
+                             </Box>
+                             {qObj.options.length < 4 && (
+                               <Button
+                                 variant="text"
+                                 size="small"
+                                 startIcon={<AddIcon />}
+                                 onClick={() => handleAddAptitudeDraftOption(qObj.id)}
+                                 sx={{ fontWeight: 700, textTransform: 'none' }}
+                               >
+                                 Add Option
+                               </Button>
+                             )}
+                           </Box>
+                         )}
+                       </Card>
+                     ))}
+                   </Box>
+
+                   {!selectedQuestion && (
+                     <Box sx={{ display: 'flex', gap: 2, mt: 3, flexWrap: 'wrap' }}>
+                       <Button
+                         variant="outlined"
+                         startIcon={<AddIcon />}
+                         onClick={() => handleAddAptitudeDraftSlot('mcq')}
+                         sx={{ flex: 1, minWidth: 220, py: 1.5, borderRadius: 2, borderStyle: 'dashed', fontWeight: 700 }}
+                       >
+                         Add Multiple Choice Question
+                       </Button>
+                       <Button
+                         variant="outlined"
+                         startIcon={<AddIcon />}
+                         onClick={() => handleAddAptitudeDraftSlot('fill_blank')}
+                         sx={{ flex: 1, minWidth: 220, py: 1.5, borderRadius: 2, borderStyle: 'dashed', fontWeight: 700 }}
+                       >
+                         Add Fill in the Blanks
+                       </Button>
+                     </Box>
+                   )}
+
+                   <Box sx={{ display: 'flex', justifyContent: 'flex-end', gap: 2, mt: 4, pt: 3, borderTop: '1px solid', borderColor: 'divider', flexWrap: 'wrap' }}>
+                     <Button
+                       variant="outlined"
+                       disabled={loading}
+                       onClick={() => {
+                         setSelectedQuestion(null);
+                         if (questions.length > 0) setStep(4);
+                         else setStep(2);
+                       }}
+                     >
+                       Cancel
+                     </Button>
+                     {!selectedQuestion && (
+                       <Button
+                         variant="outlined"
+                         color="secondary"
+                         disabled={loading}
+                         onClick={() => handleSaveAptitudeQuestions(true)}
+                         sx={{ fontWeight: 700 }}
+                       >
+                         {loading ? 'Saving...' : 'Save & Add Next'}
+                       </Button>
+                     )}
+                     <Button
+                       variant="contained"
+                       disabled={loading}
+                       onClick={() => handleSaveAptitudeQuestions(false)}
+                       sx={{
+                         px: 4,
+                         fontWeight: 700,
+                         color: '#fff',
+                         backgroundImage: 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
+                       }}
+                     >
+                       {loading ? 'Saving...' : selectedQuestion ? 'Update Aptitude Question' : 'Save & Finish'}
+                     </Button>
+                   </Box>
+                 </Card>
+               )}
             </Box>
           </Fade>
         )}
@@ -803,7 +1494,7 @@ export default function CodingExams() {
                       <Chip size="small" label={examContext.date} />
                       <Chip size="small" label={examContext.dept} />
                       <Chip size="small" label={`Yr ${examContext.year} • Sem ${examContext.sem}`} />
-                      <Chip size="small" label={`Section: ${examContext.sec}`} />
+                      <Chip size="small" label={`Section: ${formatSectionDisplay(examContext.sec)}`} />
                     </Box>
                   </Box>
                 </Box>
@@ -965,15 +1656,45 @@ export default function CodingExams() {
               <Grid container spacing={3} sx={{ mb: 6 }}>
                 {questions.map((q, idx) => {
                   const payload = safeParseQuestion(q.question);
+                  const qIsAptitude = isAptitudeQuestion(q, payload);
+                  const aptDraft = qIsAptitude ? mapQuestionRowToAptitudeDraft(q, payload) : null;
+                  const fullText = qIsAptitude
+                    ? (aptDraft?.q || payload.title || 'Aptitude Question')
+                    : (payload.title || 'Untitled');
+                  const displayTitle = fullText.length > 90 ? `${fullText.slice(0, 87)}...` : fullText;
+                  const ansPreview = aptDraft
+                    ? aptDraft.questionType === 'fill_blank'
+                      ? `Ans: ${(aptDraft.acceptedAnswers || []).filter(Boolean).join(', ') || '-'}`
+                      : `${aptDraft.options.length} Options • Ans: ${'ABCD'[aptDraft.correctIndex] || 'A'}`
+                    : '';
                   return (
                     <Grid item xs={12} md={6} lg={4} key={q.id}>
                       <Card sx={{ p: 3, borderRadius: 3, height: '100%', display: 'flex', flexDirection: 'column', position: 'relative', transition: 'transform 0.2s', '&:hover': { transform: 'translateY(-4px)' } }}>
-                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5 }}>
+                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 0.5, gap: 1, flexWrap: 'wrap' }}>
                           <Typography variant="overline" color="secondary.main" sx={{ fontWeight: 800 }}>Question {idx + 1}</Typography>
-                          <Chip size="small" label={getLangLabel(payload.programmingLanguage || 'any')} variant="outlined" />
+                          <Box sx={{ display: 'flex', gap: 0.75, alignItems: 'center', flexWrap: 'wrap' }}>
+                            {isGlobalSection(q.section) && (
+                              <Chip size="small" label="GLOBAL" color="info" variant="filled" sx={{ fontWeight: 800, height: 22 }} />
+                            )}
+                            {qIsAptitude ? (
+                              <>
+                                <Chip size="small" label="APTITUDE" color="success" variant="filled" sx={{ fontWeight: 800, height: 22 }} />
+                                <Chip size="small" label={aptDraft?.questionType === 'fill_blank' ? 'FILL BLANK' : 'MCQ'} variant="outlined" />
+                              </>
+                            ) : (
+                              <Chip size="small" label={getLangLabel(payload.programmingLanguage || 'any')} variant="outlined" />
+                            )}
+                          </Box>
                         </Box>
-                        <Typography variant="h6" sx={{ fontWeight: 800, mb: 1, lineHeight: 1.2 }}>{payload.title || 'Untitled'}</Typography>
-                        <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>Topic: {q.subject || 'Uncategorized'}</Typography>
+                        <Typography variant="h6" sx={{ fontWeight: 800, mb: 1, lineHeight: 1.25 }}>{displayTitle}</Typography>
+                        <Typography variant="body2" color="text.secondary" sx={{ mb: ansPreview ? 0.5 : 2 }}>
+                          Topic: {q.subject || 'Uncategorized'}
+                        </Typography>
+                        {ansPreview && (
+                          <Typography variant="caption" sx={{ color: 'primary.main', fontWeight: 700, mb: 2 }}>
+                            {ansPreview}
+                          </Typography>
+                        )}
                         
                         <Box sx={{ mt: 'auto', display: 'flex', justifyContent: 'space-between', alignItems: 'center', pt: 2, borderTop: '1px solid', borderColor: 'divider' }}>
                           <Typography variant="caption" sx={{ fontWeight: 700, color: 'text.disabled' }}>ID: {q.id}</Typography>
@@ -992,34 +1713,17 @@ export default function CodingExams() {
               {/* Bottom Section */}
               <Box sx={{ textAlign: 'center', pb: 4 }}>
                 {isParsing && <LinearProgress sx={{ mb: 3, borderRadius: '4px' }} color="primary" />}
-                <Box sx={{ display: 'flex', justifyContent: 'center', gap: 3, flexWrap: 'wrap' }}>
-                    <Button 
-                      variant="contained" color="secondary" size="large" 
-                      onClick={openAssignModal} 
-                      startIcon={<AssignmentIndIcon />} 
-                      sx={{ px: 4, py: 1.5, borderRadius: 2, fontWeight: 700, backgroundImage: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', color: '#fff' }}
-                    >
-                        Assign to Students
-                    </Button>
-                    <Button 
-                      variant="outlined" color="primary" size="large" 
-                      onClick={() => fileInputRef.current?.click()} 
-                      disabled={isParsing}
-                      startIcon={<UploadIcon />} 
-                      sx={{ px: 4, py: 1.5, borderRadius: 2, fontWeight: 700, borderWidth: 2, '&:hover': { borderWidth: 2 } }}
-                    >
-                        {isParsing ? 'Importing...' : 'Import from Word (.docx)'}
-                    </Button>
-
-                    <Button 
-                      variant="contained" color="primary" size="large" 
-                      onClick={() => { setSelectedQuestion(null); setStep(3); }} 
-                      startIcon={<AddIcon />} 
-                      sx={{ px: 6, py: 1.5, borderRadius: 2, fontWeight: 700, backgroundImage: 'linear-gradient(135deg, #3b82f6 0%, #8b5cf6 100%)', color: '#fff' }}
-                    >
-                        Add Next Question
-                    </Button>
+                <Box sx={{ mb: 3, display: 'flex', justifyContent: 'center' }}>
+                  <Button 
+                    variant="contained" color="secondary" size="large" 
+                    onClick={openAssignModal} 
+                    startIcon={<AssignmentIndIcon />} 
+                    sx={{ px: 5, py: 1.5, borderRadius: 2.5, fontWeight: 700, backgroundImage: 'linear-gradient(135deg, #10b981 0%, #059669 100%)', color: '#fff' }}
+                  >
+                      Assign to Students
+                  </Button>
                 </Box>
+                {renderCreationActionButtons(true)}
                 </Box>
               </Box>
             </Fade>
@@ -1065,7 +1769,9 @@ export default function CodingExams() {
                                       <Box sx={{ display: 'flex', alignItems: 'center', p: 2, borderRadius: 3, bgcolor: 'rgba(255,255,255,0.03)', border: '1px solid', borderColor: 'divider', transition: '0.2s', '&:hover': { bgcolor: 'rgba(255,255,255,0.05)' } }}>
                                           <Box sx={{ minWidth: 150 }}>
                                               <Typography variant="subtitle2" sx={{ fontWeight: 800, color: '#2affff' }}>{student.roll_number}</Typography>
-                                              <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', maxWidth: 140 }}>{student.full_name}</Typography>
+                                              <Typography variant="caption" color="text.secondary" noWrap sx={{ display: 'block', maxWidth: 160 }}>
+                                                {student.full_name}{student.section ? ` • Sec ${student.section}` : ''}
+                                              </Typography>
                                           </Box>
                                           
                                           <Divider orientation="vertical" flexItem sx={{ mx: 2 }} />

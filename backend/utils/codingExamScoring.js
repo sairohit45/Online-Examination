@@ -6,6 +6,7 @@
 'use strict';
 
 const { isMasterRoll } = require('./masterStudent');
+const { isGlobalSection } = require('./studentContextFilters');
 
 function normDept(value) {
   return String(value || '').replace(/[\s()._-]/g, '').toLowerCase();
@@ -37,6 +38,13 @@ function normSem(value) {
 
 function normDate(value) {
   if (!value) return '';
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return '';
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, '0');
+    const d = String(value.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
   const str = String(value).trim();
   if (!str || str.toLowerCase() === 'no-date') return '';
   const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
@@ -141,7 +149,7 @@ function countAssignedQuestionsForExam(
     if (targetDept && normDept(q.department) !== targetDept) return false;
 
     const qSec = normSec(q.section);
-    if (targetSec && targetSec !== 'all' && qSec && qSec !== 'all' && qSec !== targetSec) {
+    if (targetSec && !isGlobalSection(targetSec) && qSec && !isGlobalSection(qSec) && qSec !== targetSec) {
       return false;
     }
 

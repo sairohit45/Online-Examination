@@ -35,3 +35,14 @@ test('assignment roster excludes students from a different selected class group'
     section: 'B',
   }), false);
 });
+
+test('global section ("ALL" or "Global") matches every student section', () => {
+  const studentA = { department: 'CSE(AI&ML)', year: '2nd Year', semester: 'I Sem', section: 'A' };
+  const studentB = { department: 'CSE(AI&ML)', year: '2nd Year', semester: 'I Sem', section: 'Section B' };
+
+  for (const globalLabel of ['ALL', 'Global']) {
+    const filter = { department: 'CSE (AI & ML)', year: '2', semester: '1', section: globalLabel };
+    assert.equal(matchesStudentContext(studentA, filter), true);
+    assert.equal(matchesStudentContext(studentB, filter), true);
+  }
+});
