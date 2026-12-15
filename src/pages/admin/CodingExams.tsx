@@ -4,7 +4,7 @@ import {
   Box, Button, Card, Typography, TextField, MenuItem, 
   FormControl, InputLabel, Select, IconButton, Switch, FormControlLabel,
   Grid, Chip, Fade, Divider, Paper, CircularProgress, LinearProgress,
-  Radio, Tooltip
+  Radio, Tooltip, Dialog, DialogTitle, DialogContent, DialogActions
 } from '@mui/material';
 import { 
   Search as SearchIcon, Add as AddIcon, ArrowBack as BackIcon,
@@ -248,6 +248,9 @@ export default function CodingExams() {
 
   // Student Assignment Modal
   const [assignModalOpen, setAssignModalOpen] = useState(false);
+  const [autoAssignDialogOpen, setAutoAssignDialogOpen] = useState(false);
+  const [autoAssignCodingCount, setAutoAssignCodingCount] = useState('1');
+  const [autoAssignAptitudeCount, setAutoAssignAptitudeCount] = useState('1');
   const [studentsList, setStudentsList] = useState<any[]>([]);
   const [bulkAssignments, setBulkAssignments] = useState<Record<string, number[]>>({});
 
@@ -505,33 +508,74 @@ export default function CodingExams() {
       });
   };
 
+  const pickRandomQuestionIds = (ids: number[], count: number): number[] => {
+    if (count <= 0 || ids.length === 0) return [];
+    const copy = [...ids];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, count);
+  };
+
   const handleAutoAssign = () => {
     if (questions.length === 0) {
       toast({ title: 'Error', description: 'No questions available to assign.', variant: 'destructive' });
       return;
     }
-    const countStr = prompt(`Enter number of questions to assign to each student (Max: ${questions.length}):`, "1");
-    if (countStr === null) return;
-    const count = parseInt(countStr, 10);
-    if (isNaN(count) || count <= 0) {
-      toast({ title: 'Invalid Count', description: 'Please enter a valid positive number.', variant: 'destructive' });
+    const codingTotal = questions.filter(q => !isAptitudeQuestion(q)).length;
+    const aptitudeTotal = questions.filter(q => isAptitudeQuestion(q)).length;
+    setAutoAssignCodingCount(codingTotal > 0 ? '1' : '0');
+    setAutoAssignAptitudeCount(aptitudeTotal > 0 ? '1' : '0');
+    setAutoAssignDialogOpen(true);
+  };
+
+  const handleConfirmAutoAssign = () => {
+    const codingQIds = questions.filter(q => !isAptitudeQuestion(q)).map(q => q.id);
+    const aptitudeQIds = questions.filter(q => isAptitudeQuestion(q)).map(q => q.id);
+
+    const parsedCoding = codingQIds.length === 0 ? 0 : parseInt(autoAssignCodingCount, 10);
+    const parsedAptitude = aptitudeQIds.length === 0 ? 0 : parseInt(autoAssignAptitudeCount, 10);
+
+    if (isNaN(parsedCoding) || parsedCoding < 0 || parsedCoding > codingQIds.length) {
+      toast({
+        title: 'Invalid Coding Count',
+        description: `Enter a Coding count between 0 and ${codingQIds.length}.`,
+        variant: 'destructive',
+      });
       return;
     }
-    if (count > questions.length) {
-      toast({ title: 'Invalid Count', description: `Cannot assign ${count} questions. Only ${questions.length} questions exist in this exam.`, variant: 'destructive' });
+    if (isNaN(parsedAptitude) || parsedAptitude < 0 || parsedAptitude > aptitudeQIds.length) {
+      toast({
+        title: 'Invalid Aptitude Count',
+        description: `Enter an Aptitude count between 0 and ${aptitudeQIds.length}.`,
+        variant: 'destructive',
+      });
+      return;
+    }
+    if (parsedCoding + parsedAptitude <= 0) {
+      toast({
+        title: 'Invalid Selection',
+        description: 'Enter at least 1 question (Coding or Aptitude) to assign.',
+        variant: 'destructive',
+      });
       return;
     }
 
     const newBulk: Record<string, number[]> = {};
-    const qIds = questions.map(q => q.id);
-
     studentsList.forEach(student => {
-      const shuffled = [...qIds].sort(() => 0.5 - Math.random());
-      newBulk[student.roll_number] = shuffled.slice(0, count);
+      newBulk[student.roll_number] = [
+        ...pickRandomQuestionIds(codingQIds, parsedCoding),
+        ...pickRandomQuestionIds(aptitudeQIds, parsedAptitude),
+      ];
     });
 
     setBulkAssignments(newBulk);
-    toast({ title: 'Success', description: `Randomly assigned ${count} question(s) to each student. Click 'Save Assignments' to apply.` });
+    setAutoAssignDialogOpen(false);
+    toast({
+      title: 'Auto Assign Applied',
+      description: `Randomly assigned ${parsedCoding} coding & ${parsedAptitude} aptitude question(s) to each student. Click 'Save Assignments' to apply.`,
+    });
   };
 
   const saveStudentAssignments = async () => {
@@ -1738,7 +1782,7 @@ export default function CodingExams() {
                       <Box>
                          <Typography variant="h5" sx={{ fontWeight: 800 }}>Student Question Assignments</Typography>
                          <Typography variant="body2" color="text.secondary">
-                            Tap the circular bubbles to assign specific questions to each student.
+                            Tap the circular bubbles to assign specific questions to each student (Coding: {questions.filter(q => !isAptitudeQuestion(q)).length} • Aptitude: {questions.filter(q => isAptitudeQuestion(q)).length}).
                          </Typography>
                       </Box>
                       <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
@@ -1779,6 +1823,8 @@ export default function CodingExams() {
                                           <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap', alignItems: 'center' }}>
                                               {questions.map((q, idx) => {
                                                   const isAssigned = (bulkAssignments[student.roll_number] || []).includes(q.id);
+                                                  const qIsApt = isAptitudeQuestion(q);
+                                                  const activeColor = qIsApt ? '#10b981' : '#2affff';
                                                   return (
                                                       <Box 
                                                           key={q.id}
@@ -1788,14 +1834,14 @@ export default function CodingExams() {
                                                               display: 'flex', alignItems: 'center', justifyContent: 'center',
                                                               cursor: 'pointer', fontWeight: 900, fontSize: '0.9rem',
                                                               transition: 'all 0.2s cubic-bezier(0.4, 0, 0.2, 1)',
-                                                              bgcolor: isAssigned ? '#2affff' : 'rgba(255,255,255,0.05)',
+                                                              bgcolor: isAssigned ? activeColor : 'rgba(255,255,255,0.05)',
                                                               color: isAssigned ? '#000' : 'text.disabled',
-                                                              boxShadow: isAssigned ? '0 0 15px rgba(42, 255, 255, 0.4)' : 'none',
+                                                              boxShadow: isAssigned ? `0 0 15px ${qIsApt ? 'rgba(16, 185, 129, 0.4)' : 'rgba(42, 255, 255, 0.4)'}` : 'none',
                                                               border: '2px solid',
-                                                              borderColor: isAssigned ? '#2affff' : 'rgba(255,255,255,0.1)',
-                                                              '&:hover': { transform: 'scale(1.1)', borderColor: '#2affff', color: isAssigned ? '#000' : '#2affff' }
+                                                              borderColor: isAssigned ? activeColor : 'rgba(255,255,255,0.1)',
+                                                              '&:hover': { transform: 'scale(1.1)', borderColor: activeColor, color: isAssigned ? '#000' : activeColor }
                                                           }}
-                                                          title={`Question ${idx + 1}`}
+                                                          title={`Question ${idx + 1} (${qIsApt ? 'Aptitude' : 'Coding'})`}
                                                       >
                                                           {idx + 1}
                                                       </Box>
@@ -1819,6 +1865,62 @@ export default function CodingExams() {
              </Fade>
           </Box>
         )}
+
+        {/* AUTO ASSIGN SEPARATE COUNTS DIALOG */}
+        <Dialog
+          open={autoAssignDialogOpen}
+          onClose={() => setAutoAssignDialogOpen(false)}
+          maxWidth="xs"
+          fullWidth
+          sx={{ zIndex: 10000 }}
+        >
+          <DialogTitle sx={{ fontWeight: 800 }}>Auto Assign Questions</DialogTitle>
+          <DialogContent dividers>
+            <Typography variant="body2" color="text.secondary" sx={{ mb: 2.5 }}>
+              Specify how many random <strong>Coding</strong> and <strong>Aptitude</strong> questions to assign to each student.
+            </Typography>
+            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }}>
+              <TextField
+                type="number"
+                size="small"
+                fullWidth
+                label="Coding Questions Count"
+                value={autoAssignCodingCount}
+                onChange={(e) => setAutoAssignCodingCount(e.target.value)}
+                disabled={questions.filter(q => !isAptitudeQuestion(q)).length === 0}
+                inputProps={{ min: 0, max: questions.filter(q => !isAptitudeQuestion(q)).length }}
+                helperText={`Available coding questions: ${questions.filter(q => !isAptitudeQuestion(q)).length}`}
+              />
+              <TextField
+                type="number"
+                size="small"
+                fullWidth
+                label="Aptitude Questions Count"
+                value={autoAssignAptitudeCount}
+                onChange={(e) => setAutoAssignAptitudeCount(e.target.value)}
+                disabled={questions.filter(q => isAptitudeQuestion(q)).length === 0}
+                inputProps={{ min: 0, max: questions.filter(q => isAptitudeQuestion(q)).length }}
+                helperText={`Available aptitude questions: ${questions.filter(q => isAptitudeQuestion(q)).length}`}
+              />
+            </Box>
+          </DialogContent>
+          <DialogActions sx={{ px: 3, py: 2 }}>
+            <Button onClick={() => setAutoAssignDialogOpen(false)} color="inherit">
+              Cancel
+            </Button>
+            <Button
+              onClick={handleConfirmAutoAssign}
+              variant="contained"
+              sx={{
+                fontWeight: 700,
+                backgroundImage: 'linear-gradient(135deg, #a855f7 0%, #6366f1 100%)',
+                color: '#fff',
+              }}
+            >
+              Auto Assign
+            </Button>
+          </DialogActions>
+        </Dialog>
 
       </Box>
     </AdminLayout>

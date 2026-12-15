@@ -14,11 +14,13 @@ import StudentLayout from '@/components/layouts/StudentLayout';
 import { ML_DOMAINS, getLangLabel, ALL_LANG_OPTIONS } from '@/components/admin/QuestionForm';
 import { mlExecAPI, BASE_SERVER_URL } from '@/lib/api';
 
-const SUPPORTED_LANGUAGES = ['python', 'java', 'cpp', 'c', 'js'];
+type CodingRuntimeLanguage = 'python' | 'java' | 'cpp' | 'c' | 'data_structures_c' | 'js';
+const SUPPORTED_LANGUAGES: CodingRuntimeLanguage[] = ['python', 'java', 'cpp', 'c', 'data_structures_c', 'js'];
 const DEFAULT_CODE: any = {
   python: 'print("Hello World")',
   java: 'public class Solution {\n    public static void main(String[] args) {\n        System.out.println("Hello World");\n    }\n}',
   c: '#include <stdio.h>\n\nint main() {\n    printf("Hello World");\n    return 0;\n}',
+  data_structures_c: '#include <stdio.h>\n#include <stdlib.h>\n\nint main() {\n    printf("Hello World");\n    return 0;\n}',
   cpp: '#include <iostream>\nusing namespace std;\n\nint main() {\n    cout << "Hello World";\n    return 0;\n}',
   js: 'console.log("Hello World");'
 };
@@ -205,12 +207,13 @@ export default function CodingExams() {
   });
   
   const [code, setCode] = useState('');
-  const [language, setLanguage] = useState<'python' | 'java' | 'cpp' | 'c' | 'js'>(() => {
+  const [language, setLanguage] = useState<CodingRuntimeLanguage>(() => {
     const locked = localStorage.getItem('codingExamLockedLanguage');
     if (locked) {
       if (locked === 'java') return 'java';
       if (locked === 'cpp') return 'cpp';
       if (locked === 'c') return 'c';
+      if (locked === 'data_structures_c') return 'data_structures_c';
       if (locked === 'js') return 'js';
     }
     return 'python';
@@ -297,7 +300,7 @@ export default function CodingExams() {
     const saved = localStorage.getItem('codingExamLockedLanguage');
     return saved && ML_DOMAINS.includes(saved) ? saved : null;
   });
-  const [questionLanguages, setQuestionLanguages] = useState<Record<number, 'python' | 'java' | 'cpp' | 'c' | 'js'>>(() =>
+  const [questionLanguages, setQuestionLanguages] = useState<Record<number, CodingRuntimeLanguage>>(() =>
     readStoredJson('codingExamLanguages', {})
   );
   const [savedQuestions, setSavedQuestions] = useState<Record<number, boolean>>(() =>
@@ -622,8 +625,10 @@ export default function CodingExams() {
               resolvedLang = 'java';
             } else if (progLang === 'cpp') {
               resolvedLang = 'cpp';
-            } else if (progLang === 'c' || progLang === 'data_structures_c') {
+            } else if (progLang === 'c') {
               resolvedLang = 'c';
+            } else if (progLang === 'data_structures_c') {
+              resolvedLang = 'data_structures_c';
             } else if (progLang === 'js') {
               resolvedLang = 'js';
             } else {
@@ -901,7 +906,7 @@ export default function CodingExams() {
   const evaluateQuestionCode = async (
     qIndex: number,
     qCode: string,
-    qLang: 'python' | 'java' | 'cpp' | 'c' | 'js',
+    qLang: CodingRuntimeLanguage,
     options: { isSubmit: boolean; updateUi: boolean; forceEval?: boolean; tabSwitched?: boolean },
   ): Promise<{ passedCount: number; totalCount: number; allPassed: boolean; statusText: string; hiddenFailed?: boolean } | null> => {
     const curQ = questions[qIndex];
@@ -910,7 +915,7 @@ export default function CodingExams() {
     const parsed = parseQuestion(curQ.question);
     const testCases = parsed.testCases || [];
     const domain = lockedLanguage && ML_DOMAINS.includes(lockedLanguage) ? lockedLanguage : undefined;
-    const isMlExec = Boolean(domain || (lockedLanguage && !['c', 'cpp', 'java', 'python', 'js'].includes(lockedLanguage)));
+    const isMlExec = Boolean(domain || (lockedLanguage && !SUPPORTED_LANGUAGES.includes(lockedLanguage as CodingRuntimeLanguage)));
 
     const cachedSnap = runSnapshots[qIndex];
     let snapshot: RunSnapshot | null =
@@ -1146,7 +1151,7 @@ export default function CodingExams() {
   const navigateToQuestion = (
     targetIdx: number,
     nextCodes: Record<number, string> = codes,
-    nextLangs: Record<number, 'python' | 'java' | 'cpp' | 'c' | 'js'> = questionLanguages,
+    nextLangs: Record<number, CodingRuntimeLanguage> = questionLanguages,
   ) => {
     setIdx(targetIdx);
     const targetQ = questions[targetIdx];
@@ -1344,7 +1349,7 @@ export default function CodingExams() {
     setBottomTab(1); // CONSOLE
     try {
       const domain = lockedLanguage && ML_DOMAINS.includes(lockedLanguage) ? lockedLanguage : undefined;
-      if (domain || (lockedLanguage && !['c','cpp','java','python','js'].includes(lockedLanguage))) {
+      if (domain || (lockedLanguage && !SUPPORTED_LANGUAGES.includes(lockedLanguage as CodingRuntimeLanguage))) {
         const res = await mlExecAPI.runCode({
           code,
           language,
@@ -2339,7 +2344,7 @@ export default function CodingExams() {
                           onChange={(e: any) => {
                             const isMlLocked = !!lockedLanguage && ML_DOMAINS.includes(lockedLanguage);
                             if (isMlLocked) return;
-                            const newLang = e.target.value as 'python' | 'java' | 'cpp' | 'c' | 'js';
+                            const newLang = e.target.value as CodingRuntimeLanguage;
                             setLanguage(newLang);
                             if (idx !== null) {
                               setQuestionLanguages((prev) => ({ ...prev, [idx]: newLang }));
@@ -2371,6 +2376,7 @@ export default function CodingExams() {
                           <MenuItem value="python" sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>Python</MenuItem>
                           <MenuItem value="java"   sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>Java</MenuItem>
                           <MenuItem value="c"      sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>C</MenuItem>
+                          <MenuItem value="data_structures_c" sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>Data Structures Using C</MenuItem>
                           <MenuItem value="cpp"    sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>C++</MenuItem>
                           <MenuItem value="js"     sx={{ fontSize: '0.75rem', fontFamily: 'monospace' }}>JavaScript</MenuItem>
                         </Select>
@@ -2403,7 +2409,7 @@ export default function CodingExams() {
                   <Box sx={{ flexGrow: 1, overflow: 'hidden', minHeight: 0 }}>
                     <Editor 
                        height="100%" 
-                       language={language === 'js' ? 'javascript' : language} 
+                       language={language === 'js' ? 'javascript' : language === 'data_structures_c' ? 'c' : language} 
                        theme="vs-dark" 
                        value={code} 
                        onChange={(v) => {

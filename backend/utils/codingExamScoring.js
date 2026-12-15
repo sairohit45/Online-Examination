@@ -83,13 +83,18 @@ function parseExamContextFromId(examId) {
 
 async function loadExamQuestions(db) {
   const [rows] = await db.query(
-    'SELECT id, department, section, year, semester, exam_date, question FROM questions'
+    'SELECT id, department, section, year, semester, exam_date, question, question_type FROM questions'
   );
   const examQuestions = [];
   for (const q of rows || []) {
     try {
       const parsed = typeof q.question === 'string' ? JSON.parse(q.question) : q.question;
       if (parsed && parsed.usageType === 'exam') {
+        const isAptitude = Boolean(
+          parsed.kind === 'aptitude' ||
+          parsed.questionCategory === 'aptitude' ||
+          q.question_type === 'fill_blank'
+        );
         examQuestions.push({
           id: q.id,
           department: q.department,
@@ -97,6 +102,7 @@ async function loadExamQuestions(db) {
           year: q.year,
           semester: q.semester,
           exam_date: q.exam_date,
+          isAptitude,
           assignedStudents: Array.isArray(parsed.assignedStudents)
             ? parsed.assignedStudents.map((r) => String(r).toUpperCase().trim()).filter(Boolean)
             : [],
@@ -114,7 +120,7 @@ function isContextMissing(value) {
   return !clean || clean === 'ALL' || clean === 'UNDEFINED' || clean === 'NULL';
 }
 
-function countAssignedQuestionsForExam(
+function getAssignedQuestionsForExam(
   examQuestions,
   { rollNumber, department, section, year, semester, examId, submittedQuestionIds = [] } = {}
 ) {
@@ -139,31 +145,46 @@ function countAssignedQuestionsForExam(
       .filter((id) => Number.isFinite(id) && id > 0)
   );
 
-  const matched = (examQuestions || []).filter((q) => {
-    if (targetDate) {
-      const qDate = normDate(q.exam_date);
-      if (qDate && qDate !== targetDate) return false;
-      if (!qDate && targetDate) return false;
-    }
+  const matched = (examQuestions || [])
+    .filter((q) => {
+      if (targetDate) {
+        const qDate = normDate(q.exam_date);
+        if (qDate && qDate !== targetDate) return false;
+        if (!qDate && targetDate) return false;
+      }
 
-    if (targetDept && normDept(q.department) !== targetDept) return false;
+      if (targetDept && normDept(q.department) !== targetDept) return false;
 
-    const qSec = normSec(q.section);
-    if (targetSec && !isGlobalSection(targetSec) && qSec && !isGlobalSection(qSec) && qSec !== targetSec) {
-      return false;
-    }
+      const qSec = normSec(q.section);
+      if (targetSec && !isGlobalSection(targetSec) && qSec && !isGlobalSection(qSec) && qSec !== targetSec) {
+        return false;
+      }
 
-    if (targetYear && normYear(q.year) !== targetYear) return false;
-    if (targetSem && normSem(q.semester) !== targetSem) return false;
+      if (targetYear && normYear(q.year) !== targetYear) return false;
+      if (targetSem && normSem(q.semester) !== targetSem) return false;
 
-    if (Array.isArray(q.assignedStudents) && q.assignedStudents.length > 0 && !bypassStudentList) {
-      if (!roll || !q.assignedStudents.includes(roll)) return false;
-    }
+      if (Array.isArray(q.assignedStudents) && q.assignedStudents.length > 0 && !bypassStudentList) {
+        if (!roll || !q.assignedStudents.includes(roll)) return false;
+      }
 
-    return true;
-  });
+      return true;
+    })
+    .sort((a, b) => Number(a.id) - Number(b.id));
 
-  return Math.max(matched.length, uniqueSubmitted.size, 1);
+  const codingQuestionIds = matched.filter((q) => !q.isAptitude).map((q) => Number(q.id));
+  const aptitudeQuestionIds = matched.filter((q) => q.isAptitude).map((q) => Number(q.id));
+
+  return {
+    totalQuestions: Math.max(matched.length, uniqueSubmitted.size, 1),
+    codingQuestionIds,
+    aptitudeQuestionIds,
+    codingCount: codingQuestionIds.length,
+    aptitudeCount: aptitudeQuestionIds.length,
+  };
+}
+
+function countAssignedQuestionsForExam(examQuestions, options = {}) {
+  return getAssignedQuestionsForExam(examQuestions, options).totalQuestions;
 }
 
 function isCodingSubmissionPassed(sub) {
@@ -210,6 +231,7 @@ module.exports = {
   normDate,
   parseExamContextFromId,
   loadExamQuestions,
+  getAssignedQuestionsForExam,
   countAssignedQuestionsForExam,
   isCodingSubmissionPassed,
   computeCodingExamScore,

@@ -458,6 +458,10 @@ export const codingAPI = {
   deleteSubmission: (id: number | string) =>
     codingFetch(`/admin/submission/${id}`, { method: 'DELETE' }),
 
+  /** Admin: Bulk delete submissions */
+  bulkDeleteSubmissions: (ids: (number | string)[]) =>
+    codingFetch('/admin/submissions/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) }),
+
   /** Admin stats */
   getStats: () => codingFetch('/stats'),
 

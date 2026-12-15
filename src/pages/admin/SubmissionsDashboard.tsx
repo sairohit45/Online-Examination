@@ -53,6 +53,8 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
   const [detailLoading, setDetailLoading] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+  const [selectedRowKeys, setSelectedRowKeys] = useState<Set<string>>(new Set());
+  const [isBulkDeleting, setIsBulkDeleting] = useState(false);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -125,11 +127,14 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
     setCurrentPage(1);
   }, [searchTerm, statusFilter, examIdFilter, type, filterDate, filterDept, filterYear, filterSemester, filterSection, filterLanguage]);
 
+  const isExamResponsesMode = examIdFilter === 'Exams' || (examIdFilter !== 'ALL' && examIdFilter !== 'Practice');
+
   const fetchSubmissions = async () => {
     setLoading(true);
+    setSelectedRowKeys(new Set());
     try {
       const params: any = { 
-        limit: 200,
+        limit: isExamResponsesMode ? 2000 : 500,
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
         examId: examIdFilter !== 'ALL' ? examIdFilter : undefined,
         date: filterDate || undefined,
@@ -157,12 +162,26 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
     );
 
     // If viewing Exams Only or a specific Exam, aggregate by Student + Exam
-    if (examIdFilter === 'Exams' || (examIdFilter !== 'ALL' && examIdFilter !== 'Practice')) {
+    if (isExamResponsesMode) {
         const resultList = summarizeCodingExamSubmissions(filtered).map(summary => ({
             ...summary.representative,
+            rowKey: `${summary.rollNumber}_${summary.examId || summary.representative.id}`,
+            submissionIds: summary.submissionIds,
+            student_name: summary.name,
+            roll_number: summary.rollNumber,
+            created_at: summary.submittedAt || summary.representative.created_at,
             tab_switched: !!summary.tabSwitched,
             score: `${summary.passedCount}/${summary.totalQuestions}`,
             question_id: `${summary.passedCount}/${summary.totalQuestions} executed`,
+            executionCompletedCount: summary.executionCompletedCount,
+            codingPassedCount: summary.codingPassedCount,
+            totalCodingQuestions: summary.totalCodingQuestions,
+            firstCodingTestCases: summary.firstCodingTestCases,
+            secondCodingTestCases: summary.secondCodingTestCases,
+            aptitudeCorrectCount: summary.aptitudeCorrectCount,
+            aptitudeAttemptedCount: summary.aptitudeAttemptedCount,
+            totalAptitudeQuestions: summary.totalAptitudeQuestions,
+            programmingLanguage: summary.programmingLanguage,
             isAggregated: true,
         }));
 
@@ -171,10 +190,16 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
         );
     }
 
-    return [...filtered].sort((a, b) => 
-      (a.roll_number || '').localeCompare(b.roll_number || '', undefined, { numeric: true, sensitivity: 'base' })
-    );
-  }, [submissions, searchTerm, examIdFilter]);
+    return [...filtered]
+      .map(sub => ({
+        ...sub,
+        rowKey: String(sub.id),
+        submissionIds: [sub.id],
+      }))
+      .sort((a, b) => 
+        (a.roll_number || '').localeCompare(b.roll_number || '', undefined, { numeric: true, sensitivity: 'base' })
+      );
+  }, [submissions, searchTerm, isExamResponsesMode]);
 
   const totalPages = Math.ceil(filteredSubmissions.length / itemsPerPage);
   const paginatedSubmissions = useMemo(() => {
@@ -273,12 +298,50 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
     }
   };
 
-  const handleDelete = async (id: number) => {
-    if (!window.confirm('Are you sure you want to delete this submission?')) return;
+  const getRowKey = (sub: any) => String(sub.rowKey || sub.id);
+
+  const getSubmissionIdsForRow = (sub: any): number[] =>
+    Array.isArray(sub.submissionIds) && sub.submissionIds.length > 0 ? sub.submissionIds : [sub.id];
+
+  const handleToggleSelectRow = (rowKey: string) => {
+    setSelectedRowKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(rowKey)) next.delete(rowKey);
+      else next.add(rowKey);
+      return next;
+    });
+  };
+
+  const allPageSelected =
+    paginatedSubmissions.length > 0 &&
+    paginatedSubmissions.every((sub) => selectedRowKeys.has(getRowKey(sub)));
+
+  const handleToggleSelectPage = () => {
+    setSelectedRowKeys((prev) => {
+      const next = new Set(prev);
+      if (allPageSelected) {
+        paginatedSubmissions.forEach((sub) => next.delete(getRowKey(sub)));
+      } else {
+        paginatedSubmissions.forEach((sub) => next.add(getRowKey(sub)));
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteRow = async (sub: any) => {
+    const ids = getSubmissionIdsForRow(sub);
+    const confirmText =
+      sub.isAggregated && ids.length > 1
+        ? `Delete exam response for ${sub.student_name || 'this student'} (${sub.roll_number || sub.id}) across ${ids.length} question submission(s)?`
+        : 'Are you sure you want to delete this submission?';
+    if (!window.confirm(confirmText)) return;
     try {
-      const res = await codingAPI.deleteSubmission(id);
+      const res =
+        ids.length > 1
+          ? await codingAPI.bulkDeleteSubmissions(ids)
+          : await codingAPI.deleteSubmission(ids[0]);
       if (res.success || !res.error) {
-        toast({ title: 'Success', description: 'Submission deleted successfully' });
+        toast({ title: 'Success', description: `${ids.length > 1 ? `${ids.length} submission records` : 'Submission'} deleted successfully` });
         fetchSubmissions();
       } else {
         toast({ title: 'Error', description: res.error || 'Failed to delete', variant: 'destructive' });
@@ -288,15 +351,63 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
     }
   };
 
+  const handleBulkDelete = async () => {
+    const selectedRows = filteredSubmissions.filter((sub) => selectedRowKeys.has(getRowKey(sub)));
+    const allIds = Array.from(
+      new Set(selectedRows.flatMap((sub) => getSubmissionIdsForRow(sub)).filter((id) => Number.isFinite(Number(id))))
+    );
+    if (allIds.length === 0) return;
+
+    if (
+      !window.confirm(
+        `Bulk delete ${selectedRows.length} selected row(s) (${allIds.length} database submission record(s))? This cannot be undone.`
+      )
+    ) {
+      return;
+    }
+
+    setIsBulkDeleting(true);
+    try {
+      const res = await codingAPI.bulkDeleteSubmissions(allIds);
+      if (res.success || !res.error) {
+        toast({
+          title: 'Bulk Delete Complete',
+          description: res.message || `Deleted ${allIds.length} submission record(s).`,
+        });
+        setSelectedRowKeys(new Set());
+        fetchSubmissions();
+      } else {
+        toast({ title: 'Error', description: res.error || 'Bulk delete failed', variant: 'destructive' });
+      }
+    } catch {
+      toast({ title: 'Error', description: 'Bulk delete failed', variant: 'destructive' });
+    } finally {
+      setIsBulkDeleting(false);
+    }
+  };
+
   const handleExport = () => {
-    const data = submissions.map(s => ({
-      ID: s.id, Student: s.student_name, Roll: s.roll_number,
-      QuestionID: s.question_id, ExamID: s.exam_id || 'Practice',
-      Subject: s.question_subject || '-',
-      Language: s.language, Status: s.status, Score: s.score,
-      TabSwitched: s.tab_switched ? 'Yes' : 'No',
-      Time: new Date(s.created_at).toLocaleString()
-    }));
+    const data = isExamResponsesMode
+      ? filteredSubmissions.map((s) => ({
+          ID: s.id,
+          'Student Name': s.student_name,
+          'Roll Number': s.roll_number,
+          'Execution Completed Questions Count': s.totalCodingQuestions > 0 ? `${s.executionCompletedCount}/${s.totalCodingQuestions} (${s.codingPassedCount} passed)` : '0/0',
+          Integrity: s.tab_switched ? 'Tab Switch' : 'Clean',
+          'Passed Test Cases (1st Question)': s.firstCodingTestCases ? `${s.firstCodingTestCases.passed}/${s.firstCodingTestCases.total}` : '-',
+          'Passed Test Cases (2nd Question)': s.secondCodingTestCases ? `${s.secondCodingTestCases.passed}/${s.secondCodingTestCases.total}` : '-',
+          'Aptitude Score': s.totalAptitudeQuestions > 0 ? `${s.aptitudeCorrectCount}/${s.totalAptitudeQuestions}` : '-',
+          'Programming Language': s.programmingLanguage || '-',
+          Time: new Date(s.created_at).toLocaleString(),
+        }))
+      : submissions.map(s => ({
+          ID: s.id, Student: s.student_name, Roll: s.roll_number,
+          QuestionID: s.question_id, ExamID: s.exam_id || 'Practice',
+          Subject: s.question_subject || '-',
+          Language: s.language, Status: s.status, Score: s.score,
+          TabSwitched: s.tab_switched ? 'Yes' : 'No',
+          Time: new Date(s.created_at).toLocaleString()
+        }));
     const ws = XLSX.utils.json_to_sheet(data);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, "Submissions");
@@ -326,7 +437,16 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
               {type === 'Practice' ? 'History of student practice sessions.' : type === 'Exams' ? 'Overview of coding exam results.' : 'Track all coding assessment and practice records.'}
             </p>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
+            <button
+              onClick={handleBulkDelete}
+              disabled={selectedRowKeys.size === 0 || isBulkDeleting}
+              className="px-4 py-2 rounded-lg font-semibold text-white bg-red-600 hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors flex items-center gap-2"
+              title="Delete selected responses"
+            >
+              <DeleteIcon style={{ fontSize: 18 }} />
+              {isBulkDeleting ? 'Deleting...' : `Bulk Delete${selectedRowKeys.size > 0 ? ` (${selectedRowKeys.size})` : ''}`}
+            </button>
             <button
               onClick={handleExport}
               className="px-4 py-2 border border-[var(--border)] rounded-lg text-[var(--text-primary)] hover:bg-[var(--border)] transition-colors flex items-center gap-2"
@@ -454,66 +574,254 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
               <p className="text-[var(--text-secondary)]">No submissions found.</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead className="bg-[rgba(99,102,241,0.02)] border-b border-[var(--border)]">
-                  <tr>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">ID</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Student</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Roll</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Subject</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">QID</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Integrity</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Score</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Lang</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Time</th>
-                    <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[var(--border)]">
-                  {paginatedSubmissions.map((sub) => (
-                    <tr key={sub.id} className="hover:bg-[rgba(99,102,241,0.02)] transition-colors">
-                      <td className="px-6 py-4 text-sm text-[var(--text-primary)] font-medium">{sub.id}</td>
-                      <td className="px-6 py-4 text-sm text-[var(--text-primary)]">{sub.student_name}</td>
-                      <td className="px-6 py-4 text-sm text-[var(--text-primary)]">{sub.roll_number}</td>
-                      <td className="px-6 py-4 text-sm text-[var(--text-secondary)]">{sub.question_subject || sub.subject || '-'}</td>
-                      <td className="px-6 py-4 text-sm text-[var(--text-primary)] font-bold">{sub.question_id}</td>
-                      <td className="px-6 py-4">
-                        <Chip 
-                            label={sub.tab_switched ? 'Tab Switch' : 'Clean'} 
-                            color={sub.tab_switched ? 'warning' : 'success'} 
-                            size="small" 
-                            variant="outlined" 
-                        />
-                      </td>
-                      <td className="px-6 py-4 text-sm text-[var(--text-primary)] font-bold">{sub.score}</td>
-                      <td className="px-6 py-4 text-sm text-[var(--text-primary)] uppercase">{sub.language}</td>
-                      <td className="px-6 py-4 text-sm text-[var(--text-secondary)]">
-                        {new Date(sub.created_at).toLocaleString()}
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2">
-                          <button
-                            onClick={() => handleViewCode(sub)}
-                            className="px-2.5 py-1.5 hover:bg-blue-100 dark:hover:bg-blue-900/40 rounded-lg transition-colors flex items-center gap-1 text-blue-600 dark:text-blue-400 text-xs font-bold whitespace-nowrap"
-                            title="View Student Code"
+            <div>
+              {selectedRowKeys.size > 0 && (
+                <div className="px-6 py-3 bg-red-500/10 border-b border-red-500/20 flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <span className="text-sm font-bold text-red-500">
+                      {selectedRowKeys.size} response(s) selected
+                    </span>
+                    {selectedRowKeys.size < filteredSubmissions.length && (
+                      <button
+                        onClick={() => setSelectedRowKeys(new Set(filteredSubmissions.map(getRowKey)))}
+                        className="text-xs font-bold underline text-[var(--primary)] hover:opacity-80"
+                      >
+                        Select all {filteredSubmissions.length} filtered results
+                      </button>
+                    )}
+                    <button
+                      onClick={() => setSelectedRowKeys(new Set())}
+                      className="text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                  <button
+                    onClick={handleBulkDelete}
+                    disabled={isBulkDeleting}
+                    className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <DeleteIcon style={{ fontSize: 15 }} />
+                    {isBulkDeleting ? 'Deleting...' : `Delete Selected (${selectedRowKeys.size})`}
+                  </button>
+                </div>
+              )}
+              <div className="overflow-x-auto">
+                <table className="w-full">
+                  <thead className="bg-[rgba(99,102,241,0.02)] border-b border-[var(--border)]">
+                    {isExamResponsesMode ? (
+                      <tr>
+                        <th className="px-4 py-4 text-left">
+                          <input
+                            type="checkbox"
+                            checked={allPageSelected}
+                            onChange={handleToggleSelectPage}
+                            aria-label="Select all rows on current page"
+                            className="h-4 w-4 accent-[var(--primary)] cursor-pointer"
+                          />
+                        </th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">ID</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Student Name</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Roll Number</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Execution Completed Questions Count</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Integrity</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Passed TC (1st Q)</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Passed TC (2nd Q)</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Aptitude Score</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Programming Language</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Actions</th>
+                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Time</th>
+                        <th className="px-4 py-4 text-center text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Delete</th>
+                      </tr>
+                    ) : (
+                      <tr>
+                        <th className="px-4 py-4 text-left">
+                          <input
+                            type="checkbox"
+                            checked={allPageSelected}
+                            onChange={handleToggleSelectPage}
+                            aria-label="Select all rows on current page"
+                            className="h-4 w-4 accent-[var(--primary)] cursor-pointer"
+                          />
+                        </th>
+                        <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">ID</th>
+                        <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Student</th>
+                        <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Roll</th>
+                        <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Subject</th>
+                        <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">QID</th>
+                        <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Integrity</th>
+                        <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Score</th>
+                        <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Lang</th>
+                        <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Time</th>
+                        <th className="px-6 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider">Actions</th>
+                      </tr>
+                    )}
+                  </thead>
+                  <tbody className="divide-y divide-[var(--border)]">
+                    {paginatedSubmissions.map((sub) => {
+                      const rKey = getRowKey(sub);
+                      const isChecked = selectedRowKeys.has(rKey);
+                      const renderTestCasesPill = (tc: { passed: number; total: number; title?: string } | null) => {
+                        if (!tc) return <span className="text-xs text-[var(--text-secondary)] font-semibold">-</span>;
+                        const allPass = tc.total > 0 && tc.passed >= tc.total;
+                        const partial = tc.passed > 0 && tc.passed < tc.total;
+                        return (
+                          <span
+                            title={tc.title || ''}
+                            className={`px-2.5 py-1 text-xs font-bold rounded-full inline-block whitespace-nowrap ${
+                              allPass
+                                ? 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'
+                                : partial
+                                  ? 'bg-yellow-100 text-yellow-800 dark:bg-yellow-900/40 dark:text-yellow-300'
+                                  : 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300'
+                            }`}
                           >
-                            <VisibilityIcon style={{ fontSize: 16 }} />
-                            <span>View Code</span>
-                          </button>
-                          <button
-                            onClick={() => handleDelete(sub.id)}
-                            className="p-2 hover:bg-red-100 dark:hover:bg-red-900 rounded-lg transition-colors"
-                            title="Delete"
-                          >
-                            <DeleteIcon className="text-red-600 dark:text-red-400 text-lg" />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                            {tc.passed}/{tc.total}
+                          </span>
+                        );
+                      };
+
+                      if (isExamResponsesMode) {
+                        const aptPct =
+                          sub.totalAptitudeQuestions > 0
+                            ? Math.round((sub.aptitudeCorrectCount / sub.totalAptitudeQuestions) * 100)
+                            : 0;
+                        return (
+                          <tr key={rKey} className={`hover:bg-[rgba(99,102,241,0.02)] transition-colors ${isChecked ? 'bg-[rgba(99,102,241,0.06)]' : ''}`}>
+                            <td className="px-4 py-4">
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={() => handleToggleSelectRow(rKey)}
+                                aria-label={`Select ${sub.roll_number}`}
+                                className="h-4 w-4 accent-[var(--primary)] cursor-pointer"
+                              />
+                            </td>
+                            <td className="px-4 py-4 text-sm text-[var(--text-primary)] font-medium">{sub.id}</td>
+                            <td className="px-4 py-4 text-sm text-[var(--text-primary)] font-semibold whitespace-nowrap">{sub.student_name}</td>
+                            <td className="px-4 py-4 text-sm text-[var(--text-primary)] font-mono whitespace-nowrap">{sub.roll_number}</td>
+                            <td className="px-4 py-4 text-sm whitespace-nowrap">
+                              {sub.totalCodingQuestions > 0 ? (
+                                <div className="flex flex-col">
+                                  <span className="font-bold text-[var(--text-primary)]">
+                                    {sub.executionCompletedCount}/{sub.totalCodingQuestions}
+                                  </span>
+                                  <span className="text-[11px] text-[var(--text-secondary)] font-semibold">
+                                    {sub.codingPassedCount} passed
+                                  </span>
+                                </div>
+                              ) : (
+                                <span className="text-xs text-[var(--text-secondary)]">-</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-4 whitespace-nowrap">
+                              <Chip
+                                label={sub.tab_switched ? 'Tab Switch' : 'Clean'}
+                                color={sub.tab_switched ? 'warning' : 'success'}
+                                size="small"
+                                variant="outlined"
+                              />
+                            </td>
+                            <td className="px-4 py-4 whitespace-nowrap">{renderTestCasesPill(sub.firstCodingTestCases)}</td>
+                            <td className="px-4 py-4 whitespace-nowrap">{renderTestCasesPill(sub.secondCodingTestCases)}</td>
+                            <td className="px-4 py-4 text-sm whitespace-nowrap">
+                              {sub.totalAptitudeQuestions > 0 ? (
+                                <span
+                                  className={`px-2.5 py-1 text-xs font-bold rounded-full inline-block ${
+                                    aptPct >= 50
+                                      ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                      : 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300'
+                                  }`}
+                                >
+                                  {sub.aptitudeCorrectCount}/{sub.totalAptitudeQuestions} ({aptPct}%)
+                                </span>
+                              ) : (
+                                <span className="text-xs text-[var(--text-secondary)] font-semibold">-</span>
+                              )}
+                            </td>
+                            <td className="px-4 py-4 text-sm text-[var(--text-primary)] font-bold uppercase whitespace-nowrap">
+                              {sub.programmingLanguage || '-'}
+                            </td>
+                            <td className="px-4 py-4 whitespace-nowrap">
+                              <button
+                                onClick={() => handleViewCode(sub)}
+                                className="px-2.5 py-1.5 hover:bg-blue-100 dark:hover:bg-blue-900/40 rounded-lg transition-colors flex items-center gap-1 text-blue-600 dark:text-blue-400 text-xs font-bold whitespace-nowrap"
+                                title="View Student Submissions"
+                              >
+                                <VisibilityIcon style={{ fontSize: 16 }} />
+                                <span>View Code</span>
+                              </button>
+                            </td>
+                            <td className="px-4 py-4 text-sm text-[var(--text-secondary)] whitespace-nowrap">
+                              {new Date(sub.created_at).toLocaleString()}
+                            </td>
+                            <td className="px-4 py-4 text-center">
+                              <button
+                                onClick={() => handleDeleteRow(sub)}
+                                className="p-2 hover:bg-red-100 dark:hover:bg-red-900 rounded-lg transition-colors"
+                                title="Delete Student Exam Response"
+                              >
+                                <DeleteIcon className="text-red-600 dark:text-red-400 text-lg" />
+                              </button>
+                            </td>
+                          </tr>
+                        );
+                      }
+
+                      return (
+                        <tr key={rKey} className={`hover:bg-[rgba(99,102,241,0.02)] transition-colors ${isChecked ? 'bg-[rgba(99,102,241,0.06)]' : ''}`}>
+                          <td className="px-4 py-4">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => handleToggleSelectRow(rKey)}
+                              aria-label={`Select submission ${sub.id}`}
+                              className="h-4 w-4 accent-[var(--primary)] cursor-pointer"
+                            />
+                          </td>
+                          <td className="px-6 py-4 text-sm text-[var(--text-primary)] font-medium">{sub.id}</td>
+                          <td className="px-6 py-4 text-sm text-[var(--text-primary)]">{sub.student_name}</td>
+                          <td className="px-6 py-4 text-sm text-[var(--text-primary)]">{sub.roll_number}</td>
+                          <td className="px-6 py-4 text-sm text-[var(--text-secondary)]">{sub.question_subject || sub.subject || '-'}</td>
+                          <td className="px-6 py-4 text-sm text-[var(--text-primary)] font-bold">{sub.question_id}</td>
+                          <td className="px-6 py-4">
+                            <Chip 
+                                label={sub.tab_switched ? 'Tab Switch' : 'Clean'} 
+                                color={sub.tab_switched ? 'warning' : 'success'} 
+                                size="small" 
+                                variant="outlined" 
+                            />
+                          </td>
+                          <td className="px-6 py-4 text-sm text-[var(--text-primary)] font-bold">{sub.score}</td>
+                          <td className="px-6 py-4 text-sm text-[var(--text-primary)] uppercase">{sub.language}</td>
+                          <td className="px-6 py-4 text-sm text-[var(--text-secondary)]">
+                            {new Date(sub.created_at).toLocaleString()}
+                          </td>
+                          <td className="px-6 py-4">
+                            <div className="flex items-center gap-2">
+                              <button
+                                onClick={() => handleViewCode(sub)}
+                                className="px-2.5 py-1.5 hover:bg-blue-100 dark:hover:bg-blue-900/40 rounded-lg transition-colors flex items-center gap-1 text-blue-600 dark:text-blue-400 text-xs font-bold whitespace-nowrap"
+                                title="View Student Code"
+                              >
+                                <VisibilityIcon style={{ fontSize: 16 }} />
+                                <span>View Code</span>
+                              </button>
+                              <button
+                                onClick={() => handleDeleteRow(sub)}
+                                className="p-2 hover:bg-red-100 dark:hover:bg-red-900 rounded-lg transition-colors"
+                                title="Delete"
+                              >
+                                <DeleteIcon className="text-red-600 dark:text-red-400 text-lg" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
           {/* Pagination controls */}

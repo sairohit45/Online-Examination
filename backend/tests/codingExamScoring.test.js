@@ -8,6 +8,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   parseExamContextFromId,
+  getAssignedQuestionsForExam,
   countAssignedQuestionsForExam,
   computeCodingExamScore,
 } = require('../utils/codingExamScoring');
@@ -173,4 +174,64 @@ test('Global section ("ALL" / "Global") questions are counted for every availabl
     }),
     1
   );
+});
+
+test('getAssignedQuestionsForExam separates coding and aptitude IDs in ascending question order', () => {
+  const mixedQuestions = [
+    {
+      id: 205,
+      department: 'CSE',
+      section: 'A',
+      year: '3',
+      semester: '2',
+      exam_date: '2026-12-15',
+      isAptitude: true,
+      assignedStudents: [],
+    },
+    {
+      id: 202,
+      department: 'CSE',
+      section: 'A',
+      year: '3',
+      semester: '2',
+      exam_date: '2026-12-15',
+      isAptitude: false,
+      assignedStudents: [],
+    },
+    {
+      id: 201,
+      department: 'CSE',
+      section: 'ALL',
+      year: '3',
+      semester: '2',
+      exam_date: '2026-12-15',
+      isAptitude: false,
+      assignedStudents: [],
+    },
+    {
+      id: 206,
+      department: 'CSE',
+      section: 'A',
+      year: '3',
+      semester: '2',
+      exam_date: '2026-12-15',
+      isAptitude: true,
+      assignedStudents: ['23251A0599'],
+    },
+  ];
+
+  const breakdown = getAssignedQuestionsForExam(mixedQuestions, {
+    rollNumber: '23251A0501',
+    department: 'CSE',
+    section: 'A',
+    year: '3',
+    semester: '2',
+    examId: '2026-12-15_CSE_A_3_2',
+  });
+
+  assert.equal(breakdown.totalQuestions, 3);
+  assert.equal(breakdown.codingCount, 2);
+  assert.equal(breakdown.aptitudeCount, 1);
+  assert.deepEqual(breakdown.codingQuestionIds, [201, 202]);
+  assert.deepEqual(breakdown.aptitudeQuestionIds, [205]);
 });

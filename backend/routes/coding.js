@@ -13,6 +13,7 @@ const db      = require('../config/db');
 const authMiddleware = require('../middleware/auth');
 const {
   loadExamQuestions,
+  getAssignedQuestionsForExam,
   countAssignedQuestionsForExam,
 } = require('../utils/codingExamScoring');
 const {
@@ -46,6 +47,7 @@ const LANG_MAP = {
   java   : 62,  // Java 13
   cpp    : 54,  // C++ (GCC 9.2)
   c      : 50,  // C (GCC 9.2)
+  data_structures_c: 50, // Data Structures Using C (GCC 9.2)
   js     : 63,  // Node.js 12
 };
 
@@ -627,6 +629,7 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
         s.year as year,
         s.semester as semester,
         q.subject as question_subject,
+        q.question_type,
         q.question as question_json
       FROM code_submissions cs
       LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
@@ -703,11 +706,11 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
     if (language && language !== 'ALL') { sql += ' AND cs.language = ?'; params.push(language); }
 
     sql += ' ORDER BY cs.created_at DESC LIMIT ?';
-    params.push(parseInt(limit, 10));
+    params.push(Math.min(Math.max(parseInt(limit, 10) || 200, 1), 5000));
 
     const [rows] = await db.query(sql, params);
 
-    // Calculate assigned questions count per student+exam cleanly via shared helper
+    // Calculate assigned questions breakdown per student+exam cleanly via shared helper
     try {
       const examQuestions = await loadExamQuestions(db);
       const submittedByGroup = new Map();
@@ -728,7 +731,7 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
         const cacheKey = `${gKey}_${row.department || ''}_${row.section || ''}_${row.year || ''}_${row.semester || ''}`;
         if (!countCache.has(cacheKey)) {
           const submittedIds = Array.from(submittedByGroup.get(gKey) || []);
-          countCache.set(cacheKey, countAssignedQuestionsForExam(examQuestions, {
+          countCache.set(cacheKey, getAssignedQuestionsForExam(examQuestions, {
             rollNumber: row.roll_number,
             department: row.department,
             section: row.section,
@@ -738,7 +741,12 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
             submittedQuestionIds: submittedIds,
           }));
         }
-        row.assigned_questions_count = countCache.get(cacheKey);
+        const info = countCache.get(cacheKey);
+        row.assigned_questions_count = info.totalQuestions;
+        row.assigned_coding_count = info.codingCount;
+        row.assigned_aptitude_count = info.aptitudeCount;
+        row.assigned_coding_question_ids = info.codingQuestionIds;
+        row.assigned_aptitude_question_ids = info.aptitudeQuestionIds;
       });
     } catch (err) {
       console.error('[coding/admin/submissions] Error calculating assigned counts:', err);
@@ -1278,6 +1286,43 @@ router.delete('/admin/submission/:id', authMiddleware, async (req, res) => {
     res.json({ success: true, message: 'Submission deleted successfully' });
   } catch (err) {
     console.error('[coding/admin/submission/delete]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// POST /api/coding/admin/submissions/bulk-delete -> Admin: Delete multiple submissions at once
+router.post('/admin/submissions/bulk-delete', authMiddleware, async (req, res) => {
+  try {
+    const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+    const ids = [...new Set(rawIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))];
+    if (ids.length === 0) {
+      return res.status(400).json({ error: 'At least one valid submission id is required.' });
+    }
+
+    if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
+      const adminNorm = req.admin.department.replace(/[\s()]/g, '').toUpperCase();
+      const [subRows] = await db.query(
+        `SELECT cs.id, s.department FROM code_submissions cs
+         LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+         WHERE cs.id IN (?)`,
+        [ids]
+      );
+      const unauthorized = subRows.some(
+        (r) => (r.department || '').replace(/[\s()]/g, '').toUpperCase() !== adminNorm
+      );
+      if (unauthorized) {
+        return res.status(403).json({ error: 'Forbidden: Cannot delete submissions from other departments.' });
+      }
+    }
+
+    const [result] = await db.query('DELETE FROM code_submissions WHERE id IN (?)', [ids]);
+    res.json({
+      success: true,
+      deletedCount: result?.affectedRows || ids.length,
+      message: `${result?.affectedRows || ids.length} submission record(s) deleted successfully`,
+    });
+  } catch (err) {
+    console.error('[coding/admin/submissions/bulk-delete]', err);
     res.status(500).json({ error: err.message });
   }
 });

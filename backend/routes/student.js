@@ -352,7 +352,9 @@ router.post('/run-code', async (req, res) => {
       python: 71, // python 3.8.1
       java: 62, // java 13.0.1
       cpp: 54, // cpp 17
-      c: 50 // gcc 9.2.0
+      c: 50, // gcc 9.2.0
+      data_structures_c: 50, // gcc 9.2.0
+      js: 63 // Node.js 12
     };
 
     const langId = languageMap[language.toLowerCase()] || 71;
