@@ -7,42 +7,19 @@ const { scoreQuestionSet } = require('../utils/quizScoring');
 const { submitJudge0 } = require('../utils/judge0Client');
 const {
   normalizeDepartment,
+  sqlNormalizedDepartment,
   normalizeYear,
   normalizeSemester,
   normalizeSection,
   isGlobalSection,
+  normalizeExamDateOnly,
+  normalizeSubject,
+  isCodingPayloadRow,
+  matchesQuizContext,
 } = require('../utils/studentContextFilters');
 const { getOrLoad } = require('../utils/examReadCache');
 
-// Normalize any incoming exam date ("2026-08-13", ISO datetime, Date) to YYYY-MM-DD
-const normDate = (d) => {
-  if (!d) return null;
-  if (d instanceof Date) {
-    if (isNaN(d.getTime())) return null;
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  }
-  const s = d.toString().trim();
-  const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (m) return m[1];
-  const dt = new Date(s);
-  return isNaN(dt.getTime()) ? null : dt.toISOString().slice(0, 10);
-};
-
-
-function isCodingPayloadRow(q) {
-  if (!q || typeof q.question !== 'string') return false;
-  const trimmed = q.question.trim();
-  if (!trimmed.startsWith('{')) return false;
-  try {
-    const parsed = JSON.parse(trimmed);
-    return Boolean(parsed && (parsed.usageType === 'exam' || parsed.usageType === 'practice'));
-  } catch {
-    return false;
-  }
-}
+const normDate = (d) => normalizeExamDateOnly(d) || null;
 
 // Base route for health check
 router.get('/', (req, res) => {
@@ -63,29 +40,25 @@ router.get('/check-attempt', async (req, res) => {
       return res.json({ isDuplicate: false, attemptCount: 0 });
     }
 
-    const normDept = (department || '').toString().replace(/\s+/g, '').replace('(', '').replace(')', '');
-    const normSection = (section || '').toString().replace('Section ', '');
+    const examDay = normalizeExamDateOnly(examDate) || normalizeExamDateOnly(new Date());
+    const [rows] = await db.query(
+      `SELECT id, department, section, year, semester, subject, exam_date, submitted_at
+       FROM responses
+       WHERE roll_number = ?`,
+      [rollNumber]
+    );
 
-    let sql = `SELECT id FROM responses 
-       WHERE roll_number = ? 
-       AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-       AND (section = ? OR section = 'ALL')
-       AND year = ?
-       AND semester = ?
-       AND subject = ?`;
-    const params = [rollNumber, normDept, normSection, year || '1', semester || '1', subject || ''];
+    const ctx = { department, section, year: year || '1', semester: semester || '1', subject: subject || '' };
+    const matching = (rows || []).filter((r) => {
+      if (!matchesQuizContext(r, ctx, { matchSubject: true, matchDate: false, allowGlobal: true })) {
+        return false;
+      }
+      const rExamDay = normalizeExamDateOnly(r.exam_date);
+      const rSubDay = normalizeExamDateOnly(r.submitted_at);
+      return (rExamDay && rExamDay === examDay) || (!rExamDay && rSubDay === examDay) || rSubDay === examDay;
+    });
 
-    const examDay = normDate(examDate) || normDate(new Date());
-    sql += ` AND (
-      (exam_date IS NOT NULL AND DATE(exam_date) = ?)
-      OR (DATE(submitted_at) = ?)
-    )`;
-    params.push(examDay, examDay);
-
-
-    const [rows] = await db.query(sql, params);
-
-    res.json({ isDuplicate: rows.length > 0, attemptCount: rows.length });
+    res.json({ isDuplicate: matching.length > 0, attemptCount: matching.length });
   } catch (error) {
     console.error('Check attempt error:', error);
     res.json({ isDuplicate: false, attemptCount: 0 });
@@ -95,29 +68,54 @@ router.get('/check-attempt', async (req, res) => {
 // Get exam config for students (to check if exam is active and get time limit)
 router.get('/exam-config', async (req, res) => {
   try {
-    let { department, section, year, semester, subject, examDate } = req.query;
+    const { department, section, year, semester, subject, examDate } = req.query;
+    const normDept = normalizeDepartment(department);
+    const normSec = normalizeSection(section);
+    const normYr = normalizeYear(year || '1');
+    const normSem = normalizeSemester(semester || '1');
+    const normSub = normalizeSubject(subject);
+    const normDt = normalizeExamDateOnly(examDate);
 
-    department = department?.replace(/\s+/g, '').replace('(', '').replace(')', '');
-    section = section?.replace('Section ', '');
-
-    const cacheKey = `exam-config:${department || ''}|${section || ''}|${year || '1'}|${semester || '1'}|${subject || ''}|${examDate || ''}`;
+    const cacheKey = `exam-config:${normDept}|${normSec}|${normYr}|${normSem}|${normSub}|${normDt}`;
     const configPayload = await getOrLoad(cacheKey, async () => {
-      let query = `SELECT * FROM exam_configs
-         WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-         AND (section = ? OR section = 'ALL')
-         AND year = ?
-         AND semester = ?
-         AND subject = ?`;
-      const params = [department, section, year || '1', semester || '1', subject || ''];
-
-      // Add date filter if provided
-      if (examDate) {
-        query += ` AND DATE(exam_date) = ?`;
-        params.push(examDate);
+      const params = [];
+      let query = 'SELECT * FROM exam_configs WHERE 1=1';
+      if (normDept) {
+        query += ` AND ${sqlNormalizedDepartment('department')} = ?`;
+        params.push(normDept);
       }
 
       const [rows] = await db.query(query, params);
-      return rows.length > 0 ? rows[0] : { is_active: false, time_limit: 15 };
+      const ctx = {
+        department: department || '',
+        section: section || '',
+        year: year || '1',
+        semester: semester || '1',
+        subject: subject || '',
+        exam_date: normDt,
+      };
+
+      const baseMatches = (rows || []).filter((cfg) =>
+        matchesQuizContext(cfg, ctx, { matchSubject: Boolean(normSub), matchDate: false, allowGlobal: true })
+      );
+
+      let matched = normDt
+        ? baseMatches.filter((cfg) => normalizeExamDateOnly(cfg.exam_date) === normDt)
+        : baseMatches;
+      if (matched.length === 0 && normDt) {
+        matched = baseMatches.filter((cfg) => !normalizeExamDateOnly(cfg.exam_date));
+      }
+
+      if (matched.length === 0) {
+        return { is_active: false, time_limit: 15 };
+      }
+
+      const best =
+        matched.find((c) => c.is_active === 1 || c.is_active === true) || matched[0];
+      return {
+        ...best,
+        exam_date: normalizeExamDateOnly(best.exam_date) || best.exam_date,
+      };
     });
 
     res.json(configPayload);
@@ -129,74 +127,90 @@ router.get('/exam-config', async (req, res) => {
 
 // Get questions for student (including image_url) - with shuffle support
 router.get('/questions', async (req, res) => {
-  let { department, section, year, semester, subject, examDate } = req.query;
-
-  department = department?.replace(/\s+/g, '').replace('(', '').replace(')', '');
-  section = section?.replace('Section ', '');
+  const { department, section, year, semester, subject, examDate } = req.query;
+  const normDept = normalizeDepartment(department);
+  const normSec = normalizeSection(section);
+  const normYr = normalizeYear(year || '1');
+  const normSem = normalizeSemester(semester || '1');
+  const normSub = normalizeSubject(subject);
+  const normDt = normalizeExamDateOnly(examDate);
 
   try {
-    const cacheKey = `questions:${department || ''}|${section || ''}|${year || '1'}|${semester || '1'}|${subject || ''}|${examDate || ''}`;
+    const cacheKey = `questions:${normDept}|${normSec}|${normYr}|${normSem}|${normSub}|${normDt}`;
     const { shouldShuffle, rows } = await getOrLoad(cacheKey, async () => {
-      // Check if shuffle is enabled for this exam config
-      let configQuery = `SELECT shuffle_questions FROM exam_configs
-         WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-         AND (section = ? OR section = 'ALL')
-         AND year = ?
-         AND semester = ?`;
-      const configParams = [department, section, year || '1', semester || '1'];
+      const ctx = {
+        department: department || '',
+        section: section || '',
+        year: year || '1',
+        semester: semester || '1',
+        subject: subject || '',
+        exam_date: normDt,
+      };
 
-      if (subject) {
-        configQuery += ` AND subject = ?`;
-        configParams.push(subject);
+      let cfgSql = 'SELECT shuffle_questions, department, section, year, semester, subject, exam_date FROM exam_configs WHERE 1=1';
+      const cfgParams = [];
+      if (normDept) {
+        cfgSql += ` AND ${sqlNormalizedDepartment('department')} = ?`;
+        cfgParams.push(normDept);
       }
 
-      if (examDate) {
-        configQuery += ` AND DATE(exam_date) = ?`;
-        configParams.push(examDate);
-      }
-
-      const [configRows] = await db.query(configQuery, configParams);
-      const shuffleEnabled = configRows.length > 0 && configRows[0].shuffle_questions === 1;
-
-      let questionsQuery = `SELECT id, department, section, year, semester, subject, question,
+      let qSql = `SELECT id, department, section, year, semester, subject, exam_date, question,
          option_a, option_b, option_c, option_d, correct_option, image_url,
          question_type, options, correct_answer_index, accepted_answers
-         FROM questions
-         WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-         AND (section = ? OR section = 'ALL')
-         AND year = ?
-         AND semester = ?`;
-      const questionParams = [department, section, year || '1', semester || '1'];
-
-      if (subject) {
-        questionsQuery += ` AND subject = ?`;
-        questionParams.push(subject);
+         FROM questions WHERE 1=1`;
+      const qParams = [];
+      if (normDept) {
+        qSql += ` AND ${sqlNormalizedDepartment('department')} = ?`;
+        qParams.push(normDept);
       }
 
-      // Filter by exam date if provided
-      if (examDate) {
-        questionsQuery += ` AND DATE(exam_date) = ?`;
-        questionParams.push(examDate);
-      }
+      const [[configRows], [rawRows]] = await Promise.all([
+        db.query(cfgSql, cfgParams),
+        db.query(qSql, qParams),
+      ]);
 
-      const [rawRows] = await db.query(questionsQuery, questionParams);
-      const hydrated = rawRows.filter((q) => !isCodingPayloadRow(q));
+      const matchingCfgs = (configRows || []).filter((cfg) =>
+        matchesQuizContext(cfg, ctx, { matchSubject: Boolean(normSub), matchDate: Boolean(normDt), allowGlobal: true })
+      );
+      const shuffleEnabled = matchingCfgs.some((c) => c.shuffle_questions === 1 || c.shuffle_questions === true);
+
+      const candidateQuizRows = (rawRows || []).filter(
+        (q) =>
+          !isCodingPayloadRow(q) &&
+          matchesQuizContext(q, ctx, { matchSubject: Boolean(normSub), matchDate: false, allowGlobal: true })
+      );
+
+      let hydrated = normDt
+        ? candidateQuizRows.filter((q) => normalizeExamDateOnly(q.exam_date) === normDt)
+        : candidateQuizRows;
+      if (hydrated.length === 0 && normDt) {
+        hydrated = candidateQuizRows.filter((q) => !normalizeExamDateOnly(q.exam_date));
+      }
 
       // Hydrate: parse JSON, fill options[] from legacy option_a..d, drop correct_option for security
-      for (const q of hydrated) {
-        if (typeof q.options === 'string') { try { q.options = JSON.parse(q.options); } catch { q.options = null; } }
-        if (typeof q.accepted_answers === 'string') { try { q.accepted_answers = JSON.parse(q.accepted_answers); } catch { q.accepted_answers = null; } }
-        if ((!q.options || !q.options.length) && (q.option_a || q.option_b || q.option_c || q.option_d)) {
-          q.options = [q.option_a, q.option_b, q.option_c, q.option_d].map(v => v == null ? '' : String(v));
+      const sanitized = hydrated.map((q) => {
+        const clone = { ...q, exam_date: normalizeExamDateOnly(q.exam_date) || q.exam_date };
+        if (typeof clone.options === 'string') {
+          try { clone.options = JSON.parse(clone.options); } catch { clone.options = null; }
         }
-        if (!q.question_type) q.question_type = 'mcq';
-        // Never leak the correct answer to students
-        delete q.correct_option;
-        delete q.correct_answer_index;
-        delete q.accepted_answers;
-      }
+        const cleanOpts = Array.isArray(clone.options)
+          ? clone.options.map((v) => (v == null ? '' : String(v))).filter((v) => v.trim() !== '')
+          : [];
+        if (cleanOpts.length > 0) {
+          clone.options = cleanOpts;
+        } else if (clone.option_a || clone.option_b || clone.option_c || clone.option_d) {
+          clone.options = [clone.option_a, clone.option_b, clone.option_c, clone.option_d]
+            .map((v) => (v == null ? '' : String(v)))
+            .filter((v) => v.trim() !== '');
+        }
+        if (!clone.question_type) clone.question_type = 'mcq';
+        delete clone.correct_option;
+        delete clone.correct_answer_index;
+        delete clone.accepted_answers;
+        return clone;
+      });
 
-      return { shouldShuffle: shuffleEnabled, rows: hydrated };
+      return { shouldShuffle: shuffleEnabled, rows: sanitized };
     });
 
     // Clone shallow array before shuffling so each student receives an independent order
@@ -499,52 +513,60 @@ router.post('/submit-exam', async (req, res) => {
       return res.status(400).json({ message: 'All fields are required' });
     }
 
+    const submitCtx = {
+      department,
+      section,
+      year: year || '1',
+      semester: semester || '1',
+      subject: subject || '',
+    };
+    const examDay = normDate(examDate) || normDate(new Date());
+
     // Block duplicate attempts for THIS EXACT exam only (master student is exempt)
     if (!isMasterRoll(rollNumber)) {
-      const dupDept = (department || '').toString().replace(/\s+/g, '').replace('(', '').replace(')', '');
-      const dupSection = (section || '').toString().replace('Section ', '');
-      let dupSql = `SELECT id FROM responses 
-         WHERE roll_number = ? 
-         AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-         AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
-      const dupParams = [rollNumber, dupDept, dupSection, year || '1', semester || '1', subject || ''];
-      const dupDay = normDate(examDate) || normDate(new Date());
-      dupSql += ` AND (
-        (exam_date IS NOT NULL AND DATE(exam_date) = ?)
-        OR (DATE(submitted_at) = ?)
-      )`;
-      dupParams.push(dupDay, dupDay);
-
-      const [dupRows] = await db.query(dupSql, dupParams);
-      if (dupRows.length > 0) {
+      const [dupRows] = await db.query(
+        `SELECT id, department, section, year, semester, subject, exam_date, submitted_at
+         FROM responses
+         WHERE roll_number = ?`,
+        [rollNumber]
+      );
+      const hasDup = (dupRows || []).some((r) => {
+        if (!matchesQuizContext(r, submitCtx, { matchSubject: true, matchDate: false, allowGlobal: true })) {
+          return false;
+        }
+        const rExamDay = normalizeExamDateOnly(r.exam_date);
+        const rSubDay = normalizeExamDateOnly(r.submitted_at);
+        return (rExamDay && rExamDay === examDay) || (!rExamDay && rSubDay === examDay) || rSubDay === examDay;
+      });
+      if (hasDup) {
         return res.status(409).json({ message: 'You have already submitted this exam. Only one attempt per exam is allowed.' });
       }
     }
 
-    // Get correct answers (date-aware + normalized department/section match)
-    const normalizedDept = (department || '')
-      .toString()
-      .replace(/\s+/g, '')
-      .replace('(', '')
-      .replace(')', '');
-    const normalizedSection = (section || '').toString().replace('Section ', '');
+    // Get correct answers (date-aware + normalized department/section/year/semester match)
+    const normalizedDeptKey = normalizeDepartment(department);
+    const normalizedSection = String(section || '').replace(/^section\s+/i, '').trim() || section;
 
-    let qQuery = `SELECT id, correct_option, question_type, correct_answer_index, accepted_answers,
-      options, option_a, option_b, option_c, option_d
-      FROM questions
-      WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-      AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
-    const qParams = [normalizedDept, normalizedSection, year || '1', semester || '1', subject || ''];
+    const [rawDeptQuestions] = await db.query(
+      `SELECT id, department, section, year, semester, subject, exam_date, question,
+              correct_option, question_type, correct_answer_index, accepted_answers,
+              options, option_a, option_b, option_c, option_d
+       FROM questions
+       WHERE ${sqlNormalizedDepartment('department')} = ?`,
+      [normalizedDeptKey]
+    );
 
-    const examDay = normDate(examDate) || normDate(new Date());
-    if (examDay) {
-      qQuery += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
-      qParams.push(examDay);
+    const matchingSubjectQuiz = (rawDeptQuestions || []).filter(
+      (q) =>
+        !isCodingPayloadRow(q) &&
+        matchesQuizContext(q, submitCtx, { matchSubject: true, matchDate: false, allowGlobal: true })
+    );
+    let questions = examDay
+      ? matchingSubjectQuiz.filter((q) => normalizeExamDateOnly(q.exam_date) === examDay)
+      : matchingSubjectQuiz;
+    if (questions.length === 0 && examDay) {
+      questions = matchingSubjectQuiz.filter((q) => !normalizeExamDateOnly(q.exam_date));
     }
-
-
-    let [rawQuizQuestions] = await db.query(qQuery, qParams);
-    let questions = rawQuizQuestions.filter((q) => !isCodingPayloadRow(q));
 
     // Safety fallback: if the client did not pass the exact exam date, score only
     // the question ids that were actually shown/answered instead of mixing exams.
@@ -569,21 +591,17 @@ router.post('/submit-exam', async (req, res) => {
 
     // Ensure totalMarks matches the full exam question count for THIS SPECIFIC EXAM
     try {
-      let maxSql = `SELECT MAX(total_marks) as max_m FROM responses 
-         WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-           AND (section = ? OR section = 'ALL')
-           AND year = ? AND semester = ? AND subject = ?`;
-      const maxParams = [normalizedDept, normalizedSection, year || '1', semester || '1', subject || ''];
-      if (examDay) {
-        maxSql += ` AND exam_date IS NOT NULL AND DATE(exam_date) = ?`;
-        maxParams.push(examDay);
-      } else {
-        maxSql += ` AND DATE(submitted_at) = CURDATE()`;
-      }
-
-      const [maxRow] = await db.query(maxSql, maxParams);
-      if (maxRow && maxRow[0] && maxRow[0].max_m > totalMarks) {
-        totalMarks = maxRow[0].max_m;
+      const [maxRows] = await db.query(
+        `SELECT department, section, year, semester, subject, exam_date, submitted_at, total_marks
+         FROM responses
+         WHERE ${sqlNormalizedDepartment('department')} = ?`,
+        [normalizedDeptKey]
+      );
+      for (const mr of maxRows || []) {
+        if (!matchesQuizContext(mr, submitCtx, { matchSubject: true, matchDate: false, allowGlobal: true })) continue;
+        const mrDate = normalizeExamDateOnly(mr.exam_date) || normalizeExamDateOnly(mr.submitted_at);
+        if (examDay && mrDate !== examDay) continue;
+        if (Number(mr.total_marks) > totalMarks) totalMarks = Number(mr.total_marks);
       }
     } catch (e) {}
 

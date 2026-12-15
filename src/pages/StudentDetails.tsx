@@ -68,15 +68,11 @@ export default function StudentDetailsPage() {
     setIsLoading(true);
 
     try {
-      // ✅ NORMALIZATION (FIX)
+      // Normalize section prefix (Section A / Sec A -> A) while preserving full dept for backend normalization
       const normalizedSection =
-        data.section === 'Section A'
-          ? 'A'
-          : data.section === 'Section B'
-          ? 'B'
-          : data.section;
+        (data.section || '').replace(/^(section|sec)\.?\s*/i, '').trim() || data.section;
 
-      const normalizedDepartment = data.department.replace(/\s+/g, '');
+      const normalizedDepartment = (data.department || '').trim();
 
       // ✅ PARALLEL API CALLS - fetch exam config, duplicate check, and questions simultaneously
       const [examConfig, duplicateCheck, questions] = await Promise.all([

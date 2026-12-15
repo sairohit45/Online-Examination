@@ -76,6 +76,71 @@ function isGlobalSection(value) {
   return norm === 'all' || norm === 'global';
 }
 
+function normalizeExamDateOnly(value) {
+  if (!value) return '';
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) return '';
+    const y = value.getFullYear();
+    const m = String(value.getMonth() + 1).padStart(2, '0');
+    const d = String(value.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const s = String(value).trim();
+  const lower = s.toLowerCase();
+  if (!s || lower === 'no-date' || lower === 'null' || lower === 'undefined') return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const utcMidnightMatch = s.match(/^(\d{4}-\d{2}-\d{2})T00:00:00(?:\.000)?(?:Z)?$/i);
+  if (utcMidnightMatch) return utcMidnightMatch[1];
+
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const prefixMatch = s.match(/^(\d{4}-\d{2}-\d{2})/);
+  return prefixMatch ? prefixMatch[1] : '';
+}
+
+function normalizeSubject(value) {
+  return String(value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+}
+
+function isCodingPayloadRow(row) {
+  if (!row || typeof row.question !== 'string') return false;
+  const trimmed = row.question.trim();
+  if (!trimmed.startsWith('{')) return false;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Boolean(parsed && (parsed.usageType === 'exam' || parsed.usageType === 'practice'));
+  } catch {
+    return false;
+  }
+}
+
+function matchesQuizContext(row, context = {}, { matchSubject = false, matchDate = false, allowGlobal = true } = {}) {
+  if (!row) return false;
+  if (!matchesStudentContext(row, context)) {
+    if (!allowGlobal) return false;
+    // Allow explicit wildcard matches handled inside matchesStudentContext, already checked above
+    return false;
+  }
+  if (allowGlobal === false && !isWildcardContextValue(context.section)) {
+    if (normalizeSection(row.section) !== normalizeSection(context.section)) return false;
+  }
+  if (matchSubject && String(context.subject || '').trim() !== '') {
+    if (normalizeSubject(row.subject) !== normalizeSubject(context.subject)) return false;
+  }
+  if (matchDate) {
+    const targetDate = normalizeExamDateOnly(context.exam_date ?? context.examDate);
+    if (targetDate) {
+      if (normalizeExamDateOnly(row.exam_date) !== targetDate) return false;
+    }
+  }
+  return true;
+}
+
 function isWildcardContextValue(value) {
   const norm = String(value || '').trim().toLowerCase();
   return !norm || norm === 'all' || norm === 'global';
@@ -213,4 +278,8 @@ module.exports = {
   normalizeSemester,
   normalizeSection,
   isGlobalSection,
+  normalizeExamDateOnly,
+  normalizeSubject,
+  isCodingPayloadRow,
+  matchesQuizContext,
 };

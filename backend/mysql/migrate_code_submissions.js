@@ -2,6 +2,7 @@
 // Ensures required columns exist so /submissions INSERT never fails silently.
 const db = require('../config/db');
 const { reconcileSubmissionCounts } = require('../utils/codingTestCases');
+const { rescoreStoredAptitudeSubmissions } = require('../utils/codingExamScoring');
 
 async function ensureColumn(table, column, ddl) {
   const [rows] = await db.query(
@@ -100,6 +101,11 @@ async function reconcileHistoricalSubmissionCounts() {
 
     if (updated > 0) {
       console.log(`[migrate_code_submissions] Reconciled test-case counts on ${updated} exam submission(s).`);
+    }
+
+    const aptRescore = await rescoreStoredAptitudeSubmissions(db);
+    if (aptRescore.updatedCount > 0) {
+      console.log(`[migrate_code_submissions] Re-graded ${aptRescore.updatedCount} historical aptitude submission(s).`);
     }
   } catch (e) {
     console.error('[migrate_code_submissions] historical reconciliation failed:', e.message);

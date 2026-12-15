@@ -189,6 +189,31 @@ async function fetchAPI(endpoint: string, options: RequestInit = {}) {
 }
 
 // ==================== STUDENT APIs ====================
+function buildStudentExamParams(
+  department: string,
+  section: string,
+  year: string,
+  semester: string,
+  subject: string,
+  examDate?: string,
+  rollNumber?: string
+): URLSearchParams {
+  const cleanSection = (section || '').replace(/^(section|sec)\.?\s*/i, '').trim();
+  const params = new URLSearchParams({
+    ...(rollNumber !== undefined ? { rollNumber: rollNumber.trim() } : {}),
+    department: (department || '').trim(),
+    section: cleanSection,
+    year: (year || '').trim(),
+    semester: (semester || '').trim(),
+    subject: (subject || '').trim(),
+  });
+
+  if (examDate) {
+    params.append('examDate', String(examDate).trim());
+  }
+  return params;
+}
+
 export const studentAPI = {
   checkDuplicateAttempt: async (
     rollNumber: string,
@@ -199,16 +224,15 @@ export const studentAPI = {
     subject: string,
     examDate?: string
   ) => {
-    const params = new URLSearchParams({
-      rollNumber,
+    const params = buildStudentExamParams(
       department,
       section,
       year,
       semester,
       subject,
-    });
-
-    if (examDate) params.append('examDate', examDate);
+      examDate,
+      rollNumber
+    );
 
     const response = await fetch(
       `${API_BASE_URL}/check-attempt?${params.toString()}`,
@@ -219,23 +243,7 @@ export const studentAPI = {
   },
 
   getQuestions: (department: string, section: string, year: string, semester: string, subject: string, examDate?: string) => {
-    const normalizeDepartment = (d: string) =>
-      (d || '').replace(/\s+/g, '').replace('(', '').replace(')', '');
-
-    const normalizeSection = (s: string) => (s || '').replace('Section ', '');
-
-    const params = new URLSearchParams({
-      department: normalizeDepartment(department),
-      section: normalizeSection(section),
-      year: year || '',
-      semester: semester || '',
-      subject: subject || '',
-    });
-    
-    if (examDate) {
-      params.append('examDate', examDate);
-    }
-
+    const params = buildStudentExamParams(department, section, year, semester, subject, examDate);
     return fetchAPI(`/questions?${params.toString()}`);
   },
 
@@ -304,23 +312,7 @@ export const studentAPI = {
   },
 
   getExamConfig: (department: string, section: string, year: string, semester: string, subject: string, examDate?: string) => {
-    const normalizeDepartment = (d: string) =>
-      (d || '').replace(/\s+/g, '').replace('(', '').replace(')', '');
-
-    const normalizeSection = (s: string) => (s || '').replace('Section ', '');
-
-    const params = new URLSearchParams({
-      department: normalizeDepartment(department),
-      section: normalizeSection(section),
-      year: year || '',
-      semester: semester || '',
-      subject: subject || '',
-    });
-    
-    if (examDate) {
-      params.append('examDate', examDate);
-    }
-
+    const params = buildStudentExamParams(department, section, year, semester, subject, examDate);
     return fetchAPI(`/exam-config?${params.toString()}`);
   },
 
@@ -361,7 +353,9 @@ async function codingFetch(path: string, opts: RequestInit = {}) {
       handleUnauthorized(actor, payload);
     }
     const errMsg = payload.message || (typeof payload.error === 'string' ? payload.error : '');
-    throw new Error(errMsg || 'Request failed');
+    const err = new Error(errMsg || `Request failed (${r.status})`);
+    (err as any).status = r.status;
+    throw err;
   }
 
   return r.json();
@@ -408,9 +402,22 @@ export const codingAPI = {
     tabSwitched?: boolean;
   }) => codingFetch('/aptitude-submission', { method: 'POST', body: JSON.stringify(data) }),
 
+  /** Batch-grade & save multiple Aptitude submissions inside a Coding Exam */
+  saveAptitudeSubmissionsBulk: (data: {
+    studentId: string;
+    examId?: string | null;
+    items: { questionId: string; answer: string }[];
+    tabSwitched?: boolean;
+  }) => codingFetch('/aptitude-submissions/bulk', { method: 'POST', body: JSON.stringify(data) }),
+
   /** Get submission history */
-  getSubmissions: (studentId: number | string, questionId?: number | string, examId?: number | string) => {
-    const q = new URLSearchParams({ studentId: String(studentId) });
+  getSubmissions: (
+    studentId: number | string,
+    questionId?: number | string,
+    examId?: number | string,
+    limit = 200
+  ) => {
+    const q = new URLSearchParams({ studentId: String(studentId), limit: String(limit) });
     if (questionId) q.set('questionId', String(questionId));
     if (examId) q.set('examId', String(examId));
     return codingFetch(`/submissions?${q}`);
@@ -462,6 +469,10 @@ export const codingAPI = {
   /** Admin: Bulk delete submissions */
   bulkDeleteSubmissions: (ids: (number | string)[]) =>
     codingFetch('/admin/submissions/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) }),
+
+  /** Admin: Re-grade stored coding-exam aptitude submissions */
+  rescoreAptitude: (data?: { examId?: string; studentId?: string | number }) =>
+    codingFetch('/admin/rescore-aptitude', { method: 'POST', body: JSON.stringify(data || {}) }),
 
   /** Admin stats */
   getStats: () => codingFetch('/stats'),

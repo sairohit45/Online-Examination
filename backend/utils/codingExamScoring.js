@@ -6,40 +6,39 @@
 'use strict';
 
 const { isMasterRoll } = require('./masterStudent');
-const { isGlobalSection } = require('./studentContextFilters');
+const {
+  isGlobalSection,
+  normalizeDepartment,
+  normalizeSection,
+  normalizeYear,
+  normalizeSemester,
+  isSuperDept,
+  submissionBelongsToDepartment,
+  buildStudentLookup,
+  resolveSubmissionStudent,
+} = require('./studentContextFilters');
 const {
   getOptions,
   resolveCorrectIndex,
   getAcceptedAnswers,
   studentAnswerIndexes,
+  scoreQuestion,
 } = require('./quizScoring');
 
 function normDept(value) {
-  return String(value || '').replace(/[\s()._-]/g, '').toLowerCase();
+  return normalizeDepartment(value);
 }
 
 function normSec(value) {
-  return String(value || '')
-    .replace(/^section\s+/i, '')
-    .replace(/[\s()._-]/g, '')
-    .toLowerCase();
+  return normalizeSection(value);
 }
 
 function normYear(value) {
-  return String(value || '')
-    .toLowerCase()
-    .replace(/[\s()._-]/g, '')
-    .replace(/year|st|nd|rd|th/g, '');
+  return normalizeYear(value);
 }
 
 function normSem(value) {
-  const clean = String(value || '')
-    .toLowerCase()
-    .replace(/[\s()._-]/g, '')
-    .replace(/semester|sem/g, '');
-  if (clean === 'i' || clean === '1') return '1';
-  if (clean === 'ii' || clean === '2') return '2';
-  return clean;
+  return normalizeSemester(value);
 }
 
 function normDate(value) {
@@ -92,12 +91,11 @@ function buildExamQuestionsFromRows(rows) {
   for (const q of rows || []) {
     try {
       const parsed = typeof q.question === 'string' ? JSON.parse(q.question) : q.question;
-      if (parsed && parsed.usageType === 'exam') {
-        const isAptitude = Boolean(
-          parsed.kind === 'aptitude' ||
-          parsed.questionCategory === 'aptitude' ||
-          q.question_type === 'fill_blank'
-        );
+      const isAptPayload = Boolean(
+        parsed && (parsed.kind === 'aptitude' || parsed.questionCategory === 'aptitude')
+      );
+      if (parsed && (parsed.usageType === 'exam' || (!parsed.usageType && isAptPayload))) {
+        const isAptitude = Boolean(isAptPayload || q.question_type === 'fill_blank');
         examQuestions.push({
           id: q.id,
           department: q.department,
@@ -123,6 +121,253 @@ async function loadExamQuestions(db) {
     'SELECT id, department, section, year, semester, exam_date, question, question_type FROM questions'
   );
   return buildExamQuestionsFromRows(rows);
+}
+
+function parseQuestionObject(raw) {
+  if (!raw) return {};
+  if (typeof raw === 'object') return raw;
+  try {
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function pickNonEmptyList(...candidates) {
+  for (const raw of candidates) {
+    if (Array.isArray(raw)) {
+      const cleaned = raw.map((v) => String(v ?? '').trim()).filter(Boolean);
+      if (cleaned.length > 0) return cleaned;
+    } else if (typeof raw === 'string') {
+      const trimmed = raw.trim();
+      if (!trimmed || trimmed === '[]' || trimmed.toLowerCase() === 'null') continue;
+      try {
+        const parsed = JSON.parse(trimmed);
+        if (Array.isArray(parsed)) {
+          const cleaned = parsed.map((v) => String(v ?? '').trim()).filter(Boolean);
+          if (cleaned.length > 0) return cleaned;
+        } else if (parsed != null && String(parsed).trim()) {
+          return [String(parsed).trim()];
+        }
+      } catch {
+        return [trimmed];
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Merges DB columns with fallback fields inside `question` JSON so empty SQL
+ * placeholders (`[]`, `"[]"`, or default `'mcq'`) never mask aptitude options,
+ * questionType (`fill_blank`), correctIndex, or acceptedAnswers.
+ */
+function normalizeEffectiveAptitudeQuestion(questionRow = {}, parsedJson = null) {
+  const row = questionRow && typeof questionRow === 'object' ? questionRow : {};
+  const parsed =
+    parsedJson && typeof parsedJson === 'object'
+      ? parsedJson
+      : parseQuestionObject(row.question ?? row.question_json);
+
+  const rowOpts = getOptions({ options: row.options });
+  const jsonOpts = getOptions({ options: parsed.options });
+  const colOpts = getOptions(row);
+  const resolvedOptions =
+    rowOpts.length > 0 ? rowOpts : jsonOpts.length > 0 ? jsonOpts : colOpts.length > 0 ? colOpts : [];
+
+  const rawRowType = String(row.question_type || '').trim().toLowerCase();
+  const rawJsonType = String(parsed.questionType || '').trim().toLowerCase();
+  const questionType =
+    rawRowType === 'fill_blank' || rawJsonType === 'fill_blank'
+      ? 'fill_blank'
+      : rawJsonType && (!rawRowType || rawRowType === 'mcq')
+        ? rawJsonType
+        : rawRowType || rawJsonType || 'mcq';
+
+  const rawIdx = row.correct_answer_index;
+  const jsonIdx = parsed.correctIndex ?? parsed.correct_answer_index;
+  const correctIndex =
+    rawIdx !== null && rawIdx !== undefined && rawIdx !== '' && Number.isFinite(Number(rawIdx)) && Number(rawIdx) >= 0
+      ? Number(rawIdx)
+      : jsonIdx !== null && jsonIdx !== undefined && jsonIdx !== '' && Number.isFinite(Number(jsonIdx)) && Number(jsonIdx) >= 0
+        ? Number(jsonIdx)
+        : null;
+
+  const acceptedAnswers = pickNonEmptyList(
+    row.accepted_answers,
+    parsed.acceptedAnswers,
+    parsed.accepted_answers
+  );
+
+  const correctOption =
+    row.correct_option || parsed.correctOption || parsed.correctAnswer || parsed.correct_answer || null;
+
+  return {
+    ...row,
+    question_type: questionType,
+    options: resolvedOptions,
+    correct_answer_index: correctIndex,
+    correct_option: correctOption,
+    accepted_answers: acceptedAnswers,
+  };
+}
+
+/**
+ * Grades a student's aptitude answer (index, option letter/text, or fill-in-the-blank)
+ * and formats the stored response consistently for code_submissions.
+ */
+function gradeAptitudeResponse(questionRow = {}, rawAnswer = '') {
+  const effectiveQuestion = normalizeEffectiveAptitudeQuestion(questionRow);
+  const rawStr = rawAnswer == null ? '' : String(rawAnswer).trim();
+  const hasAttempted = rawStr !== '' && rawStr !== '(Unanswered)';
+
+  let passed = false;
+  let score = 0;
+  let formattedCode = '(Unanswered)';
+
+  if (hasAttempted) {
+    passed = Boolean(scoreQuestion(effectiveQuestion, rawStr));
+    score = passed ? 100 : 0;
+
+    if (effectiveQuestion.question_type !== 'fill_blank' && effectiveQuestion.options.length > 0) {
+      const idxSet = studentAnswerIndexes(rawStr, effectiveQuestion.options);
+      const pickedIdx = idxSet.size === 1 ? Array.from(idxSet)[0] : null;
+      if (pickedIdx != null && effectiveQuestion.options[pickedIdx] !== undefined) {
+        const letter = String.fromCharCode(65 + pickedIdx);
+        formattedCode = `${letter}. ${effectiveQuestion.options[pickedIdx]}`;
+      } else {
+        formattedCode = rawStr;
+      }
+    } else {
+      formattedCode = rawStr;
+    }
+  }
+
+  return {
+    effectiveQuestion,
+    hasAttempted,
+    passed,
+    score,
+    status: passed ? 'Accepted' : hasAttempted ? 'Wrong Answer' : 'Unanswered',
+    passedTestCases: passed ? 1 : 0,
+    totalTestCases: 1,
+    formattedCode,
+  };
+}
+
+/**
+ * Self-heals historical aptitude submissions that have a real saved answer in `code`
+ * but were stored as 0/Wrong Answer when empty DB JSON columns (`[]`) hid options/answers.
+ */
+function reconcileAptitudeSubmission(sub, questionRow) {
+  if (!sub || !questionRow) return sub;
+  const lang = String(sub.language || '').trim().toLowerCase();
+  if (lang !== 'aptitude' && !isAptitudeSubmission(sub)) return sub;
+
+  const alreadyPassed = Number(sub.score) >= 100 || String(sub.status || '').trim() === 'Accepted';
+  if (alreadyPassed) {
+    return {
+      ...sub,
+      score: 100,
+      status: 'Accepted',
+      passed_test_cases: 1,
+      total_test_cases: 1,
+    };
+  }
+
+  const rawCode = String(sub.code || '').trim();
+  if (!rawCode || rawCode === '(Unanswered)') return sub;
+
+  const graded = gradeAptitudeResponse(questionRow, rawCode);
+  if (!graded.passed) return sub;
+
+  return {
+    ...sub,
+    score: 100,
+    status: 'Accepted',
+    passed_test_cases: 1,
+    total_test_cases: 1,
+  };
+}
+
+/**
+ * Re-grades stored aptitude rows in `code_submissions` against normalized
+ * question definitions (safe to run on boot and from admin Rescore actions).
+ */
+async function rescoreStoredAptitudeSubmissions(db, { examId, studentId, adminDept } = {}) {
+  let sql = `SELECT cs.id, cs.student_id, cs.question_id, cs.exam_id, cs.code, cs.language,
+                    cs.score, cs.status, cs.passed_test_cases, cs.total_test_cases,
+                    q.department AS question_department,
+                    q.question, q.question_type, q.options, q.option_a, q.option_b, q.option_c, q.option_d,
+                    q.correct_answer_index, q.correct_option, q.accepted_answers
+             FROM code_submissions cs
+             JOIN questions q ON q.id = cs.question_id
+             WHERE (
+               LOWER(COALESCE(cs.language, '')) IN ('aptitude', 'mcq', '')
+               OR q.question_type = 'fill_blank'
+             )`;
+  const params = [];
+  if (examId) {
+    sql += ' AND cs.exam_id = ?';
+    params.push(examId);
+  }
+  if (studentId !== undefined && studentId !== null && String(studentId).trim() !== '') {
+    sql += ' AND cs.student_id = ?';
+    params.push(studentId);
+  }
+
+  const scopedDept = adminDept && !isSuperDept(adminDept) ? adminDept : null;
+  const [[rows], studentRows] = await Promise.all([
+    db.query(sql, params),
+    scopedDept ? db.query('SELECT id, roll_number, department FROM students') : Promise.resolve([[]]),
+  ]);
+
+  const studentLookup = scopedDept ? buildStudentLookup(studentRows) : null;
+  let scannedCount = 0;
+  let updatedCount = 0;
+
+  for (const row of rows || []) {
+    if (!isAptitudeSubmission({ ...row, question_json: row.question })) continue;
+    if (scopedDept) {
+      const stu = resolveSubmissionStudent(studentLookup, row.student_id);
+      const authRow = {
+        ...row,
+        department: stu?.department || null,
+        question_department: row.question_department || null,
+      };
+      if (!submissionBelongsToDepartment(authRow, scopedDept)) continue;
+    }
+
+    scannedCount += 1;
+    const rawCode = String(row.code || '').trim();
+    if (!rawCode || rawCode === '(Unanswered)') continue;
+
+    const graded = gradeAptitudeResponse(row, rawCode);
+    const effQ = graded.effectiveQuestion;
+    const hasValidKey =
+      effQ.question_type === 'fill_blank'
+        ? getAcceptedAnswers(effQ).length > 0
+        : resolveCorrectIndex(effQ, effQ.options) != null;
+    if (!hasValidKey) continue;
+
+    if (
+      Number(row.score) !== graded.score ||
+      String(row.status || '') !== graded.status ||
+      Number(row.passed_test_cases) !== graded.passedTestCases ||
+      Number(row.total_test_cases) !== graded.totalTestCases
+    ) {
+      await db.query(
+        `UPDATE code_submissions
+         SET score = ?, status = ?, passed_test_cases = ?, total_test_cases = ?
+         WHERE id = ?`,
+        [graded.score, graded.status, graded.passedTestCases, graded.totalTestCases, row.id]
+      );
+      updatedCount += 1;
+    }
+  }
+
+  return { totalScanned: scannedCount, updatedCount };
 }
 
 function isContextMissing(value) {
@@ -310,19 +555,13 @@ function buildAptitudeReviewItem(questionRow, submission = null) {
     parsed = rawQuestion;
   }
 
-  const effQ = {
-    ...questionRow,
-    question_type: questionRow?.question_type || parsed.questionType || 'mcq',
-    options: questionRow?.options || parsed.options || null,
-    correct_answer_index: questionRow?.correct_answer_index ?? parsed.correctIndex ?? null,
-    accepted_answers: questionRow?.accepted_answers || parsed.acceptedAnswers || null,
-  };
+  const effQ = normalizeEffectiveAptitudeQuestion(questionRow, parsed);
 
   const options = getOptions(effQ);
   const isFillBlank = String(effQ.question_type || '').toLowerCase() === 'fill_blank';
   const correctIdx = !isFillBlank ? resolveCorrectIndex(effQ, options) : null;
   const accepted = isFillBlank ? getAcceptedAnswers(effQ) : [];
-  const correctLetter = !isFillBlank && correctIdx != null ? ('ABCD'[correctIdx] || '') : '';
+  const correctLetter = !isFillBlank && correctIdx != null ? String.fromCharCode(65 + correctIdx) : '';
   const correctAnswerText = isFillBlank
     ? accepted.join(', ')
     : (correctIdx != null
@@ -332,11 +571,15 @@ function buildAptitudeReviewItem(questionRow, submission = null) {
   const rawStudentCode = submission?.code != null ? String(submission.code).trim() : '';
   const hasAttempted = Boolean(rawStudentCode && rawStudentCode !== '(Unanswered)');
   let studentLetter = '';
+  let studentAnswerDisplay = hasAttempted ? rawStudentCode : '';
   if (!isFillBlank && hasAttempted) {
     const idxSet = studentAnswerIndexes(rawStudentCode, options);
     const pickedIdx = idxSet.size > 0 ? Array.from(idxSet)[0] : null;
     if (pickedIdx != null) {
-      studentLetter = 'ABCD'[pickedIdx] || '';
+      studentLetter = String.fromCharCode(65 + pickedIdx);
+      if (options[pickedIdx] !== undefined) {
+        studentAnswerDisplay = `${studentLetter}. ${options[pickedIdx]}`;
+      }
     }
   }
 
@@ -352,7 +595,7 @@ function buildAptitudeReviewItem(questionRow, submission = null) {
     is_aptitude: true,
     question_type: effQ.question_type || 'mcq',
     options,
-    student_answer: hasAttempted ? rawStudentCode : '',
+    student_answer: studentAnswerDisplay,
     student_answer_letter: studentLetter,
     correct_option_letter: correctLetter,
     correct_answer: correctAnswerText,
@@ -380,4 +623,8 @@ module.exports = {
   isAptitudeSubmission,
   computeCodingExamScore,
   buildAptitudeReviewItem,
+  normalizeEffectiveAptitudeQuestion,
+  gradeAptitudeResponse,
+  reconcileAptitudeSubmission,
+  rescoreStoredAptitudeSubmissions,
 };

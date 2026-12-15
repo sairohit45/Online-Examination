@@ -21,6 +21,9 @@ const {
   normalizeSemester,
   normalizeSection,
   isGlobalSection,
+  normalizeExamDateOnly,
+  isCodingPayloadRow,
+  matchesQuizContext,
 } = require('../utils/studentContextFilters');
 const {
   normDate: normalizeCodingExamDate,
@@ -29,6 +32,7 @@ const {
   getAssignedQuestionsForExam,
   computeCodingExamScore,
   buildAptitudeReviewItem,
+  reconcileAptitudeSubmission,
 } = require('../utils/codingExamScoring');
 const { reconcileSubmissionCounts } = require('../utils/codingTestCases');
 const { getOptions, resolveCorrectIndex, getAcceptedAnswers } = require('../utils/quizScoring');
@@ -262,49 +266,48 @@ router.get('/profile', studentAuth, async (req, res) => {
 // Get Quiz Exams (active exam configs matching student's dept/year/sem/section)
 router.get('/available-exams', studentAuth, async (req, res) => {
   try {
-    // Master student: return every active exam across all departments
-    if (req.student.isMaster) {
-      const [exams] = await db.query(
-        `SELECT ec.*,
-          (SELECT COUNT(*) FROM questions q
-           WHERE REPLACE(REPLACE(REPLACE(q.department, ' ', ''), '(', ''), ')', '') = REPLACE(REPLACE(REPLACE(ec.department, ' ', ''), '(', ''), ')', '')
-           AND q.section = ec.section AND q.year = ec.year AND q.semester = ec.semester
-           AND q.subject = ec.subject AND (ec.exam_date IS NULL OR DATE(q.exam_date) = DATE(ec.exam_date))
-          ) as question_count
-         FROM exam_configs ec
-         WHERE ec.is_active = 1
-         ORDER BY ec.exam_date DESC`
+    let studentCtx = null;
+    if (!req.student.isMaster) {
+      const [student] = await db.query(
+        'SELECT department, section, year, semester FROM students WHERE roll_number = ?',
+        [req.student.rollNumber]
       );
-      return res.json(exams);
+      if (student.length === 0) return res.status(404).json({ message: 'Student not found' });
+      studentCtx = student[0];
     }
 
-    const [student] = await db.query(
-      'SELECT department, section, year, semester FROM students WHERE roll_number = ?',
-      [req.student.rollNumber]
-    );
-    if (student.length === 0) return res.status(404).json({ message: 'Student not found' });
+    const [[activeConfigs], [allQuestions]] = await Promise.all([
+      db.query('SELECT * FROM exam_configs WHERE is_active = 1 ORDER BY exam_date DESC'),
+      db.query('SELECT id, department, section, year, semester, subject, exam_date, question FROM questions'),
+    ]);
 
-    const s = student[0];
-    const normalizedDept = s.department.replace(/\s+/g, '').replace('(', '').replace(')', '');
+    const quizQuestions = (allQuestions || []).filter((q) => !isCodingPayloadRow(q));
 
-    const [exams] = await db.query(
-      `SELECT ec.*, 
-        (SELECT COUNT(*) FROM questions q 
-         WHERE REPLACE(REPLACE(REPLACE(q.department, ' ', ''), '(', ''), ')', '') = REPLACE(REPLACE(REPLACE(ec.department, ' ', ''), '(', ''), ')', '')
-         AND q.section = ec.section AND q.year = ec.year AND q.semester = ec.semester 
-         AND q.subject = ec.subject AND (ec.exam_date IS NULL OR DATE(q.exam_date) = DATE(ec.exam_date))
-        ) as question_count
-       FROM exam_configs ec
-       WHERE REPLACE(REPLACE(REPLACE(ec.department, ' ', ''), '(', ''), ')', '') = ?
-       AND (ec.section = ? OR ec.section = 'ALL')
-       AND ec.year = ?
-       AND ec.semester = ?
-       AND ec.is_active = 1
-       ORDER BY ec.exam_date DESC`,
-      [normalizedDept, s.section, s.year, s.semester]
-    );
+    const matchedExams = (activeConfigs || [])
+      .filter((cfg) => req.student.isMaster || matchesQuizContext(cfg, studentCtx, { allowGlobal: true }))
+      .map((cfg) => {
+        const cfgDate = normalizeExamDateOnly(cfg.exam_date);
+        let matchingQs = quizQuestions.filter((q) =>
+          matchesQuizContext(q, { ...cfg, exam_date: cfgDate }, {
+            matchSubject: true,
+            matchDate: Boolean(cfgDate),
+            allowGlobal: true,
+          })
+        );
+        if (matchingQs.length === 0 && cfgDate) {
+          matchingQs = quizQuestions.filter((q) =>
+            !normalizeExamDateOnly(q.exam_date) &&
+            matchesQuizContext(q, cfg, { matchSubject: true, matchDate: false, allowGlobal: true })
+          );
+        }
+        return {
+          ...cfg,
+          exam_date: cfgDate || cfg.exam_date,
+          question_count: matchingQs.length,
+        };
+      });
 
-    res.json(exams);
+    res.json(matchedExams);
   } catch (error) {
     console.error('Quiz Exams error:', error);
     res.status(500).json({ message: 'Failed to fetch Quiz Exams' });
@@ -497,7 +500,8 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
       ),
       studentIdKeys.length > 0
         ? db.query(
-            `SELECT id, student_id, question_id, exam_id, language, score, status,
+            `SELECT id, student_id, question_id, exam_id, code, language,
+                    passed_test_cases, total_test_cases, score, status,
                     tab_switched, created_at
              FROM code_submissions
              WHERE student_id IN (?) AND exam_id IS NOT NULL
@@ -508,15 +512,24 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
     ]);
 
     const questionRows = rawCodingSubs.length > 0
-      ? (await db.query('SELECT id, department, section, year, semester, subject, exam_date, question_type, question FROM questions'))[0]
+      ? (await db.query(
+          `SELECT id, department, section, year, semester, subject, exam_date, question_type, question,
+                  options, option_a, option_b, option_c, option_d,
+                  correct_option, correct_answer_index, accepted_answers
+           FROM questions`
+        ))[0]
       : [];
     const questionsById = new Map();
     for (const q of questionRows || []) questionsById.set(Number(q.id), q);
 
     const codingSubs = rawCodingSubs.map((cs) => {
       const q = questionsById.get(Number(cs.question_id));
+      let normalizedCs = q?.question ? reconcileSubmissionCounts(cs, q.question) : cs;
+      if (q) {
+        normalizedCs = reconcileAptitudeSubmission(normalizedCs, q);
+      }
       return {
-        ...cs,
+        ...normalizedCs,
         question_type: q?.question_type || null,
         question_json: q?.question || null,
         subject: q?.subject || 'Coding Assessment',
@@ -529,9 +542,7 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
 
     const codingGroups = new Map();
     for (const sub of codingSubs) {
-      const bucket = isMaster
-        ? Math.floor(new Date(sub.created_at).getTime() / (1800 * 1000))
-        : 'attempt';
+      const bucket = 'attempt';
       const groupKey = `${sub.exam_id}::${sub.student_id}::${bucket}`;
       if (!codingGroups.has(groupKey)) {
         codingGroups.set(groupKey, {
@@ -719,7 +730,7 @@ router.get('/score-details/:responseId', studentAuth, async (req, res) => {
 
       const examDates = [...new Set(
         attemptedQuestions
-          .map(q => q.exam_date ? new Date(q.exam_date).toISOString().split('T')[0] : null)
+          .map(q => normalizeExamDateOnly(q.exam_date) || null)
           .filter(Boolean)
       )];
 
@@ -839,10 +850,8 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
     const year = stu?.year || null;
     const semester = stu?.semester || null;
 
-    const timeBucketClause = isMaster
-      ? ' AND FLOOR(UNIX_TIMESTAMP(cs.created_at) / 1800) = FLOOR(UNIX_TIMESTAMP(?) / 1800)'
-      : '';
-    const queryParams = isMaster ? [exam_id, student_id, created_at] : [exam_id, student_id];
+    const timeBucketClause = '';
+    const queryParams = [exam_id, Array.from(allowedIds)];
 
     const [rows] = await db.query(
       `SELECT cs.*, q.subject, q.question as question_raw,
@@ -850,7 +859,7 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
               q.correct_option, q.correct_answer_index, q.accepted_answers, q.image_url
        FROM code_submissions cs
        JOIN questions q ON q.id = cs.question_id
-       WHERE cs.exam_id = ? AND cs.student_id = ?${timeBucketClause}`,
+       WHERE cs.exam_id = ? AND cs.student_id IN (?)${timeBucketClause}`,
       queryParams
     );
 
@@ -860,12 +869,13 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
       try { parsed = JSON.parse(r.question_raw); } catch {}
       const isAptitude = Boolean(reconciled.is_aptitude || String(r.language || '').toLowerCase() === 'aptitude' || parsed.kind === 'aptitude');
       if (isAptitude) {
-        const aptItem = buildAptitudeReviewItem({ ...r, id: r.question_id }, reconciled);
-        const { question_raw, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, ...rest } = reconciled;
+        const healed = reconcileAptitudeSubmission(reconciled, { ...r, question: r.question_raw });
+        const aptItem = buildAptitudeReviewItem({ ...r, id: r.question_id }, healed);
+        const { question_raw, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, ...rest } = healed;
         return {
           ...rest,
           ...aptItem,
-          id: reconciled.id,
+          id: healed.id,
         };
       }
       const { question_raw, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, ...rest } = reconciled;
