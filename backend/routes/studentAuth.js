@@ -849,7 +849,7 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
     const semester = stu?.semester || null;
 
     const timeBucketClause = '';
-    const queryParams = [exam_id, student_id];
+    const queryParams = [exam_id, Array.from(allowedIds)];
 
     const [rows] = await db.query(
       `SELECT cs.*, q.subject, q.question as question_raw,
@@ -857,7 +857,7 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
               q.correct_option, q.correct_answer_index, q.accepted_answers, q.image_url
        FROM code_submissions cs
        JOIN questions q ON q.id = cs.question_id
-       WHERE cs.exam_id = ? AND cs.student_id = ?${timeBucketClause}`,
+       WHERE cs.exam_id = ? AND cs.student_id IN (?)${timeBucketClause}`,
       queryParams
     );
 

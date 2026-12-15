@@ -148,7 +148,7 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
     setSelectedRowKeys(new Set());
     try {
       const params: any = { 
-        limit: isExamResponsesMode ? 2000 : 500,
+        limit: isExamResponsesMode ? 10000 : 500,
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
         examId: examIdFilter !== 'ALL' ? examIdFilter : undefined,
         date: filterDate || undefined,
@@ -969,13 +969,27 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
       {codeModalOpen && selectedSub && (
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
           <div className="bg-[var(--surface)] rounded-2xl border border-[var(--border)] shadow-[var(--shadow-large)] max-w-5xl w-full mx-4 max-h-[90vh] flex flex-col overflow-hidden">
-            <div className="p-6 border-b border-[var(--border)] flex items-center justify-between flex-shrink-0">
+            <div className="p-6 border-b border-[var(--border)] flex items-center justify-between flex-shrink-0 gap-4">
               <div>
                 <h2 className="text-xl font-bold text-[var(--text-primary)]">Submission Details</h2>
                 <p className="text-[var(--text-secondary)] mt-1">
                   {selectedSub.student_name} ({selectedSub.roll_number})
                 </p>
               </div>
+              {selectedSub.isAggregated && (
+                <div className="flex flex-wrap items-center gap-2 ml-auto mr-2">
+                  {(selectedSub.totalCodingQuestions ?? 0) > 0 && (
+                    <span className="px-3 py-1 rounded-full text-xs font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                      Coding: {selectedSub.codingPassedCount ?? 0}/{selectedSub.totalCodingQuestions}
+                    </span>
+                  )}
+                  {(selectedSub.totalAptitudeQuestions ?? 0) > 0 && (
+                    <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                      Aptitude: {selectedSub.aptitudeCorrectCount ?? 0}/{selectedSub.totalAptitudeQuestions}
+                    </span>
+                  )}
+                </div>
+              )}
               <button
                 onClick={() => setCodeModalOpen(false)}
                 className="p-2 hover:bg-[var(--border)] rounded-lg transition-colors"

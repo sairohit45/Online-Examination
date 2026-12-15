@@ -137,6 +137,31 @@ test('gradeAptitudeResponse, reconcileAptitudeSubmission, and buildAptitudeRevie
   assert.equal(graded.status, 'Accepted');
   assert.equal(graded.formattedCode, 'B. O(log n)');
 
+  const gradedWrong = gradeAptitudeResponse(qRow, '0');
+  assert.equal(gradedWrong.passed, false);
+  assert.equal(gradedWrong.score, 0);
+  assert.equal(gradedWrong.status, 'Wrong Answer');
+  assert.equal(gradedWrong.formattedCode, 'A. O(n)');
+
+  const fillQRow = {
+    id: 602,
+    question_type: 'mcq', // SQL default
+    options: '[]',
+    correct_answer_index: null,
+    accepted_answers: '[]',
+    question: JSON.stringify({
+      kind: 'aptitude',
+      questionType: 'fill_blank',
+      questionText: '2 + 2 = ?',
+      acceptedAnswers: ['4', 'four'],
+    }),
+  };
+  const gradedFill = gradeAptitudeResponse(fillQRow, '4');
+  assert.equal(gradedFill.passed, true);
+  assert.equal(gradedFill.score, 100);
+  assert.equal(gradedFill.status, 'Accepted');
+  assert.equal(gradedFill.formattedCode, '4');
+
   const misgradedSub = {
     id: 9001,
     question_id: 601,
@@ -370,7 +395,82 @@ test('GET /previous-scores heals aptitude scores and keeps Master coding + aptit
   });
 });
 
-test('frontend sources wire bulk aptitude saving, limit=200, and Coding/Aptitude modal breakdown', () => {
+test('GET /admin/submissions heals aptitude scores even without includeCode', async () => {
+  const queries = [];
+  const subRows = [
+    {
+      id: 701,
+      student_id: 42,
+      question_id: 2,
+      exam_id: '2026-12-15_CSE_A_3_2',
+      language: 'aptitude',
+      status: 'Wrong Answer',
+      score: 0,
+      passed_test_cases: 0,
+      total_test_cases: 1,
+      execution_time: 0,
+      memory: 0,
+      tab_switched: 0,
+      created_at: new Date('2026-12-15T10:30:00Z'),
+    },
+  ];
+  const qRows = [
+    {
+      id: 2,
+      department: 'CSE',
+      section: 'A',
+      year: '3',
+      semester: '2',
+      subject: 'Aptitude',
+      exam_date: '2026-12-15',
+      question_type: 'mcq',
+      options: '[]',
+      option_a: null,
+      option_b: null,
+      option_c: null,
+      option_d: null,
+      correct_option: null,
+      correct_answer_index: null,
+      accepted_answers: '[]',
+      question: JSON.stringify({
+        usageType: 'exam',
+        kind: 'aptitude',
+        questionType: 'mcq',
+        questionText: '2 + 3 = ?',
+        options: ['4', '5', '6', '7'],
+        correctIndex: 1,
+      }),
+    },
+  ];
+  const mockQuery = async (sql) => {
+    const s = String(sql);
+    queries.push(s);
+    if (s.includes('FROM code_submissions') && s.includes('ORDER BY created_at DESC')) return [subRows];
+    if (s.includes('SELECT id, code FROM code_submissions')) return [[{ id: 701, code: 'B. 5' }]];
+    if (s.includes('FROM students')) {
+      return [[{ id: 42, full_name: 'Student One', roll_number: '23B81A0501', department: 'CSE', section: 'A', year: '3', semester: '2' }]];
+    }
+    if (s.includes('FROM questions')) return [qRows];
+    return [[]];
+  };
+
+  await withStubbedRoutes(mockQuery, async ({ codingRouter }) => {
+    const adminSubsHandler = findRouteHandler(codingRouter, 'get', '/admin/submissions');
+    const req = { query: { examId: 'Exams' }, admin: { role: 'admin', department: null } };
+    const res = createMockRes();
+    await adminSubsHandler(req, res);
+
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.submissions.length, 1);
+    assert.equal(res.body.submissions[0].score, 100);
+    assert.equal(res.body.submissions[0].status, 'Accepted');
+    assert.equal(res.body.submissions[0].passed_test_cases, 1);
+    assert.equal(res.body.submissions[0].assigned_aptitude_count, 1);
+    assert.equal(res.body.submissions[0].code, undefined);
+  });
+});
+
+test('frontend sources wire bulk aptitude saving, limit=200, and Coding/Aptitude breakdowns', () => {
   const apiSrc = fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'lib', 'api.ts'), 'utf8');
   assert.match(apiSrc, /saveAptitudeSubmissionsBulk/);
   assert.match(apiSrc, /\/aptitude-submissions\/bulk/);
@@ -383,4 +483,18 @@ test('frontend sources wire bulk aptitude saving, limit=200, and Coding/Aptitude
   assert.match(examSrc, /saveAptitudeSubmissionsBulk/);
   assert.match(examSrc, /CODING SCORE:/);
   assert.match(examSrc, /APTITUDE SCORE:/);
+
+  const resultsSrc = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'src', 'pages', 'admin', 'ResultsScores.tsx'),
+    'utf8'
+  );
+  assert.match(resultsSrc, /aptitude_score/);
+  assert.match(resultsSrc, /Aptitude Score/);
+
+  const subsDashSrc = fs.readFileSync(
+    path.join(__dirname, '..', '..', 'src', 'pages', 'admin', 'SubmissionsDashboard.tsx'),
+    'utf8'
+  );
+  assert.match(subsDashSrc, /Aptitude Score/);
+  assert.match(subsDashSrc, /Aptitude: \{selectedSub\.aptitudeCorrectCount/);
 });

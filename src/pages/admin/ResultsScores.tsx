@@ -174,7 +174,7 @@ export default function ResultsScores() {
           year: filterYear || undefined,
           semester: filterSemester || undefined,
           subject: filterSubject || undefined,
-          limit: 500
+          limit: 10000
         }).catch(() => ({ submissions: [] }))
       ]);
 
@@ -205,6 +205,10 @@ export default function ResultsScores() {
           subject: summary.subject,
           score: summary.passedCount,
           total_marks: summary.totalQuestions,
+          coding_score: summary.codingPassedCount,
+          coding_total: summary.totalCodingQuestions,
+          aptitude_score: summary.aptitudeCorrectCount,
+          aptitude_total: summary.totalAptitudeQuestions,
           tab_switched: summary.tabSwitched,
           submitted_at: summary.submittedAt,
           type: 'coding',
@@ -414,7 +418,7 @@ export default function ResultsScores() {
       toast({ title: 'No Data', description: 'Nothing to export.', variant: 'destructive' });
       return;
     }
-    const data = activeDataset.map((r, i) => ({
+    const data = activeDataset.map((r: any, i) => ({
       'S.No': i + 1,
       'Roll Number': r.roll_number,
       'Student Name': r.name,
@@ -422,6 +426,12 @@ export default function ResultsScores() {
       'Section': r.section || '-',
       'Subject': r.subject,
       'Score': `${r.score} / ${r.total_marks}`,
+      ...(tabIndex === 1
+        ? {
+            'Coding Score': (r.coding_total ?? 0) > 0 ? `${r.coding_score ?? 0} / ${r.coding_total}` : '-',
+            'Aptitude Score': (r.aptitude_total ?? 0) > 0 ? `${r.aptitude_score ?? 0} / ${r.aptitude_total}` : '-',
+          }
+        : {}),
       'Tab Switched': r.tab_switched ? 'Yes' : 'No',
       'Date & Time': formatDateTime(r.submitted_at),
       'Attempts': r.attempts,
@@ -612,7 +622,16 @@ export default function ResultsScores() {
                 <table className="w-full">
                   <thead className="bg-[rgba(99,102,241,0.03)] border-b border-[var(--border)]">
                     <tr>
-                      {['Roll Number','Student Name','Department','Section','Subject','Score','Tab Switch','Date & Time','Attempts'].map(h => (
+                      {['Roll Number','Student Name','Department','Section','Subject','Score'].map(h => (
+                        <th key={h} className="px-5 py-3.5 text-left text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">{h}</th>
+                      ))}
+                      {tabIndex === 1 && (
+                        <>
+                          <th className="px-5 py-3.5 text-left text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Coding Score</th>
+                          <th className="px-5 py-3.5 text-left text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Aptitude Score</th>
+                        </>
+                      )}
+                      {['Tab Switch','Date & Time','Attempts'].map(h => (
                         <th key={h} className="px-5 py-3.5 text-left text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">{h}</th>
                       ))}
                       <th className="px-5 py-3.5 text-center text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">
@@ -646,6 +665,28 @@ export default function ResultsScores() {
                               {Math.floor(r.score)} / {r.total_marks}
                             </span>
                           </td>
+                          {tabIndex === 1 && (
+                            <>
+                              <td className="px-5 py-3.5 whitespace-nowrap">
+                                {((r as any).coding_total ?? 0) > 0 ? (
+                                  <span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold ${badgeClass(scoreColor((r as any).coding_score ?? 0, (r as any).coding_total))}`}>
+                                    {(r as any).coding_score ?? 0} / {(r as any).coding_total}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-[var(--text-secondary)]">-</span>
+                                )}
+                              </td>
+                              <td className="px-5 py-3.5 whitespace-nowrap">
+                                {((r as any).aptitude_total ?? 0) > 0 ? (
+                                  <span className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-bold ${badgeClass(scoreColor((r as any).aptitude_score ?? 0, (r as any).aptitude_total))}`}>
+                                    {(r as any).aptitude_score ?? 0} / {(r as any).aptitude_total}
+                                  </span>
+                                ) : (
+                                  <span className="text-xs text-[var(--text-secondary)]">-</span>
+                                )}
+                              </td>
+                            </>
+                          )}
                           <td className="px-5 py-3.5 whitespace-nowrap">
                             {r.tab_switched ? (
                               <span className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-bold ${badgeClass('red')}`}>

@@ -6,7 +6,13 @@
 'use strict';
 
 const { isMasterRoll } = require('./masterStudent');
-const { isGlobalSection } = require('./studentContextFilters');
+const {
+  isGlobalSection,
+  normalizeDepartment,
+  normalizeSection,
+  normalizeYear,
+  normalizeSemester,
+} = require('./studentContextFilters');
 const {
   getOptions,
   resolveCorrectIndex,
@@ -16,31 +22,19 @@ const {
 } = require('./quizScoring');
 
 function normDept(value) {
-  return String(value || '').replace(/[\s()._-]/g, '').toLowerCase();
+  return normalizeDepartment(value);
 }
 
 function normSec(value) {
-  return String(value || '')
-    .replace(/^section\s+/i, '')
-    .replace(/[\s()._-]/g, '')
-    .toLowerCase();
+  return normalizeSection(value);
 }
 
 function normYear(value) {
-  return String(value || '')
-    .toLowerCase()
-    .replace(/[\s()._-]/g, '')
-    .replace(/year|st|nd|rd|th/g, '');
+  return normalizeYear(value);
 }
 
 function normSem(value) {
-  const clean = String(value || '')
-    .toLowerCase()
-    .replace(/[\s()._-]/g, '')
-    .replace(/semester|sem/g, '');
-  if (clean === 'i' || clean === '1') return '1';
-  if (clean === 'ii' || clean === '2') return '2';
-  return clean;
+  return normalizeSemester(value);
 }
 
 function normDate(value) {
@@ -93,12 +87,11 @@ function buildExamQuestionsFromRows(rows) {
   for (const q of rows || []) {
     try {
       const parsed = typeof q.question === 'string' ? JSON.parse(q.question) : q.question;
-      if (parsed && parsed.usageType === 'exam') {
-        const isAptitude = Boolean(
-          parsed.kind === 'aptitude' ||
-          parsed.questionCategory === 'aptitude' ||
-          q.question_type === 'fill_blank'
-        );
+      const isAptPayload = Boolean(
+        parsed && (parsed.kind === 'aptitude' || parsed.questionCategory === 'aptitude')
+      );
+      if (parsed && (parsed.usageType === 'exam' || (!parsed.usageType && isAptPayload))) {
+        const isAptitude = Boolean(isAptPayload || q.question_type === 'fill_blank');
         examQuestions.push({
           id: q.id,
           department: q.department,
@@ -230,15 +223,15 @@ function gradeAptitudeResponse(questionRow = {}, rawAnswer = '') {
   let formattedCode = '(Unanswered)';
 
   if (hasAttempted) {
-    const result = scoreQuestion(effectiveQuestion, rawStr);
-    passed = Boolean(result && result.isCorrect);
+    passed = Boolean(scoreQuestion(effectiveQuestion, rawStr));
     score = passed ? 100 : 0;
 
     if (effectiveQuestion.question_type !== 'fill_blank' && effectiveQuestion.options.length > 0) {
-      const idxs = studentAnswerIndexes(effectiveQuestion, rawStr);
-      if (idxs.length === 1 && effectiveQuestion.options[idxs[0]] !== undefined) {
-        const letter = String.fromCharCode(65 + idxs[0]);
-        formattedCode = `${letter}. ${effectiveQuestion.options[idxs[0]]}`;
+      const idxSet = studentAnswerIndexes(rawStr, effectiveQuestion.options);
+      const pickedIdx = idxSet.size === 1 ? Array.from(idxSet)[0] : null;
+      if (pickedIdx != null && effectiveQuestion.options[pickedIdx] !== undefined) {
+        const letter = String.fromCharCode(65 + pickedIdx);
+        formattedCode = `${letter}. ${effectiveQuestion.options[pickedIdx]}`;
       } else {
         formattedCode = rawStr;
       }
@@ -266,7 +259,7 @@ function gradeAptitudeResponse(questionRow = {}, rawAnswer = '') {
 function reconcileAptitudeSubmission(sub, questionRow) {
   if (!sub || !questionRow) return sub;
   const lang = String(sub.language || '').trim().toLowerCase();
-  if (lang !== 'aptitude') return sub;
+  if (lang !== 'aptitude' && !isAptitudeSubmission(sub)) return sub;
 
   const alreadyPassed = Number(sub.score) >= 100 || String(sub.status || '').trim() === 'Accepted';
   if (alreadyPassed) {
