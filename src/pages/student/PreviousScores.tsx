@@ -206,34 +206,66 @@ export default function PreviousScores() {
                         </div>
                       </div>
                     )}
-                    {codingDetail.submissions.map((sub: any, sIdx: number) => (
-                      <div key={sub.id} className="p-6 bg-[rgba(99,102,241,0.05)] border border-[var(--border)] rounded-2xl">
-                        <div className="flex items-center justify-between mb-6">
-                           <div>
-                              <h3 className="text-xl font-bold text-[var(--text-primary)] mb-1">
-                                <span className="text-cyan-400 mr-2">Q{sIdx + 1}.</span> {sub.question.title}
-                              </h3>
-                              <p className="text-xs text-[var(--text-secondary)] uppercase font-bold tracking-widest">{sub.subject}</p>
-                           </div>
-                           <div className="text-right">
-                              <div className="text-2xl font-extrabold text-cyan-500">{sub.score}%</div>
-                              <p className="text-[10px] text-[var(--text-secondary)] font-bold uppercase">{sub.passed_test_cases}/{sub.total_test_cases} Test Cases</p>
-                           </div>
-                        </div>
-
-                        <div className="mb-6">
-                          <h4 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-2">Problem Description</h4>
-                          <p className="text-[var(--text-secondary)] text-sm leading-relaxed">{sub.question.description}</p>
-                        </div>
-
-                        <div>
-                          <h4 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-2">Submitted Code ({sub.language})</h4>
-                          <div className="bg-gray-950 border border-gray-800 rounded-xl p-4 overflow-x-auto shadow-inner">
-                            <pre className="text-cyan-400 text-sm font-mono whitespace-pre-wrap leading-relaxed">{sub.code}</pre>
+                    {codingDetail.submissions.map((sub: any, sIdx: number) => {
+                      const isApt = Boolean(
+                        sub.is_aptitude ||
+                        String(sub.language || '').toLowerCase() === 'aptitude' ||
+                        sub.question?.kind === 'aptitude' ||
+                        sub.question?.questionCategory === 'aptitude'
+                      );
+                      const isPassed = Number(sub.score) >= 100 || sub.status === 'Accepted';
+                      return (
+                        <div key={sub.id} className="p-6 bg-[rgba(99,102,241,0.05)] border border-[var(--border)] rounded-2xl">
+                          <div className="flex items-center justify-between mb-6 gap-4">
+                             <div>
+                                <h3 className="text-xl font-bold text-[var(--text-primary)] mb-1">
+                                  <span className="text-cyan-400 mr-2">Q{sIdx + 1}.</span> {sub.question?.title || `Question ${sIdx + 1}`}
+                                </h3>
+                                <p className="text-xs text-[var(--text-secondary)] uppercase font-bold tracking-widest">
+                                  {sub.subject} {isApt ? '• APTITUDE' : ''}
+                                </p>
+                             </div>
+                             <div className="text-right flex-shrink-0">
+                                <div className={`text-2xl font-extrabold ${isPassed ? 'text-green-500' : 'text-red-500'}`}>{sub.score}%</div>
+                                <p className="text-[10px] text-[var(--text-secondary)] font-bold uppercase">
+                                  {isApt ? (isPassed ? 'Correct Answer' : 'Incorrect Answer') : `${sub.passed_test_cases}/${sub.total_test_cases} Test Cases`}
+                                </p>
+                             </div>
                           </div>
+
+                          <div className="mb-6">
+                            <h4 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-2">
+                              {isApt ? 'Question' : 'Problem Description'}
+                            </h4>
+                            <p className="text-[var(--text-secondary)] text-sm leading-relaxed whitespace-pre-wrap">
+                              {sub.question?.description || sub.question?.questionText || ''}
+                            </p>
+                          </div>
+
+                          {isApt ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                              <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+                                <h4 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-1">Your Answer</h4>
+                                <p className="text-sm font-semibold text-[var(--text-primary)]">{sub.code || '(No answer)'}</p>
+                              </div>
+                              {sub.correct_answer && (
+                                <div className="p-4 rounded-xl border border-green-500/30 bg-green-500/5">
+                                  <h4 className="text-xs font-bold text-green-600 dark:text-green-400 uppercase tracking-wider mb-1">Correct Answer</h4>
+                                  <p className="text-sm font-semibold text-green-600 dark:text-green-400">{sub.correct_answer}</p>
+                                </div>
+                              )}
+                            </div>
+                          ) : (
+                            <div>
+                              <h4 className="text-xs font-bold text-cyan-600 dark:text-cyan-400 uppercase tracking-wider mb-2">Submitted Code ({sub.language})</h4>
+                              <div className="bg-gray-950 border border-gray-800 rounded-xl p-4 overflow-x-auto shadow-inner">
+                                <pre className="text-cyan-400 text-sm font-mono whitespace-pre-wrap leading-relaxed">{sub.code}</pre>
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )
               ) : scoreDetail ? (

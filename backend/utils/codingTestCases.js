@@ -86,18 +86,29 @@ function resolveTestCases(questionData, isSubmit, includeHidden = false) {
 
 function parseQuestionMeta(questionRaw) {
   if (!questionRaw) {
-    return { title: '', visibleCount: 0, hiddenCount: 0, expectedTotal: 0 };
+    return { title: '', visibleCount: 0, hiddenCount: 0, expectedTotal: 0, isAptitude: false };
   }
   let parsed = questionRaw;
   if (typeof questionRaw === 'string') {
     try {
       parsed = JSON.parse(questionRaw);
     } catch {
-      return { title: '', visibleCount: 0, hiddenCount: 0, expectedTotal: 0 };
+      return { title: '', visibleCount: 0, hiddenCount: 0, expectedTotal: 0, isAptitude: false };
     }
   }
   if (!parsed || typeof parsed !== 'object') {
-    return { title: '', visibleCount: 0, hiddenCount: 0, expectedTotal: 0 };
+    return { title: '', visibleCount: 0, hiddenCount: 0, expectedTotal: 0, isAptitude: false };
+  }
+  const isAptitude = parsed.kind === 'aptitude' || parsed.questionCategory === 'aptitude';
+  if (isAptitude) {
+    const rawTitle = String(parsed.title || parsed.questionText || parsed.description || '').trim();
+    return {
+      title: rawTitle.length > 90 ? `${rawTitle.slice(0, 87)}...` : rawTitle,
+      visibleCount: 1,
+      hiddenCount: 0,
+      expectedTotal: 1,
+      isAptitude: true,
+    };
   }
   const { visible, hidden } = resolveSplitTestCases(parsed);
   return {
@@ -105,6 +116,7 @@ function parseQuestionMeta(questionRaw) {
     visibleCount: visible.length,
     hiddenCount: hidden.length,
     expectedTotal: visible.length + hidden.length,
+    isAptitude: false,
   };
 }
 
@@ -121,7 +133,10 @@ function reconcileSubmissionCounts(sub, questionRaw) {
 
   let nextPassed = oldPassed;
   let nextTotal = oldTotal;
-  if (expectedTotal > 0 && oldTotal !== expectedTotal) {
+  if (meta.isAptitude || String(sub.language || '').trim().toLowerCase() === 'aptitude') {
+    nextTotal = 1;
+    nextPassed = String(sub.status || '').trim() === 'Accepted' || Number(sub.score) >= 100 ? 1 : 0;
+  } else if (expectedTotal > 0 && oldTotal !== expectedTotal) {
     nextTotal = expectedTotal;
     if (String(sub.status || '').trim() === 'Accepted' || Number(sub.score) >= 100 || (oldTotal > 0 && oldPassed >= oldTotal)) {
       nextPassed = expectedTotal;
@@ -139,6 +154,7 @@ function reconcileSubmissionCounts(sub, questionRaw) {
     question_title: sub.question_title || meta.title,
     visible_cases_count: meta.visibleCount,
     hidden_cases_count: meta.hiddenCount,
+    is_aptitude: Boolean(meta.isAptitude || String(sub.language || '').trim().toLowerCase() === 'aptitude'),
   };
 }
 

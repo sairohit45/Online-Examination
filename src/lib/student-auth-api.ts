@@ -79,6 +79,8 @@ export interface AvailableExam {
   is_active: boolean;
   exam_date: string;
   question_count: number;
+  coding_count?: number;
+  aptitude_count?: number;
   examType?: 'coding' | 'quiz';
 }
 

@@ -20,6 +20,19 @@ import AdminLayout from '@/components/layouts/AdminLayout';
 
 import mammoth from 'mammoth';
 import { ImageUpload } from '@/components/ImageUpload';
+import { parseAptitudeWordText } from '@/lib/aptitudeWordParser';
+
+function isCodingExamJsonQuestion(q: any): boolean {
+  if (!q || typeof q.question !== 'string') return false;
+  const trimmed = q.question.trim();
+  if (!trimmed.startsWith('{')) return false;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return Boolean(parsed && (parsed.usageType === 'exam' || parsed.usageType === 'practice'));
+  } catch {
+    return false;
+  }
+}
 
 export default function QuizExams() {
   const navigate = useNavigate();
@@ -169,6 +182,7 @@ export default function QuizExams() {
       const data = await adminAPI.getQuestions();
       if (Array.isArray(data)) {
         const scopedQs = data.filter(q => {
+          if (isCodingExamJsonQuestion(q)) return false;
           if (q.subject !== examConf.subj) return false;
           if (!q.exam_date) return false;
           try {
@@ -213,8 +227,9 @@ export default function QuizExams() {
         examConf.dept, examConf.sec !== 'ALL' ? examConf.sec : undefined,
         examConf.year, examConf.sem, examConf.subj, examConf.date
       );
-      if (Array.isArray(data) && data.length > 0) {
-        setQuestions(data.map(mapBackendQuestionToState));
+      const quizOnly = Array.isArray(data) ? data.filter(q => !isCodingExamJsonQuestion(q)) : [];
+      if (quizOnly.length > 0) {
+        setQuestions(quizOnly.map(mapBackendQuestionToState));
       } else {
         setQuestions([]);
       }
@@ -301,76 +316,7 @@ export default function QuizExams() {
         throw new Error('Word document appears to be empty.');
       }
 
-      const lines = text.split('\n').map(l => l.trim()).filter(l => l.length > 0);
-      let extracted: any[] = [];
-      let currentQ: any = null;
-      let lastOption = '';
-
-      lines.forEach(line => {
-        if (/^(Q\d+[\.\):]|\d+Q[\.\):]|\d+[\.\)])\s*/i.test(line)) {
-          if (currentQ) {
-            if (currentQ.options.length === 0 || currentQ.options.every((o: string) => !o)) {
-              currentQ.questionType = 'fill_blank';
-              currentQ.options = [];
-            }
-            extracted.push(currentQ);
-          }
-          currentQ = {
-            id: Date.now() + Math.random(),
-            q: line.replace(/^(Q\d+[\.\):]|\d+Q[\.\):]|\d+[\.\)])\s*/i, '').trim(),
-            questionType: 'mcq',
-            options: ['', '', '', ''],
-            correctIndex: 0,
-            acceptedAnswers: [],
-            imageUrl: ''
-          };
-          lastOption = '';
-        }
-        else if (currentQ && /^[A-Da-d][\.\):\s]/i.test(line)) {
-          const choice = line[0].toUpperCase();
-          const content = line.replace(/^[A-Da-d][\.\):\s]\s*/i, '').trim();
-          const optIdx = 'ABCD'.indexOf(choice);
-          if (optIdx >= 0) {
-            currentQ.options[optIdx] = content;
-            lastOption = choice;
-          }
-        }
-        else if (currentQ && /^(Answer|Ans|Correct)\s*[:=]\s*(.+)/i.test(line)) {
-          const match = line.match(/^(Answer|Ans|Correct)\s*[:=]\s*(.+)/i);
-          if (match) {
-            const ansText = match[2].trim();
-            const isSingleLetterOption = /^[A-D]$/i.test(ansText);
-            const hasOptions = currentQ.options.some((o: string) => o && o.trim().length > 0);
-
-            if (isSingleLetterOption && hasOptions) {
-              currentQ.questionType = 'mcq';
-              currentQ.correctIndex = 'ABCD'.indexOf(ansText.toUpperCase());
-            } else {
-              currentQ.questionType = 'fill_blank';
-              currentQ.options = [];
-              currentQ.acceptedAnswers = ansText.split(',').map(s => s.trim()).filter(Boolean);
-            }
-          }
-          lastOption = '';
-        }
-        else if (currentQ && !lastOption) {
-          currentQ.q += ' ' + line;
-        }
-        else if (currentQ && lastOption) {
-          const optIdx = 'ABCD'.indexOf(lastOption);
-          if (optIdx >= 0) {
-            currentQ.options[optIdx] += ' ' + line;
-          }
-        }
-      });
-
-      if (currentQ) {
-        if (currentQ.options.length === 0 || currentQ.options.every((o: string) => !o)) {
-          currentQ.questionType = 'fill_blank';
-          currentQ.options = [];
-        }
-        extracted.push(currentQ);
-      }
+      const extracted = parseAptitudeWordText(text);
 
       if (extracted.length === 0) {
         throw new Error('No questions found. Check your document formatting.');

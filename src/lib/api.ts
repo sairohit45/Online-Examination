@@ -398,6 +398,15 @@ export const codingAPI = {
     stderr?: string;
   }) => codingFetch('/submissions', { method: 'POST', body: JSON.stringify(data) }),
 
+  /** Grade & save an Aptitude (MCQ or Fill-in-the-Blank) submission inside a Coding Exam */
+  saveAptitudeSubmission: (data: {
+    studentId: string;
+    questionId: string;
+    examId?: string | null;
+    answer: string;
+    tabSwitched?: boolean;
+  }) => codingFetch('/aptitude-submission', { method: 'POST', body: JSON.stringify(data) }),
+
   /** Get submission history */
   getSubmissions: (studentId: number | string, questionId?: number | string, examId?: number | string) => {
     const q = new URLSearchParams({ studentId: String(studentId) });
@@ -645,6 +654,7 @@ export const adminAPI = {
     correctOption?: string;
     imageUrl?: string;
     examDate?: string;
+    timer?: number;
   }) =>
     fetchAPI('/admin/questions', {
       method: 'POST',
@@ -672,6 +682,7 @@ export const adminAPI = {
     correctOption?: string;
     imageUrl?: string;
     examDate?: string;
+    timer?: number;
   }) =>
     fetchAPI(`/admin/questions/${id}`, {
       method: 'PUT',

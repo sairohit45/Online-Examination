@@ -408,6 +408,7 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                 <InputLabel sx={{ color: 'var(--text-secondary)' }}>Language</InputLabel>
                 <Select value={filterLanguage} label="Language" onChange={(e) => setFilterLanguage(e.target.value)} sx={{ color: 'var(--text-primary)' }}>
                   <MenuItem value="ALL">All Languages</MenuItem>
+                  <MenuItem value="aptitude">Aptitude (MCQ / Fill Blank)</MenuItem>
                   {ALL_LANG_OPTIONS.map((l) => <MenuItem key={l.value} value={l.value}>{l.label}</MenuItem>)}
                 </Select>
               </FormControl>
@@ -639,7 +640,7 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                            <span className={`px-2 py-0.5 text-[10px] rounded-full font-bold ${getStatusColor(s.status)}`}>{s.status}</span>
                            <span className="text-[10px] font-bold text-[var(--text-secondary)]">{s.score}%</span>
                            <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-1.5 py-0.5 rounded">
-                             TC: {s.passed_test_cases || 0}/{s.total_test_cases || 0}
+                             {s.is_aptitude || String(s.language || '').toLowerCase() === 'aptitude' ? 'APT' : 'TC'}: {s.passed_test_cases || 0}/{s.total_test_cases || 0}
                            </span>
                         </div>
                       </button>
@@ -704,11 +705,13 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                           <p className="text-[var(--text-primary)] font-medium mt-1 uppercase">{current.language}</p>
                         </div>
                         <div>
-                          <span className="text-xs font-bold text-[var(--text-secondary)] uppercase">Test Cases</span>
+                          <span className="text-xs font-bold text-[var(--text-secondary)] uppercase">
+                            {current.is_aptitude || String(current.language || '').toLowerCase() === 'aptitude' ? 'Evaluation' : 'Test Cases'}
+                          </span>
                           <p className="text-[var(--text-primary)] font-medium mt-1">
                             {current.passed_test_cases}/{current.total_test_cases}
                           </p>
-                          {(current.visible_cases_count > 0 || current.hidden_cases_count > 0) && (
+                          {!(current.is_aptitude || String(current.language || '').toLowerCase() === 'aptitude') && (current.visible_cases_count > 0 || current.hidden_cases_count > 0) && (
                             <p className="text-[11px] text-[var(--text-secondary)] mt-0.5">
                               {current.visible_cases_count || 0} visible + {current.hidden_cases_count || 0} hidden
                             </p>
@@ -716,6 +719,41 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                         </div>
                       </div>
 
+                      {current.is_aptitude || String(current.language || '').toLowerCase() === 'aptitude' ? (
+                        <div className="space-y-4">
+                          {current.question_text && (
+                            <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+                              <span className="text-xs font-bold text-[var(--text-secondary)] uppercase block mb-1.5">Aptitude Question</span>
+                              <p className="text-sm text-[var(--text-primary)] whitespace-pre-wrap leading-relaxed">{current.question_text}</p>
+                            </div>
+                          )}
+                          {Array.isArray(current.options) && current.options.length > 0 && (
+                            <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+                              <span className="text-xs font-bold text-[var(--text-secondary)] uppercase block mb-2">Options</span>
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {current.options.map((opt: string, optIdx: number) => (
+                                  <div key={optIdx} className="text-sm text-[var(--text-primary)] px-3 py-2 rounded-lg border border-[var(--border)]">
+                                    <strong>{String.fromCharCode(65 + optIdx)}.</strong> {opt}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                            <div className="p-4 rounded-xl border border-[var(--border)] bg-[var(--background)]">
+                              <span className="text-xs font-bold text-[var(--text-secondary)] uppercase block mb-1">Student Answer</span>
+                              <p className="text-sm font-semibold text-[var(--text-primary)]">{current.code || '(No answer)'}</p>
+                            </div>
+                            {current.correct_answer && (
+                              <div className="p-4 rounded-xl border border-green-500/30 bg-green-500/5">
+                                <span className="text-xs font-bold text-green-600 dark:text-green-400 uppercase block mb-1">Correct Answer</span>
+                                <p className="text-sm font-semibold text-green-600 dark:text-green-400">{current.correct_answer}</p>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ) : (
+                      <>
                       <div className="flex items-center justify-between mb-2">
                         <span className="text-xs font-bold text-[var(--text-secondary)] uppercase">
                           Submitted Code {current.question_title ? `— ${current.question_title}` : ''}
@@ -758,6 +796,8 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                           />
                         )}
                       </div>
+                      </>
+                      )}
 
                       {/* ── Execution Output Section ── */}
                       {mlLoading && (
