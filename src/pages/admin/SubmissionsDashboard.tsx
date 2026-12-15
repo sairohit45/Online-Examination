@@ -32,7 +32,7 @@ import {
 import Editor from '@monaco-editor/react';
 
 import { codingAPI, mlExecAPI } from '@/lib/api';
-import { summarizeCodingExamSubmissions, toMonacoLanguage } from '@/lib/coding-exam-summary';
+import { summarizeCodingExamSubmissions, extractCodingQuestionColumns, CodingQuestionColumn, toMonacoLanguage } from '@/lib/coding-exam-summary';
 import { useAdmin } from '@/context/AdminContext';
 import { useToast } from '@/hooks/use-toast';
 import { useLookupData, useLookupSubjectsForFilter, isSuperDeptName, normalizeDeptKey } from '@/hooks/use-lookup-data';
@@ -202,6 +202,8 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
             totalCodingQuestions: summary.totalCodingQuestions,
             firstCodingTestCases: summary.firstCodingTestCases,
             secondCodingTestCases: summary.secondCodingTestCases,
+            codingTestCasesByQuestion: summary.codingTestCasesByQuestion,
+            assignedCodingQuestions: summary.assignedCodingQuestions,
             aptitudeCorrectCount: summary.aptitudeCorrectCount,
             aptitudeAttemptedCount: summary.aptitudeAttemptedCount,
             totalAptitudeQuestions: summary.totalAptitudeQuestions,
@@ -224,6 +226,11 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
         (a.roll_number || '').localeCompare(b.roll_number || '', undefined, { numeric: true, sensitivity: 'base' })
       );
   }, [submissions, searchTerm, isExamResponsesMode]);
+
+  const codingQuestionColumns = useMemo<CodingQuestionColumn[]>(
+    () => (isExamResponsesMode ? extractCodingQuestionColumns(filteredSubmissions) : []),
+    [isExamResponsesMode, filteredSubmissions]
+  );
 
   const totalPages = Math.ceil(filteredSubmissions.length / itemsPerPage);
   const paginatedSubmissions = useMemo(() => {
@@ -412,18 +419,27 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
 
   const handleExport = () => {
     const data = isExamResponsesMode
-      ? filteredSubmissions.map((s) => ({
-          ID: s.id,
-          'Student Name': s.student_name,
-          'Roll Number': s.roll_number,
-          'Execution Completed Questions Count': s.totalCodingQuestions > 0 ? `${s.executionCompletedCount}/${s.totalCodingQuestions} (${s.codingPassedCount} passed)` : '0/0',
-          Integrity: s.tab_switched ? 'Tab Switch' : 'Clean',
-          'Passed Test Cases (1st Question)': s.firstCodingTestCases ? `${s.firstCodingTestCases.passed}/${s.firstCodingTestCases.total}` : '-',
-          'Passed Test Cases (2nd Question)': s.secondCodingTestCases ? `${s.secondCodingTestCases.passed}/${s.secondCodingTestCases.total}` : '-',
-          'Aptitude Score': s.totalAptitudeQuestions > 0 ? `${s.aptitudeCorrectCount}/${s.totalAptitudeQuestions}` : '-',
-          'Programming Language': s.programmingLanguage || '-',
-          Time: new Date(s.created_at).toLocaleString(),
-        }))
+      ? filteredSubmissions.map((s) => {
+          const codingTcCols: Record<string, string> = {};
+          codingQuestionColumns.forEach((col, colIdx) => {
+            const label = col.title
+              ? `Passed TC Q${colIdx + 1} (${col.title})`
+              : `Passed TC Q${colIdx + 1} (#${col.questionId})`;
+            const tc = s.codingTestCasesByQuestion?.[col.questionId];
+            codingTcCols[label] = tc ? `${tc.passed}/${tc.total}` : '-';
+          });
+          return {
+            ID: s.id,
+            'Student Name': s.student_name,
+            'Roll Number': s.roll_number,
+            'Execution Completed Questions Count': s.totalCodingQuestions > 0 ? `${s.executionCompletedCount}/${s.totalCodingQuestions} (${s.codingPassedCount} passed)` : '0/0',
+            Integrity: s.tab_switched ? 'Tab Switch' : 'Clean',
+            ...codingTcCols,
+            'Aptitude Score': s.totalAptitudeQuestions > 0 ? `${s.aptitudeCorrectCount}/${s.totalAptitudeQuestions}` : '-',
+            'Programming Language': s.programmingLanguage || '-',
+            Time: new Date(s.created_at).toLocaleString(),
+          };
+        })
       : submissions.map(s => ({
           ID: s.id, Student: s.student_name, Roll: s.roll_number,
           QuestionID: s.question_id, ExamID: s.exam_id || 'Practice',
@@ -649,8 +665,20 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                         <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Roll Number</th>
                         <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Execution Completed Questions Count</th>
                         <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Integrity</th>
-                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Passed TC (1st Q)</th>
-                        <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Passed TC (2nd Q)</th>
+                        {codingQuestionColumns.map((col, colIdx) => (
+                          <th
+                            key={col.questionId}
+                            title={col.title ? `Q${colIdx + 1}: ${col.title} (#${col.questionId})` : `Coding Question #${col.questionId}`}
+                            className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap"
+                          >
+                            <div>Coding Q{colIdx + 1} TC</div>
+                            {col.title && (
+                              <div className="text-[10px] font-medium normal-case tracking-normal opacity-75 max-w-[140px] truncate">
+                                {col.title}
+                              </div>
+                            )}
+                          </th>
+                        ))}
                         <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Aptitude Score</th>
                         <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Programming Language</th>
                         <th className="px-4 py-4 text-left text-xs font-bold text-[var(--text-secondary)] uppercase tracking-wider whitespace-nowrap">Actions</th>
@@ -746,8 +774,11 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
                                 variant="outlined"
                               />
                             </td>
-                            <td className="px-4 py-4 whitespace-nowrap">{renderTestCasesPill(sub.firstCodingTestCases)}</td>
-                            <td className="px-4 py-4 whitespace-nowrap">{renderTestCasesPill(sub.secondCodingTestCases)}</td>
+                            {codingQuestionColumns.map((col) => (
+                              <td key={col.questionId} className="px-4 py-4 whitespace-nowrap">
+                                {renderTestCasesPill(sub.codingTestCasesByQuestion?.[col.questionId] || null)}
+                              </td>
+                            ))}
                             <td className="px-4 py-4 text-sm whitespace-nowrap">
                               {sub.totalAptitudeQuestions > 0 ? (
                                 <span

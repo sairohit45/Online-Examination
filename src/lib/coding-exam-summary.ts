@@ -31,6 +31,7 @@ export interface RawCodingSubmission {
   assigned_coding_count?: number;
   assigned_aptitude_count?: number;
   assigned_coding_question_ids?: number[];
+  assigned_coding_questions?: Array<{ id: number; title?: string }>;
   assigned_aptitude_question_ids?: number[];
   tab_switched?: boolean | number;
   created_at?: string;
@@ -42,6 +43,11 @@ export interface QuestionTestCaseSummary {
   passed: number;
   total: number;
   title?: string;
+}
+
+export interface CodingQuestionColumn {
+  questionId: number;
+  title: string;
 }
 
 export interface CodingExamSummary {
@@ -60,6 +66,8 @@ export interface CodingExamSummary {
   totalCodingQuestions: number;
   firstCodingTestCases: QuestionTestCaseSummary | null;
   secondCodingTestCases: QuestionTestCaseSummary | null;
+  codingTestCasesByQuestion: Record<number, QuestionTestCaseSummary>;
+  assignedCodingQuestions: CodingQuestionColumn[];
   aptitudeCorrectCount: number;
   aptitudeAttemptedCount: number;
   totalAptitudeQuestions: number;
@@ -98,6 +106,7 @@ export function summarizeCodingExamSubmissions(
       assignedCodingCount: number;
       assignedAptitudeCount: number;
       assignedCodingIds: number[];
+      assignedCodingTitles: Map<number, string>;
       scoresByQuestion: Map<number, { score: number; passed: boolean; isApt: boolean; passedTC: number; totalTC: number; language: string; title?: string }>;
       codingLanguages: Set<string>;
       tabSwitched: number;
@@ -105,6 +114,27 @@ export function summarizeCodingExamSubmissions(
       attemptCount: number;
     }
   >();
+
+  const mergeAssignedCodingTitles = (target: Map<number, string>, sub: RawCodingSubmission) => {
+    if (Array.isArray(sub.assigned_coding_questions)) {
+      for (const item of sub.assigned_coding_questions) {
+        const qId = Number(item?.id);
+        if (!Number.isFinite(qId) || qId <= 0) continue;
+        const cleanTitle = String(item?.title || '').trim();
+        if (!target.has(qId) || (!target.get(qId) && cleanTitle)) {
+          target.set(qId, cleanTitle);
+        }
+      }
+    }
+    if (Array.isArray(sub.assigned_coding_question_ids)) {
+      for (const rawId of sub.assigned_coding_question_ids) {
+        const qId = Number(rawId);
+        if (Number.isFinite(qId) && qId > 0 && !target.has(qId)) {
+          target.set(qId, '');
+        }
+      }
+    }
+  };
 
   for (const sub of submissions) {
     const roll = sub.roll_number || String(sub.student_id || '');
@@ -128,6 +158,8 @@ export function summarizeCodingExamSubmissions(
     if (!existing) {
       const langSet = new Set<string>();
       if (!isApt && langClean && langClean !== 'APTITUDE') langSet.add(langClean);
+      const assignedCodingTitles = new Map<number, string>();
+      mergeAssignedCodingTitles(assignedCodingTitles, sub);
       groupedMap.set(key, {
         representative: sub,
         submissionIds: [sub.id],
@@ -141,6 +173,7 @@ export function summarizeCodingExamSubmissions(
         assignedCodingCount: assignedCoding,
         assignedAptitudeCount: assignedApt,
         assignedCodingIds,
+        assignedCodingTitles,
         scoresByQuestion: new Map([[
           sub.question_id,
           { score: curScore, passed: curPassed, isApt, passedTC, totalTC, language: langClean, title: sub.question_title },
@@ -159,6 +192,7 @@ export function summarizeCodingExamSubmissions(
       if (existing.assignedCodingIds.length === 0 && assignedCodingIds.length > 0) {
         existing.assignedCodingIds = assignedCodingIds;
       }
+      mergeAssignedCodingTitles(existing.assignedCodingTitles, sub);
       if (!isApt && langClean && langClean !== 'APTITUDE') {
         existing.codingLanguages.add(langClean);
       }
@@ -168,7 +202,7 @@ export function summarizeCodingExamSubmissions(
       }
 
       const prev = existing.scoresByQuestion.get(sub.question_id);
-      if (!prev || curScore > prev.score || (curPassed && !prev.passed)) {
+      if (!prev || curScore > prev.score || (curPassed && !prev.passed) || (curScore === prev.score && passedTC > prev.passedTC)) {
         existing.scoresByQuestion.set(sub.question_id, {
           score: curScore,
           passed: curPassed,
@@ -206,6 +240,23 @@ export function summarizeCodingExamSubmissions(
 
     codingEntries.sort((a, b) => a[0] - b[0]);
     const codingById = new Map(codingEntries);
+    const codingTestCasesByQuestion: Record<number, QuestionTestCaseSummary> = {};
+    codingEntries.forEach(([qId, entry]) => {
+      codingTestCasesByQuestion[qId] = {
+        questionId: qId,
+        passed: entry.passedTC,
+        total: entry.totalTC,
+        title: entry.title,
+      };
+      const cleanTitle = String(entry.title || '').trim();
+      if (!g.assignedCodingTitles.has(qId) || (!g.assignedCodingTitles.get(qId) && cleanTitle)) {
+        g.assignedCodingTitles.set(qId, cleanTitle);
+      }
+    });
+
+    const assignedCodingQuestions: CodingQuestionColumn[] = Array.from(g.assignedCodingTitles.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([questionId, title]) => ({ questionId, title }));
 
     const resolveCodingSlot = (slotIndex: number): QuestionTestCaseSummary | null => {
       if (g.assignedCodingIds.length > slotIndex) {
@@ -239,6 +290,8 @@ export function summarizeCodingExamSubmissions(
       totalCodingQuestions,
       firstCodingTestCases: resolveCodingSlot(0),
       secondCodingTestCases: resolveCodingSlot(1),
+      codingTestCasesByQuestion,
+      assignedCodingQuestions,
       aptitudeCorrectCount,
       aptitudeAttemptedCount: aptitudeEntries.length,
       totalAptitudeQuestions,
@@ -248,4 +301,44 @@ export function summarizeCodingExamSubmissions(
       submittedAt: g.submittedAt,
     };
   });
+}
+
+/**
+ * Extracts all distinct coding questions present across summarized rows
+ * (both attempted and assigned) sorted by questionId so shuffled questions
+ * always align into fixed per-question columns (Q1, Q2, Q3, ...).
+ */
+export function extractCodingQuestionColumns(
+  rows: Array<{
+    codingTestCasesByQuestion?: Record<number, QuestionTestCaseSummary>;
+    assignedCodingQuestions?: CodingQuestionColumn[];
+  }>
+): CodingQuestionColumn[] {
+  const questionMap = new Map<number, string>();
+
+  const register = (rawId: unknown, rawTitle?: unknown) => {
+    const qId = Number(rawId);
+    if (!Number.isFinite(qId) || qId <= 0) return;
+    const title = String(rawTitle || '').trim();
+    if (!questionMap.has(qId) || (!questionMap.get(qId) && title)) {
+      questionMap.set(qId, title);
+    }
+  };
+
+  for (const row of rows || []) {
+    if (Array.isArray(row.assignedCodingQuestions)) {
+      for (const q of row.assignedCodingQuestions) {
+        register(q?.questionId, q?.title);
+      }
+    }
+    if (row.codingTestCasesByQuestion) {
+      for (const [idKey, tc] of Object.entries(row.codingTestCasesByQuestion)) {
+        register(tc?.questionId ?? idKey, tc?.title);
+      }
+    }
+  }
+
+  return Array.from(questionMap.entries())
+    .sort((a, b) => a[0] - b[0])
+    .map(([questionId, title]) => ({ questionId, title }));
 }

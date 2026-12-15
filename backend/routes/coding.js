@@ -782,7 +782,7 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
         const cacheKey = `${gKey}_${row.department || ''}_${row.section || ''}_${row.year || ''}_${row.semester || ''}`;
         if (!countCache.has(cacheKey)) {
           const submittedIds = Array.from(submittedByGroup.get(gKey) || []);
-          countCache.set(cacheKey, getAssignedQuestionsForExam(examQuestions, {
+          const assignedInfo = getAssignedQuestionsForExam(examQuestions, {
             rollNumber: row.roll_number,
             department: row.department,
             section: row.section,
@@ -790,13 +790,20 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
             semester: row.semester,
             examId: row.exam_id,
             submittedQuestionIds: submittedIds,
-          }));
+          });
+          assignedInfo.assignedCodingQuestions = (assignedInfo.codingQuestionIds || []).map((qId) => {
+            const qRow = questionsById.get(Number(qId));
+            const meta = qRow?.question ? parseQuestionMeta(qRow.question) : null;
+            return { id: Number(qId), title: meta?.title || '' };
+          });
+          countCache.set(cacheKey, assignedInfo);
         }
         const info = countCache.get(cacheKey);
         row.assigned_questions_count = info.totalQuestions;
         row.assigned_coding_count = info.codingCount;
         row.assigned_aptitude_count = info.aptitudeCount;
         row.assigned_coding_question_ids = info.codingQuestionIds;
+        row.assigned_coding_questions = info.assignedCodingQuestions;
         row.assigned_aptitude_question_ids = info.aptitudeQuestionIds;
       });
     } catch (err) {
