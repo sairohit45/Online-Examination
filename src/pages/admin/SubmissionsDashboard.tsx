@@ -127,7 +127,10 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
   useEffect(() => { setExamIdFilter(type); }, [type]);
 
   useEffect(() => {
-    if (!isAuthenticated) navigate('/admin');
+    if (!isAuthenticated) {
+      navigate('/admin');
+      return;
+    }
     fetchSubmissions();
   }, [isAuthenticated, statusFilter, examIdFilter, type, filterDate, filterDept, filterYear, filterSemester, filterSection, filterLanguage]);
 
@@ -157,8 +160,8 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
       };
       const res = await codingAPI.getAdminSubmissions(params);
       setSubmissions(res.submissions || []);
-    } catch {
-      toast({ title: 'Error', description: 'Failed to fetch submissions', variant: 'destructive' });
+    } catch (err: any) {
+      toast({ title: 'Error', description: err?.message || 'Failed to fetch submissions', variant: 'destructive' });
     } finally {
       setLoading(false);
     }

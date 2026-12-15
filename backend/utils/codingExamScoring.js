@@ -81,10 +81,7 @@ function parseExamContextFromId(examId) {
   };
 }
 
-async function loadExamQuestions(db) {
-  const [rows] = await db.query(
-    'SELECT id, department, section, year, semester, exam_date, question, question_type FROM questions'
-  );
+function buildExamQuestionsFromRows(rows) {
   const examQuestions = [];
   for (const q of rows || []) {
     try {
@@ -113,6 +110,13 @@ async function loadExamQuestions(db) {
     }
   }
   return examQuestions;
+}
+
+async function loadExamQuestions(db) {
+  const [rows] = await db.query(
+    'SELECT id, department, section, year, semester, exam_date, question, question_type FROM questions'
+  );
+  return buildExamQuestionsFromRows(rows);
 }
 
 function isContextMissing(value) {
@@ -285,6 +289,7 @@ module.exports = {
   normSem,
   normDate,
   parseExamContextFromId,
+  buildExamQuestionsFromRows,
   loadExamQuestions,
   getAssignedQuestionsForExam,
   countAssignedQuestionsForExam,

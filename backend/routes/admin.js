@@ -9,6 +9,8 @@ const {
   isSuperDept,
   sqlNormalizedDepartment,
   submissionBelongsToDepartment,
+  buildStudentLookup,
+  resolveSubmissionStudent,
   normalizeYear,
   normalizeSemester,
   normalizeSection,
@@ -35,21 +37,28 @@ router.get('/', (req, res) => {
 });
 
 async function countScopedCodingExamResponses(scopedDept) {
-  const [codingSubRows] = await db.query(
-    `SELECT cs.student_id, cs.exam_id,
-            s.roll_number,
-            s.department as student_department,
-            q.department as question_department
-     FROM code_submissions cs
-     LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
-     LEFT JOIN questions q ON q.id = cs.question_id
-     WHERE cs.exam_id IS NOT NULL`
-  );
+  const [[codingSubRows], [studentRows], [questionRows]] = await Promise.all([
+    db.query('SELECT student_id, question_id, exam_id FROM code_submissions WHERE exam_id IS NOT NULL'),
+    db.query('SELECT id, roll_number, department FROM students'),
+    db.query('SELECT id, department FROM questions'),
+  ]);
+  const studentLookup = buildStudentLookup(studentRows);
+  const qDeptMap = new Map();
+  for (const q of questionRows || []) {
+    qDeptMap.set(Number(q.id), q.department || null);
+  }
   const codingAttemptKeys = new Set();
   const codingParticipantRolls = new Set();
-  for (const row of codingSubRows) {
-    if (scopedDept && !submissionBelongsToDepartment(row, scopedDept)) continue;
-    const roll = String(row.roll_number || row.student_id || '').trim().toUpperCase();
+  for (const row of codingSubRows || []) {
+    const stu = resolveSubmissionStudent(studentLookup, row.student_id);
+    const enrichedRow = {
+      ...row,
+      roll_number: stu?.roll_number || row.student_id,
+      student_department: stu?.department || null,
+      question_department: qDeptMap.get(Number(row.question_id)) || null,
+    };
+    if (scopedDept && !submissionBelongsToDepartment(enrichedRow, scopedDept)) continue;
+    const roll = String(enrichedRow.roll_number || row.student_id || '').trim().toUpperCase();
     const examKey = String(row.exam_id || '').trim();
     if (!roll || !examKey) continue;
     codingAttemptKeys.add(`${roll}__${examKey}`);

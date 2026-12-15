@@ -24,6 +24,7 @@ const {
 } = require('../utils/studentContextFilters');
 const {
   normDate: normalizeCodingExamDate,
+  buildExamQuestionsFromRows,
   loadExamQuestions,
   getAssignedQuestionsForExam,
   computeCodingExamScore,
@@ -473,8 +474,18 @@ router.get('/available-coding-exams', studentAuth, async (req, res) => {
 router.get('/previous-scores', studentAuth, async (req, res) => {
   try {
     const isMaster = isMasterRoll(req.student.rollNumber);
+    const [stuRows] = isMaster
+      ? [[]]
+      : await db.query(
+          'SELECT id, roll_number, department, section, year, semester FROM students WHERE roll_number = ? LIMIT 1',
+          [req.student.rollNumber]
+        );
+    const stu = stuRows[0] || null;
+    const studentIdKeys = isMaster
+      ? ['0', req.student.rollNumber]
+      : Array.from(new Set([stu?.id != null ? String(stu.id) : null, String(req.student.rollNumber)].filter(Boolean)));
 
-    const [[mcqRows], [codingSubs]] = await Promise.all([
+    const [[mcqRows], [rawCodingSubs]] = await Promise.all([
       db.query(
         `SELECT r.id, r.subject, r.score, r.total_marks, r.tab_switched, r.submitted_at, r.exam_date,
                 r.department, r.section, r.year, r.semester, 'mcq' as type, NULL as question_ids
@@ -483,24 +494,37 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
          ORDER BY r.submitted_at DESC`,
         [req.student.rollNumber]
       ),
-      db.query(
-        `SELECT cs.id, cs.student_id, cs.question_id, cs.exam_id, cs.language, cs.score, cs.status,
-                cs.tab_switched, cs.created_at,
-                q.question_type, q.question as question_json,
-                COALESCE(q.subject, 'Coding Assessment') as subject,
-                COALESCE(s.department, 'ALL') as department,
-                COALESCE(s.section, 'ALL') as section,
-                COALESCE(s.year, 'ALL') as year,
-                COALESCE(s.semester, 'ALL') as semester
-         FROM code_submissions cs
-         LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
-         LEFT JOIN questions q ON q.id = cs.question_id
-         WHERE (s.roll_number = ? OR cs.student_id = ? OR (cs.student_id IN ('0', 0) AND ? = 1))
-           AND cs.exam_id IS NOT NULL
-         ORDER BY cs.created_at DESC`,
-        [req.student.rollNumber, req.student.rollNumber, isMaster ? 1 : 0]
-      ),
+      studentIdKeys.length > 0
+        ? db.query(
+            `SELECT id, student_id, question_id, exam_id, language, score, status,
+                    tab_switched, created_at
+             FROM code_submissions
+             WHERE student_id IN (?) AND exam_id IS NOT NULL
+             ORDER BY created_at DESC`,
+            [studentIdKeys]
+          )
+        : Promise.resolve([[]]),
     ]);
+
+    const questionRows = rawCodingSubs.length > 0
+      ? (await db.query('SELECT id, department, section, year, semester, subject, exam_date, question_type, question FROM questions'))[0]
+      : [];
+    const questionsById = new Map();
+    for (const q of questionRows || []) questionsById.set(Number(q.id), q);
+
+    const codingSubs = rawCodingSubs.map((cs) => {
+      const q = questionsById.get(Number(cs.question_id));
+      return {
+        ...cs,
+        question_type: q?.question_type || null,
+        question_json: q?.question || null,
+        subject: q?.subject || 'Coding Assessment',
+        department: stu?.department || 'ALL',
+        section: stu?.section || 'ALL',
+        year: stu?.year || 'ALL',
+        semester: stu?.semester || 'ALL',
+      };
+    });
 
     const codingGroups = new Map();
     for (const sub of codingSubs) {
@@ -533,7 +557,7 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
       }
     }
 
-    const examQuestions = codingGroups.size > 0 ? await loadExamQuestions(db) : [];
+    const examQuestions = codingGroups.size > 0 ? buildExamQuestionsFromRows(questionRows) : [];
     const codingRows = Array.from(codingGroups.values()).map((g) => {
       const questionIdsList = Array.from(g.questionIds);
       const assignedInfo = getAssignedQuestionsForExam(examQuestions, {
@@ -791,17 +815,28 @@ router.get('/score-details/:responseId', studentAuth, async (req, res) => {
 router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
   try {
     const isMaster = isMasterRoll(req.student.rollNumber);
-    const [target] = await db.query(
-      `SELECT cs.exam_id, cs.student_id, cs.created_at,
-              s.department, s.section, s.year, s.semester
-       FROM code_submissions cs
-       LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
-       WHERE cs.id = ? AND (s.roll_number = ? OR cs.student_id = ? OR (cs.student_id IN ('0', 0) AND ? = 1))`,
-      [req.params.id, req.student.rollNumber, req.student.rollNumber, isMaster ? 1 : 0]
-    );
+    const [[targetRows], [stuRows]] = await Promise.all([
+      db.query('SELECT exam_id, student_id, created_at FROM code_submissions WHERE id = ? LIMIT 1', [req.params.id]),
+      isMaster
+        ? Promise.resolve([[]])
+        : db.query('SELECT id, roll_number, department, section, year, semester FROM students WHERE roll_number = ? LIMIT 1', [req.student.rollNumber]),
+    ]);
 
-    if (target.length === 0) return res.status(404).json({ message: 'Coding submission not found' });
-    const { exam_id, student_id, created_at, department, section, year, semester } = target[0];
+    if (targetRows.length === 0) return res.status(404).json({ message: 'Coding submission not found' });
+    const stu = stuRows[0] || null;
+    const { exam_id, student_id, created_at } = targetRows[0];
+    const allowedIds = new Set(
+      isMaster
+        ? ['0', String(req.student.rollNumber).trim()]
+        : [stu?.id != null ? String(stu.id).trim() : null, String(req.student.rollNumber).trim()].filter(Boolean)
+    );
+    if (!allowedIds.has(String(student_id).trim())) {
+      return res.status(404).json({ message: 'Coding submission not found' });
+    }
+    const department = stu?.department || null;
+    const section = stu?.section || null;
+    const year = stu?.year || null;
+    const semester = stu?.semester || null;
 
     const timeBucketClause = isMaster
       ? ' AND FLOOR(UNIX_TIMESTAMP(cs.created_at) / 1800) = FLOOR(UNIX_TIMESTAMP(?) / 1800)'

@@ -360,7 +360,8 @@ async function codingFetch(path: string, opts: RequestInit = {}) {
     if (r.status === 401) {
       handleUnauthorized(actor, payload);
     }
-    throw new Error(payload.message || 'Request failed');
+    const errMsg = payload.message || (typeof payload.error === 'string' ? payload.error : '');
+    throw new Error(errMsg || 'Request failed');
   }
 
   return r.json();

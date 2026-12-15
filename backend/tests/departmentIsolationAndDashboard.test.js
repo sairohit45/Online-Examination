@@ -8,6 +8,9 @@ const {
   normalizeDepartment,
   extractExamIdDepartment,
   submissionBelongsToDepartment,
+  buildStudentLookup,
+  resolveSubmissionStudent,
+  submissionMatchesContext,
 } = require('../utils/studentContextFilters');
 
 const ROOT = path.resolve(__dirname, '..', '..');
@@ -56,11 +59,37 @@ test('submissionBelongsToDepartment blocks CSE(AI&ML) / other dept responses fro
   assert.equal(submissionBelongsToDepartment(masterCsmSub, 'CSE(AI&ML)'), true);
 });
 
-test('coding routes avoid substring LIKE leak on exam_id and share normalized filters', () => {
+test('coding routes avoid substring LIKE leak, cross-table student joins, and ORDER BY question blobs', () => {
   const codingRoute = readRel('backend/routes/coding.js');
+  const adminRoute = readRel('backend/routes/admin.js');
+  const studentAuthRoute = readRel('backend/routes/studentAuth.js');
+
   assert.doesNotMatch(codingRoute, /cs\.exam_id[^;]*LIKE\s*\?/i);
+  assert.doesNotMatch(codingRoute, /JOIN\s+students\s+s/i);
+  assert.doesNotMatch(adminRoute, /JOIN\s+students\s+s/i);
+  assert.doesNotMatch(studentAuthRoute, /JOIN\s+students\s+s/i);
   assert.match(codingRoute, /submissionBelongsToDepartment/);
-  assert.match(codingRoute, /sqlExtractExamIdDepartment/);
+  assert.match(codingRoute, /submissionMatchesContext/);
+  assert.match(codingRoute, /fetchStudentLookupMap/);
+});
+
+test('submissionMatchesContext filters CSE 3rd Year cleanly without cross-dept leak or year mismatch', () => {
+  const lookup = buildStudentLookup([
+    { id: 10, roll_number: '23251A0501', full_name: 'CSE Student', department: 'CSE', section: 'A', year: '3rd Year', semester: 'I Sem' },
+    { id: 11, roll_number: '23251A6601', full_name: 'CSM Student', department: 'CSE(AI&ML)', section: 'A', year: '3rd Year', semester: 'I Sem' },
+  ]);
+
+  const cseStu = resolveSubmissionStudent(lookup, '10');
+  const csmStu = resolveSubmissionStudent(lookup, '23251a6601');
+  assert.equal(cseStu.roll_number, '23251A0501');
+  assert.equal(csmStu.id, 11);
+
+  const cseRow = { department: cseStu.department, year: cseStu.year, semester: cseStu.semester, section: cseStu.section, exam_id: '2026-12-15_CSE_A_3_1' };
+  const csmRow = { department: csmStu.department, year: csmStu.year, semester: csmStu.semester, section: csmStu.section, exam_id: '2026-12-15_CSE(AI&ML)_A_3_1' };
+
+  assert.equal(submissionMatchesContext(cseRow, { department: 'CSE', year: '3rd Year' }), true);
+  assert.equal(submissionMatchesContext(csmRow, { department: 'CSE', year: '3rd Year' }), false);
+  assert.equal(submissionMatchesContext(csmRow, { department: 'CSE (AI & ML)', year: '3' }), true);
 });
 
 test('admin dashboard-stats endpoint and Dashboard.tsx track students, quiz & coding exams, and responses', () => {

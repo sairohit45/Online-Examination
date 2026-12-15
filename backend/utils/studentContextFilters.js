@@ -98,6 +98,104 @@ function matchesStudentContext(student, context = {}) {
   });
 }
 
+function buildStudentLookup(students = []) {
+  const byId = new Map();
+  const byRoll = new Map();
+  for (const s of students || []) {
+    if (!s) continue;
+    if (s.id != null) byId.set(String(s.id).trim(), s);
+    if (s.roll_number) byRoll.set(String(s.roll_number).trim().toLowerCase(), s);
+  }
+  return { byId, byRoll };
+}
+
+function resolveSubmissionStudent(lookup, studentId) {
+  if (!lookup || studentId == null) return null;
+  const raw = String(studentId).trim();
+  if (!raw) return null;
+  if (/^\d+$/.test(raw)) {
+    const byIdMatch = lookup.byId.get(raw);
+    if (byIdMatch) return byIdMatch;
+  }
+  return lookup.byRoll.get(raw.toLowerCase()) || lookup.byId.get(raw) || null;
+}
+
+function parseExamIdFields(examId) {
+  const parts = String(examId || '').trim().split('_');
+  if (parts.length < 5) {
+    return { date: '', department: '', section: '', year: '', semester: '' };
+  }
+  return {
+    date: parts[0].trim(),
+    department: parts[1].trim(),
+    section: parts[2].trim(),
+    year: parts[3].trim(),
+    semester: parts.slice(4).join('_').trim(),
+  };
+}
+
+function submissionMatchesContext(row, filters = {}) {
+  if (!row) return false;
+  const { date, department, year, semester, section, subject } = filters;
+
+  if (date) {
+    const createdStr = row.created_at
+      ? (row.created_at instanceof Date ? row.created_at.toISOString().slice(0, 10) : String(row.created_at).slice(0, 10))
+      : '';
+    const examStr = String(row.exam_id || '').trim();
+    if (createdStr && createdStr !== date && !examStr.startsWith(date)) return false;
+    if (!createdStr && !examStr.startsWith(date)) return false;
+  }
+
+  if (department && department !== 'ALL') {
+    if (!submissionBelongsToDepartment(row, department)) return false;
+  }
+
+  const examCtx = parseExamIdFields(row.exam_id);
+
+  if (year && year !== 'ALL') {
+    const targetYr = normalizeYear(year);
+    const stuYr = normalizeYear(row.year);
+    const examYr = normalizeYear(examCtx.year);
+    const qYr = normalizeYear(row.question_year);
+    if (stuYr && stuYr !== 'all') {
+      if (stuYr !== targetYr) return false;
+    } else if (examYr !== targetYr && qYr !== targetYr) {
+      return false;
+    }
+  }
+
+  if (semester && semester !== 'ALL') {
+    const targetSem = normalizeSemester(semester);
+    const stuSem = normalizeSemester(row.semester);
+    const examSem = normalizeSemester(examCtx.semester);
+    const qSem = normalizeSemester(row.question_semester);
+    if (stuSem && stuSem !== 'all') {
+      if (stuSem !== targetSem) return false;
+    } else if (examSem !== targetSem && qSem !== targetSem) {
+      return false;
+    }
+  }
+
+  if (section && section !== 'ALL') {
+    const targetSec = normalizeSection(section);
+    const stuSec = normalizeSection(row.section);
+    const examSec = normalizeSection(examCtx.section);
+    const qSec = normalizeSection(row.question_section);
+    if (stuSec && stuSec !== 'all') {
+      if (stuSec !== targetSec) return false;
+    } else if (examSec !== targetSec && qSec !== targetSec && !isGlobalSection(examSec) && !isGlobalSection(qSec)) {
+      return false;
+    }
+  }
+
+  if (subject && subject !== 'ALL') {
+    if (String(row.question_subject || '').trim() !== String(subject).trim()) return false;
+  }
+
+  return true;
+}
+
 module.exports = {
   SUPER_DEPTS,
   matchesStudentContext,
@@ -107,6 +205,10 @@ module.exports = {
   extractExamIdDepartment,
   sqlExtractExamIdDepartment,
   submissionBelongsToDepartment,
+  buildStudentLookup,
+  resolveSubmissionStudent,
+  parseExamIdFields,
+  submissionMatchesContext,
   normalizeYear,
   normalizeSemester,
   normalizeSection,

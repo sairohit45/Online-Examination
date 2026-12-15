@@ -12,9 +12,8 @@ const jwt     = require('jsonwebtoken');
 const db      = require('../config/db');
 const authMiddleware = require('../middleware/auth');
 const {
-  loadExamQuestions,
+  buildExamQuestionsFromRows,
   getAssignedQuestionsForExam,
-  countAssignedQuestionsForExam,
 } = require('../utils/codingExamScoring');
 const {
   normalizeLines,
@@ -27,10 +26,10 @@ const { submitJudge0 } = require('../utils/judge0Client');
 const {
   normalizeDepartment,
   isSuperDept,
-  sqlNormalizedDepartment,
-  sqlExtractExamIdDepartment,
   submissionBelongsToDepartment,
-  normalizeSection,
+  buildStudentLookup,
+  resolveSubmissionStudent,
+  submissionMatchesContext,
 } = require('../utils/studentContextFilters');
 const { isMasterRoll } = require('../utils/masterStudent');
 const {
@@ -61,6 +60,32 @@ const WALL_TIME_LIMIT = 10;        // seconds
 // ─────────────────────────────────────────────────────────────────
 // HELPERS
 // ─────────────────────────────────────────────────────────────────
+
+async function fetchStudentLookupMap() {
+  const [studentRows] = await db.query(
+    'SELECT id, roll_number, full_name, department, section, year, semester FROM students'
+  );
+  return buildStudentLookup(studentRows);
+}
+
+async function fetchQuestionDepartmentsByIds(questionIds = []) {
+  const ids = [...new Set(questionIds.map((id) => Number(id)).filter((n) => Number.isInteger(n) && n > 0))];
+  const map = new Map();
+  if (ids.length === 0) return map;
+  const [rows] = await db.query('SELECT id, department FROM questions WHERE id IN (?)', [ids]);
+  for (const row of rows || []) {
+    map.set(Number(row.id), row.department || null);
+  }
+  return map;
+}
+
+function safeReconcileSubmissionCounts(sub, questionRaw) {
+  try {
+    return reconcileSubmissionCounts(sub, questionRaw);
+  } catch {
+    return sub;
+  }
+}
 
 /** Call Judge0 CE community server (no API key needed) */
 async function runJudge0(sourceCode, langId, stdin) {
@@ -558,41 +583,59 @@ router.get('/leaderboard', async (req, res) => {
       } catch (err) {}
     }
 
-    // Enhanced Ranking logic: 
-    // Highest Total Score -> Most Passed Cases -> Fastest Total Execution Time
-    let sql = `
-      SELECT 
-        student_id, 
-        s.full_name as name, 
-        s.roll_number, 
-        s.department,
-        SUM(score) as total_score,
-        SUM(execution_time) as total_time,
-        COUNT(cs.id) as problems_solved,
-        MAX(cs.created_at) as last_submitted
-      FROM code_submissions cs
-      JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
-      WHERE 1=1
-    `;
     const params = [];
+    let sql = 'SELECT student_id, score, execution_time, created_at FROM code_submissions WHERE 1=1';
 
     if (examId && examId !== 'ALL') {
-      sql += ' AND cs.exam_id = ?';
+      sql += ' AND exam_id = ?';
       params.push(examId);
     } else {
-      sql += ' AND cs.exam_id IS NULL'; // Practice leaderboard
+      sql += ' AND exam_id IS NULL'; // Practice leaderboard
     }
 
-    if (adminDept) {
-      sql += ` AND ${sqlNormalizedDepartment('s.department')} = ?`;
-      params.push(normalizeDepartment(adminDept));
+    const [[subRows], studentLookup] = await Promise.all([
+      db.query(sql, params),
+      fetchStudentLookupMap(),
+    ]);
+
+    const normAdminDept = adminDept ? normalizeDepartment(adminDept) : null;
+    const agg = new Map();
+
+    for (const r of subRows || []) {
+      const stu = resolveSubmissionStudent(studentLookup, r.student_id);
+      if (!stu) continue;
+      if (normAdminDept && normalizeDepartment(stu.department) !== normAdminDept) continue;
+
+      const key = String(r.student_id);
+      const prev = agg.get(key);
+      const createdAtMs = r.created_at ? new Date(r.created_at).getTime() : 0;
+      if (!prev) {
+        agg.set(key, {
+          student_id: r.student_id,
+          name: stu.full_name,
+          roll_number: stu.roll_number,
+          department: stu.department,
+          total_score: Number(r.score) || 0,
+          total_time: Number(r.execution_time) || 0,
+          problems_solved: 1,
+          last_submitted: r.created_at,
+          _lastMs: createdAtMs,
+        });
+      } else {
+        prev.total_score += Number(r.score) || 0;
+        prev.total_time += Number(r.execution_time) || 0;
+        prev.problems_solved += 1;
+        if (createdAtMs > prev._lastMs) {
+          prev._lastMs = createdAtMs;
+          prev.last_submitted = r.created_at;
+        }
+      }
     }
 
-    sql += ' GROUP BY student_id ORDER BY total_score DESC, total_time ASC LIMIT ?';
-    params.push(maxLimit);
-
-    const [rows] = await db.query(sql, params);
-    const ranked = rows.map((r, i) => ({ rank: i + 1, ...r }));
+    const ranked = Array.from(agg.values())
+      .sort((a, b) => (b.total_score - a.total_score) || (a.total_time - b.total_time))
+      .slice(0, maxLimit)
+      .map(({ _lastMs, ...row }, i) => ({ rank: i + 1, ...row }));
     res.json({ leaderboard: ranked });
   } catch (err) {
     console.error('[coding/leaderboard]', err);
@@ -619,108 +662,108 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
     }
 
     const includeCode = req.query.includeCode === 'true';
+    const requestedLimit = Math.min(Math.max(parseInt(limit, 10) || 200, 1), 5000);
+    const hasPostLookupFilters = Boolean(
+      (department && department !== 'ALL') ||
+      (year && year !== 'ALL') ||
+      (semester && semester !== 'ALL') ||
+      (section && section !== 'ALL') ||
+      (subject && subject !== 'ALL')
+    );
+    const sqlLimit = hasPostLookupFilters
+      ? Math.min(Math.max(requestedLimit * 10, 20000), 50000)
+      : requestedLimit;
+
+    // Single-table lightweight metadata query avoids MySQL sort-memory overflow and cross-table collation errors.
     let sql = `
-      SELECT 
-        cs.id, cs.student_id, cs.question_id, cs.exam_id, cs.language, 
-        cs.status, cs.score, cs.passed_test_cases, cs.total_test_cases, 
-        cs.execution_time, cs.memory, cs.tab_switched, cs.created_at,
-        ${includeCode ? 'cs.code, cs.stdout, cs.stderr,' : ''}
-        COALESCE(s.full_name, 'Master Student') as student_name,
-        COALESCE(s.roll_number, cs.student_id) as roll_number,
-        s.department as department,
-        s.section as section,
-        s.year as year,
-        s.semester as semester,
-        q.department as question_department,
-        q.subject as question_subject,
-        q.question_type,
-        q.question as question_json
-      FROM code_submissions cs
-      LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
-      LEFT JOIN questions q ON q.id = cs.question_id
+      SELECT id, student_id, question_id, exam_id, language, status, score,
+             passed_test_cases, total_test_cases, execution_time, memory,
+             tab_switched, created_at
+      FROM code_submissions
       WHERE 1=1
     `;
     const params = [];
 
     if (examId === 'Practice') {
-      sql += ' AND cs.exam_id IS NULL';
+      sql += ' AND exam_id IS NULL';
     } else if (examId === 'Exams') {
-      sql += ' AND cs.exam_id IS NOT NULL';
-    } else if (examId && examId !== 'ALL') { 
-      sql += ' AND cs.exam_id = ?'; 
-      params.push(examId); 
+      sql += ' AND exam_id IS NOT NULL';
+    } else if (examId && examId !== 'ALL') {
+      sql += ' AND exam_id = ?';
+      params.push(examId);
     }
-    
-    if (studentId) { sql += ' AND cs.student_id = ?'; params.push(studentId); }
-    if (questionId) { sql += ' AND cs.question_id = ?'; params.push(questionId); }
-    if (status && status !== 'ALL') { sql += ' AND cs.status = ?'; params.push(status); }
 
-    // Normalization helpers for year and semester to match students table
-    const normalizeYear = (y) => {
-      if (!y) return '';
-      return String(y).toLowerCase().replace(/[\s()._\-]/g, '').replace(/year|st|nd|rd|th/g, '');
-    };
-
-    const normalizeSemester = (s) => {
-      if (!s) return '';
-      const clean = String(s).toLowerCase().replace(/[\s()._\-]/g, '').replace(/semester|sem/g, '');
-      if (clean === 'i' || clean === '1') return '1';
-      if (clean === 'ii' || clean === '2') return '2';
-      return clean;
-    };
-
-    // Academic Filters (with exam_id fallback matching)
+    if (studentId) { sql += ' AND student_id = ?'; params.push(studentId); }
+    if (questionId) { sql += ' AND question_id = ?'; params.push(questionId); }
+    if (status && status !== 'ALL') { sql += ' AND status = ?'; params.push(status); }
     if (date) {
-      sql += ' AND (DATE(cs.created_at) = ? OR cs.exam_id LIKE ?)';
+      sql += ' AND (DATE(created_at) = ? OR exam_id LIKE ?)';
       params.push(date, `${date}%`);
     }
-    if (department && department !== 'ALL') {
-      const normDept = normalizeDepartment(department);
-      const studentDeptExpr = sqlNormalizedDepartment('s.department');
-      const fallbackDeptExpr = sqlNormalizedDepartment(
-        `COALESCE(NULLIF(TRIM(q.department), ''), NULLIF(${sqlExtractExamIdDepartment('cs.exam_id')}, ''))`
+    if (language && language !== 'ALL') { sql += ' AND language = ?'; params.push(language); }
+
+    sql += ' ORDER BY created_at DESC LIMIT ?';
+    params.push(sqlLimit);
+
+    const [[subRows], studentLookup, [questionRows]] = await Promise.all([
+      db.query(sql, params),
+      fetchStudentLookupMap(),
+      db.query('SELECT id, department, section, year, semester, subject, exam_date, question_type, question FROM questions'),
+    ]);
+
+    const questionsById = new Map();
+    for (const q of questionRows || []) {
+      questionsById.set(Number(q.id), q);
+    }
+
+    const rows = [];
+    for (const cs of subRows || []) {
+      const stu = resolveSubmissionStudent(studentLookup, cs.student_id);
+      const q = questionsById.get(Number(cs.question_id));
+      const merged = {
+        ...cs,
+        student_name: stu?.full_name || 'Master Student',
+        roll_number: stu?.roll_number || cs.student_id,
+        department: stu?.department || null,
+        section: stu?.section || null,
+        year: stu?.year || null,
+        semester: stu?.semester || null,
+        question_department: q?.department || null,
+        question_section: q?.section || null,
+        question_year: q?.year || null,
+        question_semester: q?.semester || null,
+        question_subject: q?.subject || null,
+        question_type: q?.question_type || null,
+        question_json: q?.question || null,
+      };
+      if (!submissionMatchesContext(merged, { date, department, year, semester, section, subject })) {
+        continue;
+      }
+      rows.push(merged);
+      if (rows.length >= requestedLimit) break;
+    }
+
+    if (includeCode && rows.length > 0) {
+      const selectedIds = rows.map((r) => r.id);
+      const [codeRows] = await db.query(
+        'SELECT id, code, stdout, stderr FROM code_submissions WHERE id IN (?)',
+        [selectedIds]
       );
-      sql += ` AND (
-        (s.department IS NOT NULL AND TRIM(s.department) <> '' AND UPPER(TRIM(s.department)) <> 'ALL' AND ${studentDeptExpr} = ?)
-        OR ((s.department IS NULL OR TRIM(s.department) = '' OR UPPER(TRIM(s.department)) = 'ALL') AND ${fallbackDeptExpr} = ?)
-      )`;
-      params.push(normDept, normDept);
+      const codeMap = new Map();
+      for (const cr of codeRows || []) codeMap.set(cr.id, cr);
+      for (const row of rows) {
+        const extra = codeMap.get(row.id);
+        if (extra) {
+          row.code = extra.code;
+          row.stdout = extra.stdout;
+          row.stderr = extra.stderr;
+        }
+      }
     }
-    if (year && year !== 'ALL') {
-      const normYr = normalizeYear(year);
-      sql += ` AND (
-        s.year = ?
-        OR cs.exam_id LIKE ?
-      )`;
-      params.push(normYr, `%_${normYr}_%`);
-    }
-    if (semester && semester !== 'ALL') {
-      const normSem = normalizeSemester(semester);
-      sql += ` AND (
-        s.semester = ?
-        OR cs.exam_id LIKE ?
-      )`;
-      params.push(normSem, `%_${normSem}`);
-    }
-    if (subject && subject !== 'ALL') { sql += ' AND q.subject = ?'; params.push(subject); }
-    if (section && section !== 'ALL') {
-      const normSec = normalizeSection(section);
-      sql += ` AND (
-        LOWER(REPLACE(REPLACE(s.section, 'Section ', ''), ' ', '')) = ?
-        OR LOWER(REPLACE(cs.exam_id, ' ', '')) LIKE ?
-      )`;
-      params.push(normSec, `%_${normSec}_%`);
-    }
-    if (language && language !== 'ALL') { sql += ' AND cs.language = ?'; params.push(language); }
-
-    sql += ' ORDER BY cs.created_at DESC LIMIT ?';
-    params.push(Math.min(Math.max(parseInt(limit, 10) || 200, 1), 5000));
-
-    const [rows] = await db.query(sql, params);
 
     // Calculate assigned questions breakdown per student+exam cleanly via shared helper
     try {
-      const examQuestions = await loadExamQuestions(db);
+      const examQuestions = buildExamQuestionsFromRows(questionRows);
       const submittedByGroup = new Map();
       rows.forEach(row => {
         if (!row.exam_id) return;
@@ -760,13 +803,17 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
       console.error('[coding/admin/submissions] Error calculating assigned counts:', err);
     }
 
-    const submissions = rows
-      .filter((row) => !department || department === 'ALL' || submissionBelongsToDepartment(row, department))
-      .map(row => {
-        const reconciled = reconcileSubmissionCounts(row, row.question_json);
-        const { question_json, ...rest } = reconciled;
-        return rest;
-      });
+    const submissions = rows.map(row => {
+      const reconciled = safeReconcileSubmissionCounts(row, row.question_json);
+      const {
+        question_json,
+        question_section,
+        question_year,
+        question_semester,
+        ...rest
+      } = reconciled;
+      return rest;
+    });
 
     res.json({ submissions });
   } catch (err) {
@@ -781,34 +828,41 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
 // ─────────────────────────────────────────────────────────────────
 router.get('/admin/submission/:id', authMiddleware, async (req, res) => {
   try {
-    const [rows] = await db.query(`
-      SELECT 
-        cs.*, 
-        COALESCE(s.full_name, 'Master Student') as student_name, 
-        COALESCE(s.roll_number, cs.student_id) as roll_number, 
-        s.department,
-        q.department as question_department,
-        q.subject as question_subject,
-        q.question as question_json,
-        q.question_type, q.options, q.option_a, q.option_b, q.option_c, q.option_d,
-        q.correct_option, q.correct_answer_index, q.accepted_answers, q.image_url
-      FROM code_submissions cs
-      LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
-      LEFT JOIN questions q ON q.id = cs.question_id
-      WHERE cs.id = ?
-    `, [req.params.id]);
+    const [subRows] = await db.query('SELECT * FROM code_submissions WHERE id = ?', [req.params.id]);
+    if (!subRows.length) return res.status(404).json({ error: 'Submission not found' });
 
-    if (!rows.length) return res.status(404).json({ error: 'Submission not found' });
+    const csRow = subRows[0];
+    const [[qRows], studentLookup] = await Promise.all([
+      csRow.question_id
+        ? db.query(
+            `SELECT department as question_department, subject as question_subject,
+                    question as question_json, question_type, options, option_a, option_b, option_c, option_d,
+                    correct_option, correct_answer_index, accepted_answers, image_url
+             FROM questions WHERE id = ? LIMIT 1`,
+            [csRow.question_id]
+          )
+        : Promise.resolve([[]]),
+      fetchStudentLookupMap(),
+    ]);
+
+    const stu = resolveSubmissionStudent(studentLookup, csRow.student_id);
+    const qRow = qRows[0] || {};
+    const row = {
+      ...csRow,
+      student_name: stu?.full_name || 'Master Student',
+      roll_number: stu?.roll_number || csRow.student_id,
+      department: stu?.department || null,
+      ...qRow,
+    };
 
     // Block dept-scoped admins from reading other depts' submissions
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      if (!submissionBelongsToDepartment(rows[0], req.admin.department)) {
+      if (!submissionBelongsToDepartment(row, req.admin.department)) {
         return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
       }
     }
 
-    const row = rows[0];
-    const reconciled = reconcileSubmissionCounts(row, row.question_json);
+    const reconciled = safeReconcileSubmissionCounts(row, row.question_json);
     const meta = parseQuestionMeta(row.question_json);
     let parsedQ = {};
     try { parsedQ = typeof row.question_json === 'string' ? JSON.parse(row.question_json) : (row.question_json || {}); } catch {}
@@ -858,17 +912,24 @@ router.put('/admin/submission/:id/score', authMiddleware, async (req, res) => {
     const { id } = req.params;
     const { score } = req.body;
 
-    // Fetch student's department first
-    const [subRows] = await db.query(`
-      SELECT cs.exam_id, s.department, q.department as question_department FROM code_submissions cs
-      LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
-      LEFT JOIN questions q ON q.id = cs.question_id
-      WHERE cs.id = ?
-    `, [id]);
+    const [subRows] = await db.query(
+      'SELECT id, student_id, question_id, exam_id FROM code_submissions WHERE id = ?',
+      [id]
+    );
     if (!subRows.length) return res.status(404).json({ error: 'Submission not found' });
 
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      if (!submissionBelongsToDepartment(subRows[0], req.admin.department)) {
+      const [studentLookup, qDeptMap] = await Promise.all([
+        fetchStudentLookupMap(),
+        fetchQuestionDepartmentsByIds([subRows[0].question_id]),
+      ]);
+      const stu = resolveSubmissionStudent(studentLookup, subRows[0].student_id);
+      const authRow = {
+        ...subRows[0],
+        department: stu?.department || null,
+        question_department: qDeptMap.get(Number(subRows[0].question_id)) || null,
+      };
+      if (!submissionBelongsToDepartment(authRow, req.admin.department)) {
         return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
       }
     }
@@ -932,30 +993,39 @@ router.get('/problems', async (req, res) => {
 router.get('/stats', authMiddleware, async (req, res) => {
   try {
     const adminDept = req.admin && req.admin.department;
-    let totalSql = 'SELECT COUNT(*) AS total FROM code_submissions';
-    let acceptedSql = "SELECT COUNT(*) AS accepted FROM code_submissions WHERE status='Accepted'";
-    let studentsSql = 'SELECT COUNT(DISTINCT student_id) AS students FROM code_submissions';
-    const params = [];
+    const isScoped = Boolean(adminDept && !isSuperDept(adminDept));
+    const [[subRows], studentLookup] = await Promise.all([
+      db.query('SELECT student_id, question_id, exam_id, status FROM code_submissions'),
+      isScoped ? fetchStudentLookupMap() : Promise.resolve(null),
+    ]);
+    const qDeptMap = isScoped
+      ? await fetchQuestionDepartmentsByIds(subRows.map((r) => r.question_id))
+      : null;
 
-    if (adminDept && !isSuperDept(adminDept)) {
-      const normalizedDept = normalizeDepartment(adminDept);
-      const deptClause = `${sqlNormalizedDepartment('s.department')} = ?`;
-      const joinSql = `LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))`;
-      totalSql = `SELECT COUNT(*) AS total FROM code_submissions cs ${joinSql} WHERE ${deptClause}`;
-      acceptedSql = `SELECT COUNT(*) AS accepted FROM code_submissions cs ${joinSql} WHERE cs.status='Accepted' AND ${deptClause}`;
-      studentsSql = `SELECT COUNT(DISTINCT cs.student_id) AS students FROM code_submissions cs ${joinSql} WHERE ${deptClause}`;
-      params.push(normalizedDept);
+    let total = 0;
+    let accepted = 0;
+    const distinctStudents = new Set();
+
+    for (const r of subRows || []) {
+      if (isScoped) {
+        const stu = resolveSubmissionStudent(studentLookup, r.student_id);
+        const checkRow = {
+          ...r,
+          department: stu?.department || null,
+          question_department: qDeptMap.get(Number(r.question_id)) || null,
+        };
+        if (!submissionBelongsToDepartment(checkRow, adminDept)) continue;
+      }
+      total += 1;
+      if (r.status === 'Accepted') accepted += 1;
+      distinctStudents.add(String(r.student_id));
     }
-
-    const [[{ total }]]   = await db.query(totalSql, params);
-    const [[{ accepted }]]= await db.query(acceptedSql, params);
-    const [[{ students }]]= await db.query(studentsSql, params);
 
     res.json({
       total_submissions : total,
       accepted_count    : accepted,
       success_rate      : total > 0 ? ((accepted / total) * 100).toFixed(1) : '0',
-      active_students   : students,
+      active_students   : distinctStudents.size,
     });
   } catch (err) {
     console.error('[coding/stats]', err);
@@ -1218,44 +1288,53 @@ router.get('/analytics/exam/:examId', authMiddleware, async (req, res) => {
   try {
     const { examId } = req.params;
     const adminDept = req.admin && req.admin.department;
-    const params = [examId];
-    let deptFilter = '';
-    if (adminDept && !isSuperDept(adminDept)) {
-      deptFilter = ` AND ${sqlNormalizedDepartment('s.department')} = ?`;
-      params.push(normalizeDepartment(adminDept));
-    }
-    
-    // Summary
-    const [[summary]] = await db.query(
-      `SELECT 
-        COUNT(DISTINCT cs.student_id) as participants,
-        AVG(cs.score) as avgScore,
-        COUNT(CASE WHEN cs.status = 'Accepted' THEN 1 END) as passed,
-        COUNT(*) as total
-       FROM code_submissions cs
-       LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
-       WHERE cs.exam_id = ?` + deptFilter,
-      params
-    );
+    const isScoped = Boolean(adminDept && !isSuperDept(adminDept));
+    const [[subRows], studentLookup] = await Promise.all([
+      db.query('SELECT student_id, question_id, exam_id, score, status FROM code_submissions WHERE exam_id = ?', [examId]),
+      isScoped ? fetchStudentLookupMap() : Promise.resolve(null),
+    ]);
+    const qDeptMap = isScoped
+      ? await fetchQuestionDepartmentsByIds(subRows.map((r) => r.question_id))
+      : null;
 
-    // Score distribution
-    const [scores] = await db.query(
-      `SELECT cs.score, COUNT(*) as count FROM code_submissions cs
-       LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
-       WHERE cs.exam_id = ?` + deptFilter + ` GROUP BY cs.score ORDER BY cs.score ASC`,
-      params
-    );
+    const participantsSet = new Set();
+    const scoreCounts = new Map();
+    let scoreSum = 0;
+    let passed = 0;
+    let total = 0;
+
+    for (const r of subRows || []) {
+      if (isScoped) {
+        const stu = resolveSubmissionStudent(studentLookup, r.student_id);
+        const checkRow = {
+          ...r,
+          department: stu?.department || null,
+          question_department: qDeptMap.get(Number(r.question_id)) || null,
+        };
+        if (!submissionBelongsToDepartment(checkRow, adminDept)) continue;
+      }
+      total += 1;
+      const numericScore = Number(r.score) || 0;
+      scoreSum += numericScore;
+      if (r.status === 'Accepted') passed += 1;
+      participantsSet.add(String(r.student_id));
+      scoreCounts.set(numericScore, (scoreCounts.get(numericScore) || 0) + 1);
+    }
+
+    const sortedScores = Array.from(scoreCounts.entries())
+      .sort((a, b) => a[0] - b[0])
+      .map(([score, count]) => ({ range: `${score}`, count }));
 
     res.json({
       summary: {
-        participants: summary.participants || 0,
-        avgScore: parseFloat(summary.avgScore || 0).toFixed(1),
-        successRate: summary.total > 0 ? ((summary.passed / summary.total) * 100).toFixed(1) : 0
+        participants: participantsSet.size,
+        avgScore: total > 0 ? (scoreSum / total).toFixed(1) : '0.0',
+        successRate: total > 0 ? ((passed / total) * 100).toFixed(1) : 0
       },
-      distribution: scores.map(s => ({ range: `${s.score}`, count: s.count })),
+      distribution: sortedScores,
       passFail: [
-        { name: 'Passed', value: summary.passed || 0 },
-        { name: 'Failed', value: (summary.total || 0) - (summary.passed || 0) }
+        { name: 'Passed', value: passed },
+        { name: 'Failed', value: total - passed }
       ]
     });
   } catch (err) {
@@ -1269,17 +1348,24 @@ router.delete('/admin/submission/:id', authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Fetch student's department first
-    const [subRows] = await db.query(`
-      SELECT cs.exam_id, s.department, q.department as question_department FROM code_submissions cs
-      LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
-      LEFT JOIN questions q ON q.id = cs.question_id
-      WHERE cs.id = ?
-    `, [id]);
+    const [subRows] = await db.query(
+      'SELECT id, student_id, question_id, exam_id FROM code_submissions WHERE id = ?',
+      [id]
+    );
     if (!subRows.length) return res.status(404).json({ error: 'Submission not found' });
 
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      if (!submissionBelongsToDepartment(subRows[0], req.admin.department)) {
+      const [studentLookup, qDeptMap] = await Promise.all([
+        fetchStudentLookupMap(),
+        fetchQuestionDepartmentsByIds([subRows[0].question_id]),
+      ]);
+      const stu = resolveSubmissionStudent(studentLookup, subRows[0].student_id);
+      const authRow = {
+        ...subRows[0],
+        department: stu?.department || null,
+        question_department: qDeptMap.get(Number(subRows[0].question_id)) || null,
+      };
+      if (!submissionBelongsToDepartment(authRow, req.admin.department)) {
         return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
       }
     }
@@ -1303,15 +1389,24 @@ router.post('/admin/submissions/bulk-delete', authMiddleware, async (req, res) =
 
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
       const [subRows] = await db.query(
-        `SELECT cs.id, cs.exam_id, s.department, q.department as question_department FROM code_submissions cs
-         LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
-         LEFT JOIN questions q ON q.id = cs.question_id
-         WHERE cs.id IN (?)`,
+        'SELECT id, student_id, question_id, exam_id FROM code_submissions WHERE id IN (?)',
         [ids]
       );
-      const unauthorized = subRows.some(
-        (r) => !submissionBelongsToDepartment(r, req.admin.department)
-      );
+      const [studentLookup, qDeptMap] = await Promise.all([
+        fetchStudentLookupMap(),
+        fetchQuestionDepartmentsByIds(subRows.map((r) => r.question_id)),
+      ]);
+      const unauthorized = subRows.some((r) => {
+        const stu = resolveSubmissionStudent(studentLookup, r.student_id);
+        return !submissionBelongsToDepartment(
+          {
+            ...r,
+            department: stu?.department || null,
+            question_department: qDeptMap.get(Number(r.question_id)) || null,
+          },
+          req.admin.department
+        );
+      });
       if (unauthorized) {
         return res.status(403).json({ error: 'Forbidden: Cannot delete submissions from other departments.' });
       }
