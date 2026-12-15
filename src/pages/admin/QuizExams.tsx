@@ -34,6 +34,90 @@ function isCodingExamJsonQuestion(q: any): boolean {
   }
 }
 
+function extractLocalDateStr(dateVal: any): string {
+  if (!dateVal) return '';
+  const str = String(dateVal).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}T00:00:00(?:\.0+)?Z?$/i.test(str)) return str.slice(0, 10);
+  const parsed = new Date(str);
+  if (!isNaN(parsed.getTime())) {
+    const y = parsed.getFullYear();
+    const m = String(parsed.getMonth() + 1).padStart(2, '0');
+    const d = String(parsed.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : '';
+}
+
+function isBlankQuizDraft(qObj: any): boolean {
+  if (!qObj) return true;
+  if (String(qObj.q || '').trim()) return false;
+  const qType = qObj.questionType || 'mcq';
+  if (qType === 'mcq') {
+    return !qObj.options || qObj.options.every((opt: string) => !String(opt || '').trim());
+  }
+  return !qObj.acceptedAnswers || qObj.acceptedAnswers.every((ans: string) => !String(ans || '').trim());
+}
+
+function validateQuizQuestion(qObj: any): string | null {
+  if (!qObj || !String(qObj.q || '').trim()) {
+    return 'Please fill out the question text.';
+  }
+  const qType = qObj.questionType || 'mcq';
+  if (qType === 'mcq') {
+    if (!qObj.options || qObj.options.length < 2) {
+      return 'Please fill out at least two options.';
+    }
+    if (qObj.options.some((opt: string) => !String(opt || '').trim())) {
+      return 'Please fill out all option texts or delete the unused ones.';
+    }
+  } else {
+    if (!qObj.acceptedAnswers || qObj.acceptedAnswers.length === 0 || qObj.acceptedAnswers.some((ans: string) => !String(ans || '').trim())) {
+      return 'Please enter at least one accepted answer.';
+    }
+  }
+  return null;
+}
+
+function buildQuizQuestionPayload(qObj: any, conf: any, sectionOverride?: string) {
+  const qType = qObj.questionType || 'mcq';
+  const options = Array.isArray(qObj.options) ? qObj.options : [];
+  let optA = '';
+  let optB = '';
+  let optC = '';
+  let optD = '';
+  let correctOpt = 'A';
+  if (qType === 'mcq') {
+    optA = options[0] || '';
+    optB = options[1] || '';
+    optC = options[2] || '';
+    optD = options[3] || '';
+    if (qObj.correctIndex != null && qObj.correctIndex >= 0 && qObj.correctIndex <= 3) {
+      correctOpt = 'ABCD'[qObj.correctIndex];
+    }
+  }
+  return {
+    department: conf.dept,
+    section: sectionOverride ?? (conf.sec || 'ALL'),
+    year: conf.year,
+    semester: conf.sem,
+    subject: conf.subj,
+    question: qObj.q,
+    questionType: qType,
+    options: qType === 'mcq' ? options : undefined,
+    correctIndex: qType === 'mcq' ? qObj.correctIndex : undefined,
+    acceptedAnswers: qType === 'fill_blank' ? qObj.acceptedAnswers : undefined,
+    optionA: optA,
+    optionB: optB,
+    optionC: optC,
+    optionD: optD,
+    correctOption: correctOpt,
+    imageUrl: qObj.imageUrl,
+    examDate: conf.date,
+  };
+}
+
 export default function QuizExams() {
   const navigate = useNavigate();
   const { logout, isAuthenticated } = useAdmin();
@@ -185,10 +269,7 @@ export default function QuizExams() {
           if (isCodingExamJsonQuestion(q)) return false;
           if (q.subject !== examConf.subj) return false;
           if (!q.exam_date) return false;
-          try {
-            const qDate = new Date(q.exam_date).toISOString().split('T')[0];
-            return qDate === examConf.date;
-          } catch (e) { return false; }
+          return extractLocalDateStr(q.exam_date) === examConf.date;
         });
 
         if (scopedQs.length > 0) {
@@ -210,8 +291,9 @@ export default function QuizExams() {
     }
     setLoading(true);
     try {
+      const targetSection = examConf.sec || 'ALL';
       const configs = await adminAPI.getExamConfigs(
-        examConf.dept, examConf.sec !== 'ALL' ? examConf.sec : undefined,
+        examConf.dept, targetSection,
         examConf.year, examConf.sem, examConf.subj, examConf.date
       );
       if (Array.isArray(configs) && configs.length > 0) {
@@ -222,9 +304,15 @@ export default function QuizExams() {
           isVisible: !!cfg.is_active,
           shuffle: cfg.shuffle_questions ?? prev.shuffle,
         }));
+      } else {
+        setExamConf(prev => ({
+          ...prev,
+          isVisible: false,
+          shuffle: false,
+        }));
       }
       const data = await adminAPI.getQuestions(
-        examConf.dept, examConf.sec !== 'ALL' ? examConf.sec : undefined,
+        examConf.dept, targetSection,
         examConf.year, examConf.sem, examConf.subj, examConf.date
       );
       const quizOnly = Array.isArray(data) ? data.filter(q => !isCodingExamJsonQuestion(q)) : [];
@@ -331,38 +419,14 @@ export default function QuizExams() {
 
       toast({ title: 'Saving Questions', description: `Extracted ${extracted.length} questions. Saving to database...` });
 
-      if (!examConf.date || !examConf.dept || !examConf.sem || !examConf.subj) {
+      if (!examConf.date || !examConf.dept || !examConf.year || !examConf.sem || !examConf.subj) {
         toast({ title: 'Import Done (Not Saved)', description: `Extracted ${extracted.length} questions but exam filters are incomplete. Fill all fields and save manually.`, variant: 'destructive' });
       } else {
         let savedCount = 0;
         let failCount = 0;
         for (const qObj of extracted) {
           try {
-            const optA = qObj.options[0] || '';
-            const optB = qObj.options[1] || '';
-            const optC = qObj.options[2] || '';
-            const optD = qObj.options[3] || '';
-            const correctOpt = 'ABCD'[qObj.correctIndex] || 'A';
-
-            const resp = await adminAPI.addQuestion({
-              department: examConf.dept,
-              section: examConf.sec,
-              year: examConf.year,
-              semester: examConf.sem,
-              subject: examConf.subj,
-              question: qObj.q,
-              questionType: qObj.questionType,
-              options: qObj.questionType === 'mcq' ? qObj.options : undefined,
-              correctIndex: qObj.questionType === 'mcq' ? qObj.correctIndex : undefined,
-              acceptedAnswers: qObj.questionType === 'fill_blank' ? qObj.acceptedAnswers : undefined,
-              optionA: optA,
-              optionB: optB,
-              optionC: optC,
-              optionD: optD,
-              correctOption: correctOpt,
-              imageUrl: qObj.imageUrl,
-              examDate: examConf.date
-            });
+            const resp = await adminAPI.addQuestion(buildQuizQuestionPayload(qObj, examConf));
             if (resp && (resp.id || resp.insertId)) {
               qObj.id = resp.id || resp.insertId;
             }
@@ -448,22 +512,57 @@ export default function QuizExams() {
   };
 
   const handleSaveConfig = async () => {
-    if (!examConf.date || !examConf.dept || !examConf.subj) {
-      return toast({ title: 'Missing Details', description: 'Cannot save config without subject and date.', variant: 'destructive' });
+    if (!examConf.date || !examConf.dept || !examConf.year || !examConf.sem || !examConf.subj) {
+      return toast({ title: 'Missing Details', description: 'Please select Date, Department, Year, Semester, and Subject before saving.', variant: 'destructive' });
     }
     if (!examConf.timeLimit || examConf.timeLimit <= 0) {
       return toast({ title: 'Validation Error', description: 'Time duration must be greater than 0.', variant: 'destructive' });
     }
+
+    const activeQuestions = questions.filter((q) => !(q.id >= 1000000000000 && isBlankQuizDraft(q)));
+    for (let i = 0; i < activeQuestions.length; i++) {
+      const validationError = validateQuizQuestion(activeQuestions[i]);
+      if (validationError) {
+        return toast({
+          title: `Incomplete Question #${i + 1}`,
+          description: validationError,
+          variant: 'destructive',
+        });
+      }
+    }
+    if (examConf.isVisible && activeQuestions.length === 0) {
+      return toast({
+        title: 'No Questions Added',
+        description: 'Add at least one valid question before turning the exam ON.',
+        variant: 'destructive',
+      });
+    }
+
     setLoading(true);
     try {
+      const persistedIdMap = new Map<number, number>();
+      let autoSavedCount = 0;
+      for (const qObj of activeQuestions) {
+        if (qObj.id >= 1000000000000) {
+          const resp = await adminAPI.addQuestion(buildQuizQuestionPayload(qObj, examConf));
+          if (resp && (resp.id || resp.insertId)) {
+            persistedIdMap.set(qObj.id, resp.id || resp.insertId);
+          }
+          autoSavedCount++;
+        }
+      }
+      if (persistedIdMap.size > 0) {
+        setQuestions(prev => prev.map(q => persistedIdMap.has(q.id) ? { ...q, id: persistedIdMap.get(q.id)! } : q));
+      }
+
       await adminAPI.saveAdvancedExamConfig({
         department: examConf.dept,
         year: examConf.year,
         semester: examConf.sem,
-        section: examConf.sec,
+        section: examConf.sec || 'ALL',
         subject: examConf.subj,
         duration: examConf.timeLimit,
-        questionCount: questions.length,
+        questionCount: activeQuestions.length,
         shuffle: examConf.shuffle,
         showPreviousScore: examConf.showPrev,
         is_active: examConf.isVisible,
@@ -476,7 +575,12 @@ export default function QuizExams() {
         isVisible: examConf.isVisible,
       }));
 
-      toast({ title: 'Success', description: 'Exam configuration saved successfully.' });
+      toast({
+        title: 'Success',
+        description: autoSavedCount > 0
+          ? `Saved ${autoSavedCount} question(s) and exam configuration.`
+          : 'Exam configuration saved successfully.'
+      });
     } catch (err) {
       toast({ title: 'Error Saving Settings', description: 'Failed to update exam settings.', variant: 'destructive' });
     } finally {
@@ -486,78 +590,19 @@ export default function QuizExams() {
 
   const handleSaveQuestion = async (qId: number) => {
     const qObj = questions.find(q => q.id === qId);
-    if (!qObj || !qObj.q) {
-      return toast({ title: 'Incomplete Question', description: 'Please fill out the question text.', variant: 'destructive' });
-    }
-    const qType = qObj.questionType || 'mcq';
-    if (qType === 'mcq') {
-      if (!qObj.options || qObj.options.length < 2) {
-        return toast({ title: 'Incomplete MCQ', description: 'Please fill out at least two options.', variant: 'destructive' });
-      }
-      if (qObj.options.some((opt: string) => !opt.trim())) {
-        return toast({ title: 'Incomplete Options', description: 'Please fill out all option texts or delete the unused ones.', variant: 'destructive' });
-      }
-    } else {
-      if (!qObj.acceptedAnswers || qObj.acceptedAnswers.length === 0 || qObj.acceptedAnswers.some((ans: string) => !ans.trim())) {
-        return toast({ title: 'Incomplete Answer', description: 'Please enter at least one accepted answer.', variant: 'destructive' });
-      }
+    const validationError = validateQuizQuestion(qObj);
+    if (validationError) {
+      return toast({ title: 'Incomplete Question', description: validationError, variant: 'destructive' });
     }
 
     setLoading(true);
     try {
-      let optA = '', optB = '', optC = '', optD = '';
-      let correctOpt = 'A';
-      if (qType === 'mcq') {
-        optA = qObj.options[0] || '';
-        optB = qObj.options[1] || '';
-        optC = qObj.options[2] || '';
-        optD = qObj.options[3] || '';
-        if (qObj.correctIndex != null && qObj.correctIndex >= 0 && qObj.correctIndex <= 3) {
-          correctOpt = 'ABCD'[qObj.correctIndex];
-        }
-      }
-
+      const payload = buildQuizQuestionPayload(qObj, examConf);
       let resp;
       if (qId < 1000000000000) {
-        resp = await adminAPI.updateQuestion(qId, {
-          department: examConf.dept,
-          section: examConf.sec,
-          year: examConf.year,
-          semester: examConf.sem,
-          subject: examConf.subj,
-          question: qObj.q,
-          questionType: qType,
-          options: qType === 'mcq' ? qObj.options : undefined,
-          correctIndex: qType === 'mcq' ? qObj.correctIndex : undefined,
-          acceptedAnswers: qType === 'fill_blank' ? qObj.acceptedAnswers : undefined,
-          optionA: optA,
-          optionB: optB,
-          optionC: optC,
-          optionD: optD,
-          correctOption: correctOpt,
-          imageUrl: qObj.imageUrl,
-          examDate: examConf.date
-        });
+        resp = await adminAPI.updateQuestion(qId, payload);
       } else {
-        resp = await adminAPI.addQuestion({
-          department: examConf.dept,
-          section: examConf.sec,
-          year: examConf.year,
-          semester: examConf.sem,
-          subject: examConf.subj,
-          question: qObj.q,
-          questionType: qType,
-          options: qType === 'mcq' ? qObj.options : undefined,
-          correctIndex: qType === 'mcq' ? qObj.correctIndex : undefined,
-          acceptedAnswers: qType === 'fill_blank' ? qObj.acceptedAnswers : undefined,
-          optionA: optA,
-          optionB: optB,
-          optionC: optC,
-          optionD: optD,
-          correctOption: correctOpt,
-          imageUrl: qObj.imageUrl,
-          examDate: examConf.date
-        });
+        resp = await adminAPI.addQuestion(payload);
         if (resp && (resp.id || resp.insertId)) {
           const newId = resp.id || resp.insertId;
           setQuestions(prev => prev.map(q => q.id === qId ? { ...q, id: newId } : q));
@@ -597,38 +642,7 @@ export default function QuizExams() {
     try {
       let count = 0;
       for (const qObj of questions) {
-        const qType = qObj.questionType || 'mcq';
-        let optA = '', optB = '', optC = '', optD = '';
-        let correctOpt = 'A';
-        if (qType === 'mcq') {
-          optA = qObj.options[0] || '';
-          optB = qObj.options[1] || '';
-          optC = qObj.options[2] || '';
-          optD = qObj.options[3] || '';
-          if (qObj.correctIndex != null && qObj.correctIndex >= 0 && qObj.correctIndex <= 3) {
-            correctOpt = 'ABCD'[qObj.correctIndex];
-          }
-        }
-
-        await adminAPI.addQuestion({
-          department: examConf.dept,
-          section: targetSection,
-          year: examConf.year,
-          semester: examConf.sem,
-          subject: examConf.subj,
-          question: qObj.q,
-          questionType: qType,
-          options: qType === 'mcq' ? qObj.options : undefined,
-          correctIndex: qType === 'mcq' ? qObj.correctIndex : undefined,
-          acceptedAnswers: qType === 'fill_blank' ? qObj.acceptedAnswers : undefined,
-          optionA: optA,
-          optionB: optB,
-          optionC: optC,
-          optionD: optD,
-          correctOption: correctOpt,
-          imageUrl: qObj.imageUrl,
-          examDate: examConf.date
-        });
+        await adminAPI.addQuestion(buildQuizQuestionPayload(qObj, examConf, targetSection));
         count++;
       }
 
@@ -670,15 +684,16 @@ export default function QuizExams() {
     try {
       const data = await adminAPI.getQuestions(
         importFilters.dept,
-        importFilters.sec !== 'ALL' ? importFilters.sec : undefined,
+        importFilters.sec || 'ALL',
         importFilters.year,
         importFilters.sem,
         examConf.subj,
         importFilters.date
       );
 
-      if (Array.isArray(data) && data.length > 0) {
-        const imported = data.map(mapBackendQuestionToState);
+      const quizOnly = Array.isArray(data) ? data.filter(q => !isCodingExamJsonQuestion(q)) : [];
+      if (quizOnly.length > 0) {
+        const imported = quizOnly.map(mapBackendQuestionToState);
         setQuestions(prev => {
           const existingQs = prev.map(q => (q.q || '').trim().toLowerCase());
           const newItems = imported.filter(iq => !existingQs.includes((iq.q || '').trim().toLowerCase())).map(iq => ({
@@ -689,7 +704,7 @@ export default function QuizExams() {
         });
         toast({
           title: 'Import Successful',
-          description: `Loaded ${data.length} questions from ${importFilters.dept} Sec-${importFilters.sec} (${importFilters.date}).`
+          description: `Loaded ${quizOnly.length} questions from ${importFilters.dept} Sec-${importFilters.sec} (${importFilters.date}). Click Save changes to persist.`
         });
         setImportDialogOpen(false);
       } else {

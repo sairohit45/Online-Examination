@@ -40,10 +40,17 @@ export default function AvailableExams() {
   const normalizeDateStr = (dateVal: any) => {
     if (!dateVal) return '';
     const str = String(dateVal).trim();
-    const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
-    if (match) return match[1];
+    if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+    if (/^\d{4}-\d{2}-\d{2}T00:00:00(?:\.0+)?Z?$/i.test(str)) return str.slice(0, 10);
     const dt = new Date(str);
-    return isNaN(dt.getTime()) ? '' : dt.toISOString().slice(0, 10);
+    if (!isNaN(dt.getTime())) {
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+    const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : '';
   };
 
   const getExamKey = (subject: string, examDate: string) => {
@@ -189,6 +196,7 @@ export default function AvailableExams() {
       localStorage.removeItem('examHasSubmitted');
       localStorage.removeItem('examResult');
 
+      const cleanExamDate = normalizeDateStr(exam.exam_date);
       setStudentDetails({
         rollNumber: student.rollNumber || student.roll_number || '',
         name: student.fullName || student.full_name || '',
@@ -197,7 +205,7 @@ export default function AvailableExams() {
         year: ctxYear,
         semester: ctxSemester,
         subject: exam.subject,
-        examDate: exam.exam_date || '',
+        examDate: cleanExamDate,
       });
       setTimeLimit(exam.time_limit);
 
@@ -207,7 +215,7 @@ export default function AvailableExams() {
         ctxYear,
         ctxSemester,
         exam.subject,
-        exam.exam_date
+        cleanExamDate
       );
 
       if (Array.isArray(qs) && qs.length > 0) {
@@ -223,7 +231,7 @@ export default function AvailableExams() {
         } catch (e) {}
 
         setQuestions(finalQs);
-        navigate('/exam', { state: { examSubject: exam.subject, examDate: exam.exam_date } });
+        navigate('/exam', { state: { examSubject: exam.subject, examDate: cleanExamDate } });
       } else {
         toast({ title: 'No Questions', description: 'No questions found for this exam.', variant: 'destructive' });
       }

@@ -63,10 +63,28 @@ const parseQuestion = (qStr: string, rawRow?: any) => {
       p.questionType === 'fill_blank' || rawRow?.question_type === 'fill_blank' ? 'fill_blank' : 'mcq';
 
     let options: string[] = [];
-    if (Array.isArray(p.options) && p.options.length > 0) {
-      options = p.options.map((v: any) => String(v ?? ''));
-    } else if (Array.isArray(rawRow?.options) && rawRow.options.length > 0) {
-      options = rawRow.options.map((v: any) => String(v ?? ''));
+    const pickNonEmptyOpts = (candidate: unknown): string[] => {
+      if (Array.isArray(candidate)) {
+        const cleaned = candidate.map((v: any) => String(v ?? '')).filter((v) => v.trim() !== '');
+        if (cleaned.length > 0) return candidate.map((v: any) => String(v ?? '').trim()).filter(Boolean);
+      } else if (typeof candidate === 'string' && candidate.trim().startsWith('[')) {
+        try {
+          const arr = JSON.parse(candidate);
+          if (Array.isArray(arr)) {
+            const cleaned = arr.map((v: any) => String(v ?? '').trim()).filter(Boolean);
+            if (cleaned.length > 0) return cleaned;
+          }
+        } catch {}
+      }
+      return [];
+    };
+
+    const jsonOpts = pickNonEmptyOpts(p.options);
+    const rowOpts = pickNonEmptyOpts(rawRow?.options);
+    if (jsonOpts.length > 0) {
+      options = jsonOpts;
+    } else if (rowOpts.length > 0) {
+      options = rowOpts;
     } else if (rawRow && (rawRow.option_a || rawRow.option_b || rawRow.option_c || rawRow.option_d)) {
       options = [rawRow.option_a, rawRow.option_b, rawRow.option_c, rawRow.option_d]
         .filter((v: any) => v != null && String(v).trim() !== '')
@@ -139,20 +157,36 @@ const isGlobalSection = (v: unknown) => {
 const normalizeExamDateOnly = (raw: unknown): string => {
   if (!raw) return '';
   const str = String(raw).trim();
-  const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
-  if (match) return match[1];
+  if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}T00:00:00(?:\.0+)?Z?$/i.test(str)) return str.slice(0, 10);
   const dt = new Date(str);
-  if (isNaN(dt.getTime())) return '';
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+  if (!isNaN(dt.getTime())) {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+  return match ? match[1] : '';
 };
 
 const formatTime = (seconds: number) => {
-  const m = Math.floor(seconds / 60);
-  const s = seconds % 60;
+  const safe = Math.max(0, Number.isFinite(seconds) ? Math.floor(seconds) : 0);
+  const m = Math.floor(safe / 60);
+  const s = safe % 60;
   return `${m}:${s < 10 ? '0' : ''}${s}`;
+};
+
+const formatTimeParts = (seconds: number) => {
+  const safe = Math.max(0, Number.isFinite(seconds) ? Math.floor(seconds) : 0);
+  const hours = Math.floor(safe / 3600);
+  const minutes = Math.floor((safe % 3600) / 60);
+  const secs = safe % 60;
+  return {
+    formattedHours: hours.toString().padStart(2, '0'),
+    formattedMinutes: minutes.toString().padStart(2, '0'),
+    formattedSeconds: secs.toString().padStart(2, '0'),
+  };
 };
 
 const ResizeHandle = ({ dir }: { dir: 'h' | 'v' }) => (
@@ -319,6 +353,12 @@ export default function CodingExams() {
   const [aptitudeAnswers, setAptitudeAnswers] = useState<Record<number, string>>(() =>
     readStoredJson('codingExamAptitudeAnswers', {})
   );
+  const [visitedQuestions, setVisitedQuestions] = useState<Record<number, boolean>>(() =>
+    readStoredJson('codingExamVisitedQuestions', {})
+  );
+  const [markedForReview, setMarkedForReview] = useState<Record<number, boolean>>(() =>
+    readStoredJson('codingExamMarkedForReview', {})
+  );
   const [showSubmitConfirm, setShowSubmitConfirm] = useState(false);
 
   const clearCodingExamStorage = () => {
@@ -333,6 +373,8 @@ export default function CodingExams() {
     localStorage.removeItem('codingExamRanQuestions');
     localStorage.removeItem('codingExamRunSnapshots');
     localStorage.removeItem('codingExamAptitudeAnswers');
+    localStorage.removeItem('codingExamVisitedQuestions');
+    localStorage.removeItem('codingExamMarkedForReview');
     localStorage.removeItem('codingExamEndTime');
     localStorage.removeItem('codingExamLockedLanguage');
     localStorage.removeItem('codingExamSettings');
@@ -389,6 +431,20 @@ export default function CodingExams() {
   useEffect(() => {
     localStorage.setItem('codingExamAptitudeAnswers', JSON.stringify(aptitudeAnswers));
   }, [aptitudeAnswers]);
+
+  useEffect(() => {
+    localStorage.setItem('codingExamVisitedQuestions', JSON.stringify(visitedQuestions));
+  }, [visitedQuestions]);
+
+  useEffect(() => {
+    localStorage.setItem('codingExamMarkedForReview', JSON.stringify(markedForReview));
+  }, [markedForReview]);
+
+  useEffect(() => {
+    if (idx !== null) {
+      setVisitedQuestions((prev) => (prev[idx] ? prev : { ...prev, [idx]: true }));
+    }
+  }, [idx]);
 
   useEffect(() => {
     if (lockedLanguage) {
@@ -594,7 +650,12 @@ export default function CodingExams() {
 
         if (student?.id && !student?.isMaster && filtered.length > 0) {
           const subRes = await codingAPI.getSubmissions(student.id, undefined, exam.id);
-          if (subRes && Array.isArray(subRes.submissions) && subRes.submissions.length >= filtered.length) {
+          const uniqueSubmittedIds = new Set(
+            (Array.isArray(subRes?.submissions) ? subRes.submissions : [])
+              .map((sub: any) => Number(sub.question_id ?? sub.questionId))
+              .filter((qid: number) => Number.isFinite(qid) && qid > 0)
+          );
+          if (uniqueSubmittedIds.size >= filtered.length) {
             toast({
               title: 'Already Attempted',
               description: 'You already completed this examination.',
@@ -681,6 +742,8 @@ export default function CodingExams() {
           setDbSubmittedQuestions({});
           aptitudeAnswersRef.current = {};
           setAptitudeAnswers({});
+          setVisitedQuestions({ 0: true });
+          setMarkedForReview({});
           setResults([]);
           setRunSummary(null);
           setStatusText('');
@@ -689,9 +752,10 @@ export default function CodingExams() {
           setExecStatus('IDLE');
           timerEffectRef.current = false;
           isSubmittingRef.current = false;
-          const endTime = Date.now() + exam.time_limit * 60 * 1000;
+          const timeLimitMins = Number(exam.time_limit) > 0 ? Number(exam.time_limit) : 60;
+          const endTime = Date.now() + timeLimitMins * 60 * 1000;
           localStorage.setItem('codingExamEndTime', endTime.toString());
-          setTimeLeft(exam.time_limit * 60);
+          setTimeLeft(timeLimitMins * 60);
           setCode(DEFAULT_CODE[resolvedLang] || '');
           toast({ title: 'Assessment Started', description: `Good luck with your ${exam.subject} exam.` });
         } else {
@@ -861,6 +925,8 @@ export default function CodingExams() {
     setDbSubmittedQuestions({});
     aptitudeAnswersRef.current = {};
     setAptitudeAnswers({});
+    setVisitedQuestions({});
+    setMarkedForReview({});
     setShowSubmitConfirm(false);
     isSubmittingRef.current = false;
     setExamResultSummary({
@@ -1170,13 +1236,23 @@ export default function CodingExams() {
     };
   };
 
-  // Switch to another question index while applying the right language, draft code, and clean output state.
+  // Switch to another question index while preserving current code/language and clearing transient output.
   const navigateToQuestion = (
     targetIdx: number,
-    nextCodes: Record<number, string> = codes,
-    nextLangs: Record<number, CodingRuntimeLanguage> = questionLanguages,
+    explicitCodes?: Record<number, string>,
+    explicitLangs?: Record<number, CodingRuntimeLanguage>,
   ) => {
+    let nextCodes = explicitCodes ?? codes;
+    let nextLangs = explicitLangs ?? questionLanguages;
+    if (!explicitCodes && idx !== null && questions[idx] && !isAptitudeRow(questions[idx])) {
+      nextCodes = { ...codes, [idx]: code };
+      nextLangs = { ...questionLanguages, [idx]: language };
+      setCodes(nextCodes);
+      setQuestionLanguages(nextLangs);
+    }
+
     setIdx(targetIdx);
+    setVisitedQuestions((prev) => (prev[targetIdx] ? prev : { ...prev, [targetIdx]: true }));
     const targetQ = questions[targetIdx];
     if (targetQ && !isAptitudeRow(targetQ)) {
       const isMlLocked = !!lockedLanguage && ML_DOMAINS.includes(lockedLanguage);
@@ -1186,6 +1262,14 @@ export default function CodingExams() {
       setCode(targetCode);
     }
     resetTransientQuestionOutput();
+  };
+
+  const handleToggleReview = () => {
+    if (idx === null) return;
+    setMarkedForReview((prev) => ({
+      ...prev,
+      [idx]: !prev[idx],
+    }));
   };
 
   // Save current question draft & language and advance to next question (if available).
@@ -1210,7 +1294,7 @@ export default function CodingExams() {
     } else {
       toast({
         title: `Question ${idx + 1} Saved`,
-        description: 'You are on the last question. Click SUBMIT at the top-left to submit your exam.',
+        description: 'You are on the last question. Click Submit Test to submit your exam.',
       });
     }
   };
@@ -1430,6 +1514,7 @@ export default function CodingExams() {
   };
 
   const runCustom = async () => {
+    if (idx === null || !questions[idx]) return;
     setIsCustomRun(true);
     setBottomTab(1); // CONSOLE
     try {
@@ -1441,7 +1526,7 @@ export default function CodingExams() {
           domain: domain || undefined,
           stdin: customIn,
           studentId: student?.id,
-          questionId: questions[idx]?.id,
+          questionId: questions[idx].id,
           examId: selectedExam?.id ? String(selectedExam.id) : undefined,
         });
         setCustomOut({
@@ -1851,7 +1936,7 @@ export default function CodingExams() {
                   </Box>
                 </Box>
                 <Stack spacing={1.5} sx={{ mb: 5, flexGrow: 1 }}>
-                   <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.3)', fontWeight: 700 }}>EXAM DATE: {exam.exam_date && !isNaN(new Date(exam.exam_date).getTime()) ? new Date(exam.exam_date).toLocaleDateString() : 'N/A'}</Typography>
+                   <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.3)', fontWeight: 700 }}>EXAM DATE: {normalizeExamDateOnly(exam.exam_date) || 'N/A'}</Typography>
                    <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.3)', fontWeight: 700 }}>DURATION: {exam.time_limit} MINS</Typography>
                    {(exam.question_count > 0 || (exam.aptitude_count ?? 0) > 0) && (
                      <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
@@ -1959,269 +2044,317 @@ export default function CodingExams() {
   }
 
   const parsedQ = parseQuestion(questions[idx]?.question || '{}', questions[idx]);
+  const { formattedHours, formattedMinutes, formattedSeconds } = formatTimeParts(timeLeft);
+
+  const paletteSections: Array<{ title: string; items: Array<{ q: any; globalIndex: number }> }> = (() => {
+    const codingItems: Array<{ q: any; globalIndex: number }> = [];
+    const aptitudeItems: Array<{ q: any; globalIndex: number }> = [];
+    questions.forEach((qItem, qPos) => {
+      if (isAptitudeRow(qItem)) {
+        aptitudeItems.push({ q: qItem, globalIndex: qPos });
+      } else {
+        codingItems.push({ q: qItem, globalIndex: qPos });
+      }
+    });
+    if (codingItems.length > 0 && aptitudeItems.length > 0) {
+      return [
+        { title: 'Coding', items: codingItems },
+        { title: 'Aptitude', items: aptitudeItems },
+      ];
+    }
+    return [
+      {
+        title: selectedExam.subject || (aptitudeItems.length > 0 ? 'Aptitude' : 'Coding Assessment'),
+        items: questions.map((qItem, qPos) => ({ q: qItem, globalIndex: qPos })),
+      },
+    ];
+  })();
+
+  const getPaletteStatus = (qPos: number): 'current' | 'review' | 'answered' | 'not-answered' | 'not-attempted' => {
+    if (qPos === idx) return 'current';
+    if (markedForReview[qPos]) return 'review';
+    const qItem = questions[qPos];
+    const itemIsApt = isAptitudeRow(qItem);
+    const isAnswered = itemIsApt
+      ? Boolean(String(aptitudeAnswers[qPos] ?? '').trim()) || Boolean(dbSubmittedQuestions[qPos])
+      : Boolean(
+          dbSubmittedQuestions[qPos] ||
+          solvedStatus[qPos] === 'solved' ||
+          savedQuestions[qPos] ||
+          ranQuestions[qPos] ||
+          !isDefaultTemplateCode(codes[qPos])
+        );
+    if (isAnswered) return 'answered';
+    if (visitedQuestions[qPos]) return 'not-answered';
+    return 'not-attempted';
+  };
 
   return (
     <StudentLayout user={student} onLogout={logout} noPadding hideNav={idx !== null}>
-      <Box sx={{ height: '100vh', width: '100vw', bgcolor: '#09090b', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+      <Box sx={{ height: '100vh', width: '100vw', bgcolor: '#000000', display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+        {/* Top CBT Header Bar matching Quiz Online Test layout */}
+        <Box
+          sx={{
+            bgcolor: '#0f172a',
+            borderBottom: '1px solid #1e293b',
+            height: '48px',
+            minHeight: '48px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            px: { xs: 1.5, sm: 3 },
+            flexShrink: 0,
+            gap: 1,
+          }}
+        >
+          <Button
+            onClick={() => {
+              if (!isAptitudeRow(questions[idx])) {
+                setCodes((prev) => ({ ...prev, [idx]: code }));
+                setQuestionLanguages((prev) => ({ ...prev, [idx]: language }));
+              }
+              setIdx(null);
+            }}
+            size="small"
+            sx={{ color: '#cbd5e1', fontWeight: 700, fontSize: '0.78rem', textTransform: 'none', minWidth: 70, '&:hover': { color: '#ffffff' } }}
+          >
+            &larr; Back
+          </Button>
 
-        {parsedQ.isAptitude ? (
-          <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: '#09090b' }}>
-            {/* Aptitude Top Bar (matching BACK + PREVIOUS + SUBMIT top-left controls) */}
-            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1.5, px: 3, py: 1.5, bgcolor: '#0f0f12', borderBottom: '1px solid rgba(255,255,255,0.08)' }}>
-              <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
-                <Button onClick={() => setIdx(null)} size="small" sx={{ color: '#fff', fontWeight: 900, letterSpacing: 1, fontSize: '0.7rem' }}>
-                  &larr; BACK
-                </Button>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  onClick={handlePreviousQuestion}
-                  disabled={idx <= 0 || isSubmitting}
+          <Typography
+            variant="subtitle1"
+            noWrap
+            sx={{
+              fontWeight: 700,
+              color: '#ffffff',
+              fontSize: { xs: '0.9rem', sm: '1.02rem' },
+              letterSpacing: '0.01em',
+              textAlign: 'center',
+              flex: 1,
+            }}
+          >
+            Online Test - {selectedExam.subject || 'Coding Assessment'}
+          </Typography>
+
+          <Stack direction="row" spacing={1} alignItems="center">
+            <Chip
+              size="small"
+              label={parsedQ.isAptitude ? 'APTITUDE' : 'CODING'}
+              sx={{
+                height: 22,
+                bgcolor: parsedQ.isAptitude ? 'rgba(16,185,129,0.16)' : 'rgba(25,118,210,0.2)',
+                color: parsedQ.isAptitude ? '#34d399' : '#60a5fa',
+                border: parsedQ.isAptitude ? '1px solid rgba(16,185,129,0.35)' : '1px solid rgba(96,165,250,0.35)',
+                fontWeight: 800,
+                fontSize: '0.62rem',
+                letterSpacing: 0.8,
+              }}
+            />
+            <IconButton size="small" onClick={() => setIsFullscreen(!isFullscreen)} sx={{ color: '#94a3b8', '&:hover': { color: '#fff' } }}>
+              {isFullscreen ? <FullscreenExit sx={{ fontSize: 18 }} /> : <Fullscreen sx={{ fontSize: 18 }} />}
+            </IconButton>
+          </Stack>
+        </Box>
+
+        {/* Main Two-Column Split (Left Question/IDE + Controls + Legend | Right Timer + Palette) */}
+        <Box
+          sx={{
+            display: 'flex',
+            flexDirection: { xs: 'column', md: 'row' },
+            flex: 1,
+            height: 'calc(100vh - 48px)',
+            width: '100%',
+            overflow: 'hidden',
+          }}
+        >
+          {/* Left Main Pane */}
+          <Box
+            sx={{
+              flex: 1,
+              minWidth: 0,
+              minHeight: 0,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              bgcolor: '#000000',
+              borderRight: { md: '1px solid #1e293b' },
+              overflow: 'hidden',
+            }}
+          >
+            {/* Question Content Area */}
+            <Box sx={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
+              {parsedQ.isAptitude ? (
+                <Box
                   sx={{
-                    borderColor: 'rgba(42, 255, 255, 0.5)',
-                    color: '#2affff',
-                    fontWeight: 900,
-                    fontSize: '0.7rem',
-                    px: 2,
-                    borderRadius: '8px',
-                    minWidth: 85,
-                    '&:hover': { borderColor: '#2affff', bgcolor: 'rgba(42, 255, 255, 0.08)' },
-                    '&.Mui-disabled': { borderColor: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.3)' },
+                    flex: 1,
+                    overflowY: 'auto',
+                    p: { xs: 2, sm: 3.5, md: 4 },
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'center',
                   }}
                 >
-                  PREVIOUS
-                </Button>
-                <Button
-                  variant="contained"
-                  size="small"
-                  onClick={handleRequestExamSubmit}
-                  disabled={isSubmitting}
-                  sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, fontSize: '0.7rem', px: 2.5, borderRadius: '8px', '&:hover': { bgcolor: '#00e5e5' }, minWidth: 90 }}
-                >
-                  {isSubmitting ? <CircularProgress size={14} sx={{ color: '#000' }} /> : 'SUBMIT'}
-                </Button>
-                <Chip
-                  size="small"
-                  label="APTITUDE"
-                  sx={{ height: 22, bgcolor: 'rgba(16,185,129,0.16)', color: '#34d399', border: '1px solid rgba(16,185,129,0.35)', fontWeight: 900, fontSize: '0.62rem', letterSpacing: 1 }}
-                />
-                <Chip
-                  size="small"
-                  label={parsedQ.questionType === 'fill_blank' ? 'FILL IN BLANK' : 'MCQ'}
-                  sx={{ height: 22, bgcolor: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.75)', fontWeight: 800, fontSize: '0.62rem' }}
-                />
-              </Stack>
+                  <Box sx={{ width: '100%', maxWidth: 850, mx: 'auto', py: { xs: 1, md: 2 } }}>
+                    <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 1.5, flexWrap: 'wrap', gap: 1 }}>
+                      <Typography variant="h6" sx={{ fontWeight: 700, color: '#ffffff', fontSize: { xs: '1.05rem', md: '1.2rem' } }}>
+                        {questions[idx]?.subject || selectedExam.subject || 'Aptitude'} - Question {idx + 1}
+                      </Typography>
+                      <Stack direction="row" spacing={1} alignItems="center">
+                        <Chip
+                          size="small"
+                          label={parsedQ.questionType === 'fill_blank' ? 'FILL IN BLANK' : 'MCQ'}
+                          sx={{ height: 22, bgcolor: 'rgba(255,255,255,0.06)', color: '#cbd5e1', fontWeight: 700, fontSize: '0.68rem' }}
+                        />
+                        {submissionLocked && (
+                          <Chip size="small" label="SUBMITTED" sx={{ height: 22, fontSize: '0.65rem', fontWeight: 800, bgcolor: 'rgba(34,197,94,0.15)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.4)' }} />
+                        )}
+                      </Stack>
+                    </Box>
 
-              <Stack direction="row" spacing={1.5} alignItems="center">
-                <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)', fontWeight: 800 }}>
-                  Question {idx + 1} of {questions.length}
-                </Typography>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, bgcolor: 'rgba(42, 255, 255, 0.1)', px: 1.5, py: 0.5, borderRadius: '6px', border: '1px solid rgba(42, 255, 255, 0.2)' }}>
-                  <Timer sx={{ fontSize: 16, color: '#2affff' }} />
-                  <Typography variant="caption" sx={{ color: '#2affff', fontWeight: 900, fontFamily: 'monospace', letterSpacing: 1 }}>
-                    {formatTime(timeLeft)}
-                  </Typography>
-                </Box>
-                <IconButton size="small" onClick={() => setIsFullscreen(!isFullscreen)} sx={{ color: 'rgba(255,255,255,0.4)' }}>
-                  {isFullscreen ? <FullscreenExit sx={{ fontSize: 18 }} /> : <Fullscreen sx={{ fontSize: 18 }} />}
-                </IconButton>
-              </Stack>
-            </Box>
+                    <Divider sx={{ borderColor: '#1e293b', mb: 3.5 }} />
 
-            {/* Quick Question Palette Strip */}
-            {questions.length > 1 && (
-              <Box sx={{ px: 3, py: 1, bgcolor: '#0b0b0d', borderBottom: '1px solid rgba(255,255,255,0.06)', display: 'flex', alignItems: 'center', gap: 1, overflowX: 'auto' }}>
-                {questions.map((qItem, qPos) => {
-                  const itemIsApt = isAptitudeRow(qItem);
-                  const isCurrent = qPos === idx;
-                  const itemAnswered = itemIsApt
-                    ? Boolean(String(aptitudeAnswers[qPos] ?? '').trim())
-                    : Boolean(savedQuestions[qPos] || ranQuestions[qPos] || !isDefaultTemplateCode(codes[qPos]));
-                  return (
-                    <Box
-                      key={qPos}
-                      onClick={() => navigateToQuestion(qPos)}
-                      title={`Q${qPos + 1} (${itemIsApt ? 'Aptitude' : 'Coding'})`}
+                    <Typography
+                      variant="body1"
                       sx={{
-                        px: 1.4,
-                        py: 0.4,
-                        borderRadius: '8px',
-                        cursor: 'pointer',
-                        fontSize: '0.72rem',
-                        fontWeight: 900,
-                        flexShrink: 0,
-                        border: '1px solid',
-                        borderColor: isCurrent ? '#2affff' : itemAnswered ? 'rgba(34, 197, 94, 0.45)' : 'rgba(255,255,255,0.1)',
-                        bgcolor: isCurrent ? 'rgba(42,255,255,0.18)' : itemAnswered ? 'rgba(34, 197, 94, 0.14)' : 'rgba(255,255,255,0.03)',
-                        color: isCurrent ? '#2affff' : itemAnswered ? '#4ade80' : 'rgba(255,255,255,0.6)',
-                        '&:hover': { borderColor: '#2affff' },
+                        color: '#f8fafc',
+                        fontSize: { xs: '0.98rem', md: '1.08rem' },
+                        lineHeight: 1.8,
+                        mb: 4,
+                        whiteSpace: 'pre-wrap',
+                        fontWeight: 500,
                       }}
                     >
-                      Q{qPos + 1}
-                    </Box>
-                  );
-                })}
-              </Box>
-            )}
-
-            {/* Centered Aptitude Question Area */}
-            <Box sx={{ flexGrow: 1, overflowY: 'auto', p: { xs: 2, sm: 4, md: 6 } }}>
-              <Box sx={{ maxWidth: 880, mx: 'auto', p: { xs: 2.5, md: 4 }, borderRadius: '20px', bgcolor: '#0f1117', border: '1px solid rgba(255,255,255,0.08)' }}>
-                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', mb: 2, flexWrap: 'wrap', gap: 1 }}>
-                  <Typography variant="overline" sx={{ color: '#2affff', fontWeight: 900, letterSpacing: 1.5 }}>
-                    {questions[idx]?.subject || 'Aptitude'} — Question {idx + 1}
-                  </Typography>
-                  {submissionLocked && (
-                    <Chip size="small" label="SUBMITTED" sx={{ height: 20, fontSize: '0.62rem', fontWeight: 900, bgcolor: 'rgba(34,197,94,0.15)', color: '#22c55e', border: '1px solid rgba(34,197,94,0.4)' }} />
-                  )}
-                </Box>
-
-                <Divider sx={{ borderColor: 'rgba(255,255,255,0.08)', mb: 3 }} />
-
-                <Typography variant="h6" sx={{ color: '#f8fafc', fontWeight: 600, lineHeight: 1.75, mb: 3, whiteSpace: 'pre-wrap' }}>
-                  {parsedQ.description}
-                </Typography>
-
-                {parsedQ.imageUrl && (
-                  <Box sx={{ mb: 3.5 }}>
-                    <Box
-                      component="img"
-                      src={parsedQ.imageUrl}
-                      alt="Question Diagram"
-                      onClick={() => setSelectedImage(parsedQ.imageUrl)}
-                      sx={{ maxHeight: 320, maxWidth: '100%', borderRadius: 2, border: '1px solid rgba(255,255,255,0.15)', p: 0.5, bgcolor: '#09090b', cursor: 'pointer' }}
-                    />
-                  </Box>
-                )}
-
-                {parsedQ.questionType === 'fill_blank' ? (
-                  <Box sx={{ maxWidth: 540, mt: 2 }}>
-                    <Typography variant="caption" sx={{ color: 'rgba(255,255,255,0.6)', fontWeight: 700, mb: 1, display: 'block' }}>
-                      Type your answer:
+                      {parsedQ.description}
                     </Typography>
-                    <input
-                      type="text"
-                      disabled={submissionLocked}
-                      value={aptitudeAnswers[idx] || ''}
-                      onChange={(e) => {
-                        updateAptitudeDraft(idx, e.target.value);
-                      }}
-                      placeholder="Enter answer here..."
-                      style={{
-                        width: '100%',
-                        padding: '14px 16px',
-                        fontSize: '1rem',
-                        borderRadius: 10,
-                        border: '2px solid rgba(42, 255, 255, 0.5)',
-                        outline: 'none',
-                        backgroundColor: '#09090b',
-                        color: '#ffffff',
-                        fontWeight: 600,
-                      }}
-                    />
-                  </Box>
-                ) : (
-                  <Stack spacing={2}>
-                    {(parsedQ.options || []).map((optText: string, optIdx: number) => {
-                      const optVal = String(optIdx);
-                      const isSelected = aptitudeAnswers[idx] === optVal;
-                      const letter = String.fromCharCode(65 + optIdx);
-                      return (
-                        <Box
-                          key={optIdx}
-                          onClick={() => {
-                            if (submissionLocked) return;
-                            updateAptitudeDraft(idx, optVal);
-                          }}
-                          sx={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            cursor: submissionLocked ? 'default' : 'pointer',
-                            py: 1.5,
-                            px: 2.25,
-                            borderRadius: '12px',
-                            border: '1.5px solid',
-                            borderColor: isSelected ? '#2affff' : 'rgba(255,255,255,0.1)',
-                            bgcolor: isSelected ? 'rgba(42, 255, 255, 0.1)' : '#09090b',
-                            transition: 'all 0.15s ease',
-                            '&:hover': submissionLocked
-                              ? {}
-                              : { borderColor: isSelected ? '#2affff' : 'rgba(42,255,255,0.45)', bgcolor: 'rgba(42, 255, 255, 0.05)' },
-                          }}
-                        >
-                          <Box
-                            sx={{
-                              width: 24,
-                              height: 24,
-                              borderRadius: '6px',
-                              border: isSelected ? '2px solid #2affff' : '2px solid rgba(255,255,255,0.35)',
-                              bgcolor: isSelected ? '#2affff' : 'transparent',
-                              display: 'flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              mr: 2,
-                              flexShrink: 0,
-                            }}
-                          >
-                            {isSelected && <CheckIcon sx={{ color: '#000', fontSize: 16 }} />}
-                          </Box>
-                          <Typography sx={{ color: isSelected ? '#fff' : 'rgba(255,255,255,0.85)', fontWeight: isSelected ? 700 : 500, fontSize: '1rem' }}>
-                            <span style={{ fontWeight: 900, marginRight: 10, color: isSelected ? '#2affff' : 'rgba(255,255,255,0.5)' }}>
-                              {letter}.
-                            </span>
-                            {optText}
-                          </Typography>
-                        </Box>
-                      );
-                    })}
 
-                    {aptitudeAnswers[idx] && !submissionLocked && (
-                      <Box sx={{ pt: 1 }}>
-                        <Button
-                          size="small"
-                          variant="text"
-                          onClick={() => {
-                            updateAptitudeDraft(idx, undefined);
+                    {parsedQ.imageUrl && (
+                      <Box sx={{ mb: 4 }}>
+                        <Box
+                          component="img"
+                          src={parsedQ.imageUrl}
+                          alt="Question Diagram"
+                          onClick={() => setSelectedImage(parsedQ.imageUrl)}
+                          sx={{
+                            maxHeight: 320,
+                            maxWidth: '100%',
+                            borderRadius: 1.5,
+                            border: '1px solid #334155',
+                            p: 0.5,
+                            bgcolor: '#0f172a',
+                            cursor: 'pointer',
                           }}
-                          sx={{ color: 'rgba(255,255,255,0.55)', fontWeight: 700, textTransform: 'none' }}
-                        >
-                          Clear Selected Option
-                        </Button>
+                        />
                       </Box>
                     )}
-                  </Stack>
-                )}
-              </Box>
-            </Box>
 
-            {/* Bottom Action Bar */}
-            <Box sx={{ px: 3, py: 2, bgcolor: '#0f0f12', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 1.5 }}>
-              <Typography variant="caption" sx={{ color: String(aptitudeAnswers[idx] ?? '').trim() ? '#34d399' : 'rgba(255,255,255,0.45)', fontWeight: 800 }}>
-                {String(aptitudeAnswers[idx] ?? '').trim() ? 'RESPONSE RECORDED' : 'SELECT OR ENTER AN ANSWER'}
-              </Typography>
-              <Stack direction="row" spacing={1.5}>
-                {idx > 0 && (
-                  <Button
-                    variant="outlined"
-                    onClick={handlePreviousQuestion}
-                    disabled={isSubmitting}
-                    sx={{ borderColor: 'rgba(42, 255, 255, 0.5)', color: '#2affff', fontWeight: 900, fontSize: '0.75rem', px: 2.5, borderRadius: '8px' }}
-                  >
-                    PREVIOUS
-                  </Button>
-                )}
-                <Button
-                  variant="contained"
-                  onClick={handleSaveAndNext}
-                  disabled={isSubmitting}
-                  sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, fontSize: '0.75rem', px: 3, borderRadius: '8px', '&:hover': { bgcolor: '#00e5e5' } }}
-                >
-                  {idx < questions.length - 1 ? 'SAVE & NEXT' : 'SAVE RESPONSE'}
-                </Button>
-              </Stack>
-            </Box>
-          </Box>
-        ) : (
+                    {parsedQ.questionType === 'fill_blank' ? (
+                      <Box sx={{ maxWidth: 540, mt: 2 }}>
+                        <Typography variant="caption" sx={{ color: '#94a3b8', fontWeight: 600, mb: 1, display: 'block' }}>
+                          Type your answer:
+                        </Typography>
+                        <input
+                          type="text"
+                          disabled={submissionLocked}
+                          value={aptitudeAnswers[idx] || ''}
+                          onChange={(e) => {
+                            updateAptitudeDraft(idx, e.target.value);
+                          }}
+                          placeholder="Enter answer here..."
+                          style={{
+                            width: '100%',
+                            padding: '12px 16px',
+                            fontSize: '1rem',
+                            borderRadius: 8,
+                            border: '2px solid #3b82f6',
+                            outline: 'none',
+                            backgroundColor: '#0f172a',
+                            color: '#ffffff',
+                            fontWeight: 500,
+                          }}
+                        />
+                      </Box>
+                    ) : (
+                      <Stack spacing={2.2} sx={{ width: '100%', maxWidth: 850 }}>
+                        {(parsedQ.options || []).map((optText: string, optIdx: number) => {
+                          const optVal = String(optIdx);
+                          const isSelected = aptitudeAnswers[idx] === optVal;
+                          const letter = String.fromCharCode(65 + optIdx);
+                          return (
+                            <Box
+                              key={optIdx}
+                              onClick={() => {
+                                if (submissionLocked) return;
+                                updateAptitudeDraft(idx, optVal);
+                              }}
+                              sx={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                cursor: submissionLocked ? 'default' : 'pointer',
+                                py: 1.25,
+                                px: 2,
+                                borderRadius: 2,
+                                border: '1px solid',
+                                borderColor: isSelected ? '#22c55e' : '#1e293b',
+                                bgcolor: isSelected ? 'rgba(34, 197, 94, 0.12)' : '#0a0f1d',
+                                transition: 'all 0.15s ease',
+                                '&:hover': submissionLocked
+                                  ? {}
+                                  : {
+                                      bgcolor: isSelected ? 'rgba(34, 197, 94, 0.18)' : '#0f172a',
+                                      borderColor: isSelected ? '#22c55e' : '#334155',
+                                    },
+                              }}
+                            >
+                              <Box
+                                sx={{
+                                  width: 24,
+                                  height: 24,
+                                  borderRadius: '4px',
+                                  border: isSelected ? '2px solid #22c55e' : '2px solid #64748b',
+                                  bgcolor: isSelected ? '#22c55e' : '#0f172a',
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  mr: 2,
+                                  flexShrink: 0,
+                                  transition: 'all 0.15s ease',
+                                }}
+                              >
+                                {isSelected && <CheckIcon sx={{ color: '#ffffff', fontSize: 18, stroke: '#ffffff', strokeWidth: 1 }} />}
+                              </Box>
+                              <Typography
+                                sx={{
+                                  fontSize: '1.02rem',
+                                  color: isSelected ? '#ffffff' : '#e2e8f0',
+                                  fontWeight: isSelected ? 700 : 500,
+                                }}
+                              >
+                                <span style={{ fontWeight: 700, marginRight: '10px', color: isSelected ? '#22c55e' : '#94a3b8' }}>
+                                  {letter}.
+                                </span>
+                                {optText}
+                              </Typography>
+                            </Box>
+                          );
+                        })}
+
+                        {aptitudeAnswers[idx] && !submissionLocked && (
+                          <Box sx={{ pt: 0.5 }}>
+                            <Button
+                              size="small"
+                              variant="text"
+                              onClick={() => updateAptitudeDraft(idx, undefined)}
+                              sx={{ color: '#94a3b8', fontWeight: 600, textTransform: 'none', '&:hover': { color: '#fff' } }}
+                            >
+                              Clear Selected Option
+                            </Button>
+                          </Box>
+                        )}
+                      </Stack>
+                    )}
+                  </Box>
+                </Box>
+              ) : (
         <PanelGroup direction="horizontal">
           <Panel defaultSize={38} minSize={30}>
             <Box sx={{ height: '100%', display: 'flex', flexDirection: 'column', bgcolor: '#0b0b0d', borderRight: '1px solid rgba(255,255,255,0.08)' }}>
@@ -2240,45 +2373,6 @@ export default function CodingExams() {
                 <Tab label="HISTORY" />
                 <Tab label="RANKING" />
               </Tabs>
-              
-              <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 1, px: 2, py: 1.5, borderBottom: '1px solid rgba(255,255,255,0.08)', bgcolor: 'rgba(42, 255, 255, 0.03)' }}>
-                <Button onClick={() => {
-                   setCodes(prev => ({ ...prev, [idx]: code }));
-                   setIdx(null); 
-                }} size="small" sx={{ color: '#fff', fontWeight: 900, letterSpacing: 1, fontSize: '0.7rem' }}>
-                  &larr; BACK
-                </Button>
-                <Stack direction="row" spacing={1} alignItems="center">
-                  <Button
-                    variant="outlined"
-                    size="small"
-                    onClick={handlePreviousQuestion}
-                    disabled={idx <= 0 || isSubmitting || isRunning}
-                    sx={{
-                      borderColor: 'rgba(42, 255, 255, 0.5)',
-                      color: '#2affff',
-                      fontWeight: 900,
-                      fontSize: '0.7rem',
-                      px: 2,
-                      borderRadius: '8px',
-                      minWidth: 85,
-                      '&:hover': { borderColor: '#2affff', bgcolor: 'rgba(42, 255, 255, 0.08)' },
-                      '&.Mui-disabled': { borderColor: 'rgba(255,255,255,0.12)', color: 'rgba(255,255,255,0.3)' },
-                    }}
-                  >
-                    PREVIOUS
-                  </Button>
-                  <Button
-                    variant="contained"
-                    size="small"
-                    onClick={handleRequestExamSubmit}
-                    disabled={isSubmitting || isRunning}
-                    sx={{ bgcolor: '#2affff', color: '#000', fontWeight: 900, fontSize: '0.7rem', px: 2.5, borderRadius: '8px', '&:hover': { bgcolor: '#00e5e5' }, minWidth: 90 }}
-                  >
-                    {isSubmitting ? <CircularProgress size={14} sx={{ color: '#000' }} /> : 'SUBMIT'}
-                  </Button>
-                </Stack>
-              </Box>
 
               <Box sx={{ flexGrow: 1, overflowY: 'auto', p: 3 }}>
                 {leftTab === 0 && (
@@ -2908,7 +3002,300 @@ export default function CodingExams() {
             </PanelGroup>
           </Panel>
         </PanelGroup>
-        )}
+              )}
+            </Box>
+
+            {/* Bottom Actions Bar + Status Legend (Matching Online Test UI) */}
+            <Box sx={{ bgcolor: '#000000', flexShrink: 0, borderTop: '1px solid #1e293b' }}>
+              <Box
+                sx={{
+                  px: { xs: 2, sm: 3.5, md: 4 },
+                  py: 1.4,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  flexWrap: 'wrap',
+                  gap: 1.5,
+                }}
+              >
+                <Stack direction="row" spacing={1.5} flexWrap="wrap" useFlexGap>
+                  <Button
+                    onClick={handleToggleReview}
+                    variant="contained"
+                    disableElevation
+                    sx={{
+                      background: (markedForReview[idx] ? '#730000' : '#8b0000') + ' !important',
+                      backgroundColor: (markedForReview[idx] ? '#730000' : '#8b0000') + ' !important',
+                      color: '#ffffff !important',
+                      borderRadius: '9999px !important',
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      px: { xs: 2, sm: 3 },
+                      py: 0.85,
+                      fontSize: { xs: '0.8rem', sm: '0.86rem' },
+                      boxShadow: 'none !important',
+                      '&:hover': { background: '#700000 !important', backgroundColor: '#700000 !important' },
+                    }}
+                  >
+                    {markedForReview[idx] ? 'Marked for review' : 'Mark for review'}
+                  </Button>
+
+                  <Button
+                    onClick={handlePreviousQuestion}
+                    disabled={idx <= 0 || isSubmitting || isRunning}
+                    variant="contained"
+                    disableElevation
+                    sx={{
+                      background: '#1976d2 !important',
+                      backgroundColor: '#1976d2 !important',
+                      color: '#ffffff !important',
+                      borderRadius: '9999px !important',
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      px: { xs: 2.5, sm: 3.5 },
+                      py: 0.85,
+                      fontSize: { xs: '0.8rem', sm: '0.86rem' },
+                      boxShadow: 'none !important',
+                      '&:hover': { background: '#1565c0 !important', backgroundColor: '#1565c0 !important' },
+                      '&.Mui-disabled': { background: '#1e293b !important', backgroundColor: '#1e293b !important', color: '#64748b !important', opacity: 0.6 },
+                    }}
+                  >
+                    Previous
+                  </Button>
+
+                  <Button
+                    onClick={handleSaveAndNext}
+                    disabled={idx >= questions.length - 1 || isSubmitting || isRunning}
+                    variant="contained"
+                    disableElevation
+                    sx={{
+                      background: '#1976d2 !important',
+                      backgroundColor: '#1976d2 !important',
+                      color: '#ffffff !important',
+                      borderRadius: '9999px !important',
+                      textTransform: 'none',
+                      fontWeight: 600,
+                      px: { xs: 2.5, sm: 3.5 },
+                      py: 0.85,
+                      fontSize: { xs: '0.8rem', sm: '0.86rem' },
+                      boxShadow: 'none !important',
+                      '&:hover': { background: '#1565c0 !important', backgroundColor: '#1565c0 !important' },
+                      '&.Mui-disabled': { background: '#1e293b !important', backgroundColor: '#1e293b !important', color: '#64748b !important', opacity: 0.6 },
+                    }}
+                  >
+                    Next
+                  </Button>
+                </Stack>
+
+                <Button
+                  onClick={handleRequestExamSubmit}
+                  disabled={isSubmitting || isRunning}
+                  variant="contained"
+                  disableElevation
+                  sx={{
+                    background: '#2e7d32 !important',
+                    backgroundColor: '#2e7d32 !important',
+                    color: '#ffffff !important',
+                    borderRadius: '9999px !important',
+                    textTransform: 'none',
+                    fontWeight: 600,
+                    px: { xs: 2.5, sm: 4 },
+                    py: 0.85,
+                    fontSize: { xs: '0.8rem', sm: '0.86rem' },
+                    boxShadow: 'none !important',
+                    '&:hover': { background: '#256629 !important', backgroundColor: '#256629 !important' },
+                  }}
+                >
+                  {isSubmitting ? 'Submitting...' : 'Submit Test'}
+                </Button>
+              </Box>
+
+              {/* Status Legend Bar */}
+              <Box
+                sx={{
+                  bgcolor: '#080d1a',
+                  borderTop: '1px solid #1e293b',
+                  py: 1.2,
+                  px: { xs: 2, sm: 3.5 },
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'flex-start',
+                  flexWrap: 'wrap',
+                  rowGap: 1,
+                  columnGap: { xs: 2.5, sm: 4 },
+                  minHeight: 44,
+                }}
+              >
+                {[
+                  { label: 'Current', bgcolor: '#1976d2' },
+                  { label: 'Not Attempted', bgcolor: 'transparent', border: '1.8px solid #94a3b8' },
+                  { label: 'Answered', bgcolor: '#2e7d32' },
+                  { label: 'Not Answered', bgcolor: '#ea580c' },
+                  { label: 'Review', bgcolor: '#8b0000' },
+                ].map((item) => (
+                  <Box key={item.label} sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                    <Box
+                      sx={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: '50%',
+                        bgcolor: item.bgcolor,
+                        border: item.border || 'none',
+                        flexShrink: 0,
+                      }}
+                    />
+                    <Typography variant="caption" sx={{ color: '#cbd5e1', fontWeight: 600, fontSize: '0.8rem' }}>
+                      {item.label}
+                    </Typography>
+                  </Box>
+                ))}
+              </Box>
+            </Box>
+          </Box>
+
+          {/* Right Sidebar: Time Left + Question Palette */}
+          <Box
+            sx={{
+              width: { xs: '100%', md: '260px', lg: '280px' },
+              minWidth: { xs: '100%', md: '260px', lg: '280px' },
+              maxHeight: { xs: '190px', md: 'none' },
+              bgcolor: '#090d16',
+              display: 'flex',
+              flexDirection: 'column',
+              height: { xs: 'auto', md: '100%' },
+              overflow: 'hidden',
+              borderLeft: { md: '1px solid #1e293b' },
+              borderTop: { xs: '1px solid #1e293b', md: 'none' },
+              flexShrink: 0,
+            }}
+          >
+            {/* Time Left */}
+            <Box sx={{ flexShrink: 0 }}>
+              <Box sx={{ bgcolor: '#0f172a', py: 0.9, px: 2, textAlign: 'center', borderBottom: '1px solid #1e293b' }}>
+                <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#ffffff', fontSize: '0.9rem' }}>
+                  Time Left
+                </Typography>
+              </Box>
+              <Box
+                sx={{
+                  py: { xs: 1.2, md: 2.2 },
+                  px: 2,
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 2.8,
+                  bgcolor: '#000000',
+                  borderBottom: '1px solid #1e293b',
+                }}
+              >
+                <Box sx={{ textAlign: 'center' }}>
+                  <Typography variant="h5" sx={{ fontWeight: 700, color: '#ffffff', lineHeight: 1 }}>
+                    {formattedHours}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.74rem', mt: 0.5, display: 'block' }}>
+                    hours
+                  </Typography>
+                </Box>
+                <Box sx={{ textAlign: 'center' }}>
+                  <Typography variant="h5" sx={{ fontWeight: 700, color: '#ffffff', lineHeight: 1 }}>
+                    {formattedMinutes}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.74rem', mt: 0.5, display: 'block' }}>
+                    minutes
+                  </Typography>
+                </Box>
+                <Box sx={{ textAlign: 'center' }}>
+                  <Typography variant="h5" sx={{ fontWeight: 700, color: timeLeft <= 60 ? '#ef4444' : '#ffffff', lineHeight: 1 }}>
+                    {formattedSeconds}
+                  </Typography>
+                  <Typography variant="caption" sx={{ color: '#94a3b8', fontSize: '0.74rem', mt: 0.5, display: 'block' }}>
+                    seconds
+                  </Typography>
+                </Box>
+              </Box>
+            </Box>
+
+            {/* Section Question Grids */}
+            <Box sx={{ flex: 1, overflowY: 'auto' }}>
+              {paletteSections.map((sec) => (
+                <Box key={sec.title} sx={{ mb: 1.5 }}>
+                  <Box
+                    sx={{
+                      bgcolor: '#0f172a',
+                      py: 0.8,
+                      px: 2,
+                      textAlign: 'center',
+                      borderBottom: '1px solid #1e293b',
+                      borderTop: '1px solid #1e293b',
+                    }}
+                  >
+                    <Typography variant="subtitle2" sx={{ fontWeight: 700, color: '#ffffff', fontSize: '0.86rem' }}>
+                      {sec.title}
+                    </Typography>
+                  </Box>
+                  <Box
+                    sx={{
+                      p: 2,
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(5, 1fr)',
+                      gap: 1.2,
+                    }}
+                  >
+                    {sec.items.map(({ q: qObj, globalIndex: qPos }) => {
+                      const status = getPaletteStatus(qPos);
+                      let bgColor = '#1e293b';
+                      let textColor = '#94a3b8';
+                      let borderStyle = '1px solid #334155';
+                      if (status === 'current') {
+                        bgColor = '#1976d2';
+                        textColor = '#ffffff';
+                        borderStyle = 'none';
+                      } else if (status === 'review') {
+                        bgColor = '#8b0000';
+                        textColor = '#ffffff';
+                        borderStyle = 'none';
+                      } else if (status === 'answered') {
+                        bgColor = '#2e7d32';
+                        textColor = '#ffffff';
+                        borderStyle = 'none';
+                      } else if (status === 'not-answered') {
+                        bgColor = '#ea580c';
+                        textColor = '#ffffff';
+                        borderStyle = 'none';
+                      }
+                      return (
+                        <Box
+                          key={qObj?.id ?? qPos}
+                          component="button"
+                          onClick={() => navigateToQuestion(qPos)}
+                          sx={{
+                            width: '100%',
+                            aspectRatio: '1/1',
+                            bgcolor: bgColor,
+                            color: textColor,
+                            border: borderStyle,
+                            borderRadius: '10px 4px 4px 4px',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontWeight: 700,
+                            fontSize: '0.82rem',
+                            cursor: 'pointer',
+                            transition: 'all 0.15s ease',
+                            p: 0,
+                            '&:hover': { opacity: 0.88, transform: 'scale(1.05)' },
+                          }}
+                        >
+                          {qPos + 1}
+                        </Box>
+                      );
+                    })}
+                  </Box>
+                </Box>
+              ))}
+            </Box>
+          </Box>
+        </Box>
       </Box>
 
       {/* Graph Pop-up Modal */}

@@ -119,11 +119,29 @@ test('duplicate attempts for the same question do not inflate passed count', () 
 });
 
 test('Master student sees all exam questions bypassing per-student allowlists', () => {
-  const totalForMaster = countAssignedQuestionsForExam(sampleExamQuestions, {
-    rollNumber: '22251A6601',
-    examId: '2026-12-09_CSE(AI&ML)_A_2nd Year_I Sem',
-  });
-  assert.equal(totalForMaster, 3);
+  const prevRoll = process.env.MASTER_STUDENT_ROLL;
+  const prevPass = process.env.MASTER_STUDENT_PASSWORD;
+  const masterPath = require.resolve('../utils/masterStudent');
+  const scoringPath = require.resolve('../utils/codingExamScoring');
+  try {
+    process.env.MASTER_STUDENT_ROLL = '22251A6601';
+    process.env.MASTER_STUDENT_PASSWORD = 'test-master-password';
+    delete require.cache[masterPath];
+    delete require.cache[scoringPath];
+    const { countAssignedQuestionsForExam: freshCount } = require('../utils/codingExamScoring');
+    const totalForMaster = freshCount(sampleExamQuestions, {
+      rollNumber: '22251A6601',
+      examId: '2026-12-09_CSE(AI&ML)_A_2nd Year_I Sem',
+    });
+    assert.equal(totalForMaster, 3);
+  } finally {
+    if (prevRoll === undefined) delete process.env.MASTER_STUDENT_ROLL;
+    else process.env.MASTER_STUDENT_ROLL = prevRoll;
+    if (prevPass === undefined) delete process.env.MASTER_STUDENT_PASSWORD;
+    else process.env.MASTER_STUDENT_PASSWORD = prevPass;
+    delete require.cache[masterPath];
+    delete require.cache[scoringPath];
+  }
 });
 
 test('Global section ("ALL" / "Global") questions are counted for every available section on that date', () => {

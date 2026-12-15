@@ -189,6 +189,31 @@ async function fetchAPI(endpoint: string, options: RequestInit = {}) {
 }
 
 // ==================== STUDENT APIs ====================
+function buildStudentExamParams(
+  department: string,
+  section: string,
+  year: string,
+  semester: string,
+  subject: string,
+  examDate?: string,
+  rollNumber?: string
+): URLSearchParams {
+  const cleanSection = (section || '').replace(/^(section|sec)\.?\s*/i, '').trim();
+  const params = new URLSearchParams({
+    ...(rollNumber !== undefined ? { rollNumber: rollNumber.trim() } : {}),
+    department: (department || '').trim(),
+    section: cleanSection,
+    year: (year || '').trim(),
+    semester: (semester || '').trim(),
+    subject: (subject || '').trim(),
+  });
+
+  if (examDate) {
+    params.append('examDate', String(examDate).trim());
+  }
+  return params;
+}
+
 export const studentAPI = {
   checkDuplicateAttempt: async (
     rollNumber: string,
@@ -199,16 +224,15 @@ export const studentAPI = {
     subject: string,
     examDate?: string
   ) => {
-    const params = new URLSearchParams({
-      rollNumber,
+    const params = buildStudentExamParams(
       department,
       section,
       year,
       semester,
       subject,
-    });
-
-    if (examDate) params.append('examDate', examDate);
+      examDate,
+      rollNumber
+    );
 
     const response = await fetch(
       `${API_BASE_URL}/check-attempt?${params.toString()}`,
@@ -219,23 +243,7 @@ export const studentAPI = {
   },
 
   getQuestions: (department: string, section: string, year: string, semester: string, subject: string, examDate?: string) => {
-    const normalizeDepartment = (d: string) =>
-      (d || '').replace(/\s+/g, '').replace('(', '').replace(')', '');
-
-    const normalizeSection = (s: string) => (s || '').replace('Section ', '');
-
-    const params = new URLSearchParams({
-      department: normalizeDepartment(department),
-      section: normalizeSection(section),
-      year: year || '',
-      semester: semester || '',
-      subject: subject || '',
-    });
-    
-    if (examDate) {
-      params.append('examDate', examDate);
-    }
-
+    const params = buildStudentExamParams(department, section, year, semester, subject, examDate);
     return fetchAPI(`/questions?${params.toString()}`);
   },
 
@@ -304,23 +312,7 @@ export const studentAPI = {
   },
 
   getExamConfig: (department: string, section: string, year: string, semester: string, subject: string, examDate?: string) => {
-    const normalizeDepartment = (d: string) =>
-      (d || '').replace(/\s+/g, '').replace('(', '').replace(')', '');
-
-    const normalizeSection = (s: string) => (s || '').replace('Section ', '');
-
-    const params = new URLSearchParams({
-      department: normalizeDepartment(department),
-      section: normalizeSection(section),
-      year: year || '',
-      semester: semester || '',
-      subject: subject || '',
-    });
-    
-    if (examDate) {
-      params.append('examDate', examDate);
-    }
-
+    const params = buildStudentExamParams(department, section, year, semester, subject, examDate);
     return fetchAPI(`/exam-config?${params.toString()}`);
   },
 

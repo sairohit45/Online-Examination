@@ -402,8 +402,11 @@ test('GET /previous-scores heals aptitude scores and keeps Master coding + aptit
     await prevHandler(req, res);
 
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.codingResults.length, 1, 'Expected coding and aptitude merged in one attempt');
-    const row = res.body.codingResults[0];
+    const codingResults = Array.isArray(res.body)
+      ? res.body.filter((r) => r.type === 'coding')
+      : (res.body?.codingResults || []);
+    assert.equal(codingResults.length, 1, 'Expected coding and aptitude merged in one attempt');
+    const row = codingResults[0];
     assert.equal(row.coding_score, 1);
     assert.equal(row.coding_total, 1);
     assert.equal(row.aptitude_score, 1);

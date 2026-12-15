@@ -15,6 +15,9 @@ const {
   normalizeYear,
   normalizeSemester,
   normalizeSection,
+  normalizeExamDateOnly,
+  matchesQuizContext,
+  isCodingPayloadRow,
 } = require('../utils/studentContextFilters');
 const { invalidateExamCache } = require('../utils/examReadCache');
 
@@ -194,25 +197,23 @@ router.get('/global-responses-count', baseAuthMiddleware, async (req, res) => {
 // To make matching robust, normalized department is also stored.
 const normDept = (d) => (d || '').replace(/\s+/g, '').replace(/\(/g, '').replace(/\)/g, '').toUpperCase();
 
-const formatExamDateOnly = (val) => {
-  if (!val) return null;
-  if (val instanceof Date) {
-    if (isNaN(val.getTime())) return null;
-    const y = val.getFullYear();
-    const m = String(val.getMonth() + 1).padStart(2, '0');
-    const d = String(val.getDate()).padStart(2, '0');
-    return `${y}-${m}-${d}`;
-  }
-  const s = String(val).trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
-  if (/^\d{4}-\d{2}-\d{2}T00:00:00(\.000)?Z?$/.test(s)) return s.slice(0, 10);
-  const dt = new Date(s);
-  if (isNaN(dt.getTime())) return null;
-  const y = dt.getFullYear();
-  const m = String(dt.getMonth() + 1).padStart(2, '0');
-  const d = String(dt.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
-};
+const formatExamDateOnly = (val) => normalizeExamDateOnly(val) || null;
+
+async function findMatchingExamConfig({ department, section, year, semester, subject, examDate }) {
+  const formattedDate = formatExamDateOnly(examDate);
+  const [rows] = await db.query(
+    `SELECT * FROM exam_configs WHERE ${sqlNormalizedDepartment('department')} = ? ORDER BY id DESC`,
+    [normalizeDepartment(department)]
+  );
+  const ctx = { department, section, year, semester, subject, exam_date: formattedDate };
+  const matches = (rows || []).filter((cfg) => {
+    if (!matchesQuizContext(cfg, ctx, { allowGlobal: false, matchSubject: true, matchDate: Boolean(formattedDate) })) {
+      return false;
+    }
+    return formattedDate ? true : !formatExamDateOnly(cfg.exam_date);
+  });
+  return { existing: matches, formattedDate };
+}
 
 // Admin Login (master + department-scoped admins)
 router.post('/login', async (req, res) => {
@@ -312,12 +313,15 @@ function hydrateQuestionRow(q) {
   if (typeof options === 'string') { try { options = JSON.parse(options); } catch (_) { options = null; } }
   let accepted = q.accepted_answers;
   if (typeof accepted === 'string') { try { accepted = JSON.parse(accepted); } catch (_) { accepted = null; } }
-  if ((!options || !options.length) && (q.option_a || q.option_b || q.option_c || q.option_d)) {
+  const hasOptionContent = Array.isArray(options) && options.some(v => String(v ?? '').trim() !== '');
+  if (!hasOptionContent && (q.option_a || q.option_b || q.option_c || q.option_d)) {
     options = [q.option_a, q.option_b, q.option_c, q.option_d].map(v => v == null ? '' : String(v));
+  } else if (!hasOptionContent) {
+    options = null;
   }
   let correctIndex = q.correct_answer_index;
   if (correctIndex == null && q.correct_option) {
-    correctIndex = 'ABCD'.indexOf(String(q.correct_option).toUpperCase());
+    correctIndex = 'ABCD'.indexOf(String(q.correct_option).trim().toUpperCase());
     if (correctIndex < 0) correctIndex = null;
   }
   return {
@@ -330,7 +334,7 @@ function hydrateQuestionRow(q) {
   };
 }
 
-// Get all questions (admin) - with normalized department matching
+// Get all questions (admin) - with normalized department/context matching
 router.get('/questions', authMiddleware, async (req, res) => {
   try {
     let { department, section, year, semester, subject, examDate } = req.query;
@@ -341,16 +345,22 @@ router.get('/questions', authMiddleware, async (req, res) => {
       query += ` AND ${sqlNormalizedDepartment('department')} = ?`;
       params.push(normalizeDepartment(department));
     }
-    if (section)  { query += ' AND section = ?';  params.push(section); }
-    if (year)     { query += ' AND year = ?';     params.push(year); }
-    if (semester) { query += ' AND semester = ?'; params.push(semester); }
-    if (subject)  { query += ' AND subject = ?';  params.push(subject); }
-    if (examDate) { query += ' AND DATE(exam_date) = ?'; params.push(examDate); }
 
     query += ' ORDER BY created_at DESC';
 
     const [rows] = await db.query(query, params);
-    res.json(rows.map(hydrateQuestionRow));
+    const hasExtraFilters = Boolean(section || year || semester || subject || examDate);
+    const ctx = { department, section, year, semester, subject, exam_date: examDate };
+    const matchedRows = hasExtraFilters
+      ? rows.filter((q) =>
+          matchesQuizContext(q, ctx, {
+            allowGlobal: false,
+            matchSubject: Boolean(subject),
+            matchDate: Boolean(examDate),
+          })
+        )
+      : rows;
+    res.json(matchedRows.map(hydrateQuestionRow));
   } catch (error) {
     console.error('Get questions error:', error);
     res.status(500).json({ message: 'Failed to fetch questions' });
@@ -483,36 +493,32 @@ router.get('/exam-configs', authMiddleware, async (req, res) => {
       query += ` AND ${sqlNormalizedDepartment('department')} = ?`;
       params.push(normalizeDepartment(department));
     }
-    if (section) {
-      query += ' AND section = ?';
-      params.push(section);
-    }
-    if (year) {
-      query += ' AND year = ?';
-      params.push(year);
-    }
-    if (semester) {
-      query += ' AND semester = ?';
-      params.push(semester);
-    }
-    if (subject) {
-      query += ' AND subject = ?';
-      params.push(subject);
-    }
-    if (examDate) {
-      query += ' AND DATE(exam_date) = ?';
-      params.push(examDate);
-    }
 
+    query += ' ORDER BY id DESC';
     const [configs] = await db.query(query, params);
-    res.json(configs);
+    const hasExtraFilters = Boolean(section || year || semester || subject || examDate);
+    const ctx = { department, section, year, semester, subject, exam_date: examDate };
+    const matched = (hasExtraFilters
+      ? configs.filter((cfg) =>
+          matchesQuizContext(cfg, ctx, {
+            allowGlobal: false,
+            matchSubject: Boolean(subject),
+            matchDate: Boolean(examDate),
+          })
+        )
+      : configs
+    ).map((cfg) => ({
+      ...cfg,
+      exam_date: cfg.exam_date ? formatExamDateOnly(cfg.exam_date) : cfg.exam_date,
+    }));
+    res.json(matched);
   } catch (error) {
     console.error('Get exam configs error:', error);
     res.status(500).json({ message: 'Failed to fetch exam configs' });
   }
 });
 
-// Upsert exam config (FIXED: Added formattedDate definition)
+// Upsert exam config
 router.post('/exam-config', authMiddleware, async (req, res) => {
   try {
     const { department, section, year, semester, subject, timeLimit, isActive, examDate } = req.body;
@@ -521,36 +527,21 @@ router.post('/exam-config', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'All fields are required' });
     }
 
-    // ✅ FIX: Define formattedDate
-    let formattedDate = null;
-    if (examDate) {
-      formattedDate = new Date(examDate).toISOString().split('T')[0];
-    }
-
-    // Check if config exists (including exam_date in the lookup) with normalized department matching
-    const normalizedDept = department.replace(/\s+/g, '').replace('(', '').replace(')', '');
-    let existingQuery = `SELECT id FROM exam_configs 
-      WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ? 
-      AND section = ? AND year = ? AND semester = ? AND subject = ?`;
-    const existingParams = [normalizedDept, section, year, semester, subject];
-    
-    if (examDate) {
-      existingQuery += ` AND DATE(exam_date) = ?`;
-      existingParams.push(formattedDate);
-    } else {
-      existingQuery += ` AND exam_date IS NULL`;
-    }
-
-    const [existing] = await db.query(existingQuery, existingParams);
+    const { existing, formattedDate } = await findMatchingExamConfig({
+      department,
+      section,
+      year,
+      semester,
+      subject,
+      examDate,
+    });
 
     if (existing.length > 0) {
-      // Update existing
       await db.query(
         `UPDATE exam_configs SET time_limit = ?, is_active = ? WHERE id = ?`,
         [timeLimit || 15, isActive ? 1 : 0, existing[0].id]
       );
     } else {
-      // Create new
       await db.query(
         `INSERT INTO exam_configs (department, section, year, semester, subject, time_limit, is_active, exam_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
         [department, section, year, semester, subject, timeLimit || 15, isActive ? 1 : 0, formattedDate || null]
@@ -565,7 +556,7 @@ router.post('/exam-config', authMiddleware, async (req, res) => {
   }
 });
 
-// Advanced Exam Config (as requested)
+// Advanced Exam Config
 router.post('/exam-config/advanced', authMiddleware, async (req, res) => {
   try {
     const { department, year, semester, section, subject, duration, questionCount, shuffle, showPreviousScore, enableCopyPaste, autoSubmitTabSwitch, is_active, examDate } = req.body;
@@ -574,29 +565,17 @@ router.post('/exam-config/advanced', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'All fields are required' });
     }
 
-    let formattedDate = null;
-    if (examDate) {
-      formattedDate = new Date(examDate).toISOString().split('T')[0];
-    }
+    const { existing, formattedDate } = await findMatchingExamConfig({
+      department,
+      section,
+      year,
+      semester,
+      subject,
+      examDate,
+    });
 
-    const normalizedDept = department.replace(/\s+/g, '').replace('(', '').replace(')', '');
-    let existingQuery = `SELECT id FROM exam_configs 
-      WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ? 
-      AND section = ? AND year = ? AND semester = ? AND subject = ?`;
-    const existingParams = [normalizedDept, section, year, semester, subject];
-    
-    if (examDate) {
-      existingQuery += ` AND DATE(exam_date) = ?`;
-      existingParams.push(formattedDate);
-    } else {
-      existingQuery += ` AND exam_date IS NULL`;
-    }
-
-    const [existing] = await db.query(existingQuery, existingParams);
-
-    // Default values if turning off and fields are missing
     const finalDuration = duration || 15;
-    const finalQC = questionCount || null;
+    const finalQC = questionCount != null ? questionCount : null;
     const finalShuffle = shuffle ? 1 : 0;
     const finalShowPrev = showPreviousScore ? 1 : 0;
     const finalEnableCopyPaste = enableCopyPaste ? 1 : 0;
@@ -604,21 +583,18 @@ router.post('/exam-config/advanced', authMiddleware, async (req, res) => {
     const finalActive = is_active ? 1 : 0;
 
     if (existing.length > 0) {
-      // Update existing
       if (!is_active && req.body.duration === undefined) {
-         // just updating is_active to false
-         await db.query(
-           `UPDATE exam_configs SET is_active = 0 WHERE id = ?`,
-           [existing[0].id]
-         );
+        await db.query(
+          `UPDATE exam_configs SET is_active = 0 WHERE id = ?`,
+          [existing[0].id]
+        );
       } else {
-         await db.query(
-           `UPDATE exam_configs SET time_limit = ?, question_count = ?, is_active = ?, shuffle_questions = ?, show_previous_scores = ?, enable_copy_paste = ?, auto_submit_tab_switch = ? WHERE id = ?`,
-           [finalDuration, finalQC, finalActive, finalShuffle, finalShowPrev, finalEnableCopyPaste, finalAutoSubmit, existing[0].id]
-         );
+        await db.query(
+          `UPDATE exam_configs SET time_limit = ?, question_count = ?, is_active = ?, shuffle_questions = ?, show_previous_scores = ?, enable_copy_paste = ?, auto_submit_tab_switch = ? WHERE id = ?`,
+          [finalDuration, finalQC, finalActive, finalShuffle, finalShowPrev, finalEnableCopyPaste, finalAutoSubmit, existing[0].id]
+        );
       }
     } else {
-      // Create new
       await db.query(
         `INSERT INTO exam_configs (department, section, year, semester, subject, time_limit, question_count, is_active, shuffle_questions, show_previous_scores, enable_copy_paste, auto_submit_tab_switch, exam_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [department, section, year, semester, subject, finalDuration, finalQC, finalActive, finalShuffle, finalShowPrev, finalEnableCopyPaste, finalAutoSubmit, formattedDate || null]
@@ -634,34 +610,23 @@ router.post('/exam-config/advanced', authMiddleware, async (req, res) => {
 });
 
 
-// Toggle exam status (Already correct - keeping as-is)
+// Toggle exam status
 router.post('/exam-config/toggle', authMiddleware, async (req, res) => {
   try {
     const { department, section, year, semester, subject, isActive, examDate } = req.body;
-    let formattedDate = null;
-    if (examDate) {
-      formattedDate = new Date(examDate).toISOString().split('T')[0];
-    }
 
     if (!department || !section || !year || !semester || !subject) {
       return res.status(400).json({ message: 'All fields are required' });
     }
 
-    // Check if config exists (including exam_date) with normalized department matching
-    const normalizedDept = department.replace(/\s+/g, '').replace('(', '').replace(')', '');
-    let existingQuery = `SELECT id FROM exam_configs 
-      WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ? 
-      AND section = ? AND year = ? AND semester = ? AND subject = ?`;
-    const existingParams = [normalizedDept, section, year, semester, subject];
-    
-    if (examDate) {
-      existingQuery += ` AND DATE(exam_date) = ?`;
-      existingParams.push(formattedDate);
-    } else {
-      existingQuery += ` AND exam_date IS NULL`;
-    }
-
-    const [existing] = await db.query(existingQuery, existingParams);
+    const { existing, formattedDate } = await findMatchingExamConfig({
+      department,
+      section,
+      year,
+      semester,
+      subject,
+      examDate,
+    });
 
     if (existing.length > 0) {
       await db.query(
@@ -669,7 +634,6 @@ router.post('/exam-config/toggle', authMiddleware, async (req, res) => {
         [isActive ? 1 : 0, existing[0].id]
       );
     } else {
-      // Create config with default time limit
       await db.query(
         `INSERT INTO exam_configs (department, section, year, semester, subject, time_limit, is_active, shuffle_questions, exam_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [department, section, year, semester, subject, 15, isActive ? 1 : 0, 0, formattedDate || null]
@@ -684,7 +648,7 @@ router.post('/exam-config/toggle', authMiddleware, async (req, res) => {
   }
 });
 
-// Toggle shuffle questions status (FIXED: Added formattedDate definition)
+// Toggle shuffle questions status
 router.post('/exam-config/toggle-shuffle', authMiddleware, async (req, res) => {
   try {
     const { department, section, year, semester, subject, shuffleQuestions, examDate } = req.body;
@@ -693,26 +657,14 @@ router.post('/exam-config/toggle-shuffle', authMiddleware, async (req, res) => {
       return res.status(400).json({ message: 'All fields are required' });
     }
 
-    // ✅ FIX: Define formattedDate
-    let formattedDate = null;
-    if (examDate) {
-      formattedDate = new Date(examDate).toISOString().split('T')[0];
-    }
-
-    // Check if config exists (including exam_date) with normalized department matching
-    const normalizedDept = department.replace(/\s+/g, '').replace('(', '').replace(')', '');
-    let existingQuery = `SELECT id FROM exam_configs 
-      WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ? 
-      AND section = ? AND year = ? AND semester = ? AND subject = ?`;
-    const existingParams = [normalizedDept, section, year, semester, subject];
-    
-    if (examDate) {
-      existingQuery += ` AND DATE(exam_date) = ?`;
-      existingParams.push(formattedDate);
-    } else {
-      existingQuery += ` AND exam_date IS NULL`;
-    }
-    const [existing] = await db.query(existingQuery, existingParams);
+    const { existing, formattedDate } = await findMatchingExamConfig({
+      department,
+      section,
+      year,
+      semester,
+      subject,
+      examDate,
+    });
 
     if (existing.length > 0) {
       await db.query(
@@ -720,7 +672,6 @@ router.post('/exam-config/toggle-shuffle', authMiddleware, async (req, res) => {
         [shuffleQuestions ? 1 : 0, existing[0].id]
       );
     } else {
-      // Create config with default values
       await db.query(
         `INSERT INTO exam_configs (department, section, year, semester, subject, time_limit, is_active, shuffle_questions, exam_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [department, section, year, semester, subject, 15, 0, shuffleQuestions ? 1 : 0, formattedDate || null]
@@ -932,23 +883,34 @@ router.get('/response-details/:id', authMiddleware, async (req, res) => {
     }
 
     const response = responses[0];
-    const normalizedDept = (response.department || '').replace(/\s+/g, '').replace('(', '').replace(')', '');
+    const [candidateRows] = await db.query(
+      `SELECT id, department, section, year, semester, subject, exam_date, question,
+              option_a, option_b, option_c, option_d, correct_option,
+              question_type, options, correct_answer_index, accepted_answers, image_url
+       FROM questions
+       WHERE ${sqlNormalizedDepartment('department')} = ?
+       ORDER BY exam_date DESC, id ASC`,
+      [normalizeDepartment(response.department)]
+    );
 
-    let qQuery = `SELECT id, question, option_a, option_b, option_c, option_d, correct_option, image_url 
-       FROM questions 
-       WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-       AND section = ? AND year = ? AND semester = ? AND subject = ?`;
-    const qParams = [normalizedDept, response.section, response.year, response.semester, response.subject];
-
-    // First try: match by submitted_at date
-    const [questions] = await db.query(qQuery + ` AND DATE(exam_date) = DATE(?)`, [...qParams, response.submitted_at]);
-    
-    // If no questions found, try without date filter
-    let finalQuestions = questions;
-    if (questions.length === 0) {
-      const [fallbackQuestions] = await db.query(qQuery + ` ORDER BY exam_date DESC`, qParams);
-      finalQuestions = fallbackQuestions;
-    }
+    const targetDate = formatExamDateOnly(response.exam_date || response.submitted_at);
+    const quizRows = candidateRows.filter((q) => !isCodingPayloadRow(q));
+    const dateMatched = targetDate
+      ? quizRows.filter((q) =>
+          matchesQuizContext(
+            q,
+            { ...response, exam_date: targetDate },
+            { allowGlobal: true, matchDate: true }
+          )
+        )
+      : [];
+    const finalRows =
+      dateMatched.length > 0
+        ? dateMatched
+        : quizRows.filter((q) =>
+            matchesQuizContext(q, response, { allowGlobal: true, matchDate: false })
+          );
+    const finalQuestions = finalRows.map(hydrateQuestionRow);
 
     // Parse stored answers
     let studentAnswers = {};
@@ -972,25 +934,14 @@ router.post('/exam-config/toggle-previous-scores', authMiddleware, async (req, r
       return res.status(400).json({ message: 'All fields are required' });
     }
 
-    let formattedDate = null;
-    if (examDate) {
-      formattedDate = new Date(examDate).toISOString().split('T')[0];
-    }
-
-    const normalizedDept = department.replace(/\s+/g, '').replace('(', '').replace(')', '');
-    let existingQuery = `SELECT id FROM exam_configs 
-      WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ? 
-      AND section = ? AND year = ? AND semester = ? AND subject = ?`;
-    const existingParams = [normalizedDept, section, year, semester, subject];
-    
-    if (examDate) {
-      existingQuery += ` AND DATE(exam_date) = ?`;
-      existingParams.push(formattedDate);
-    } else {
-      existingQuery += ` AND exam_date IS NULL`;
-    }
-
-    const [existing] = await db.query(existingQuery, existingParams);
+    const { existing, formattedDate } = await findMatchingExamConfig({
+      department,
+      section,
+      year,
+      semester,
+      subject,
+      examDate,
+    });
 
     if (existing.length > 0) {
       await db.query(
