@@ -478,6 +478,10 @@ export const codingAPI = {
   bulkDeleteSubmissions: (ids: (number | string)[]) =>
     codingFetch('/admin/submissions/bulk-delete', { method: 'POST', body: JSON.stringify({ ids }) }),
 
+  /** Admin: Re-grade stored coding-exam aptitude submissions */
+  rescoreAptitude: (data?: { examId?: string; studentId?: string | number }) =>
+    codingFetch('/admin/rescore-aptitude', { method: 'POST', body: JSON.stringify(data || {}) }),
+
   /** Admin stats */
   getStats: () => codingFetch('/stats'),
 

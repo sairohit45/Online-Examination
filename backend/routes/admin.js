@@ -4,6 +4,7 @@ const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const baseAuthMiddleware = require('../middleware/auth');
 const { scoreQuestionSet } = require('../utils/quizScoring');
+const { normalizeEffectiveAptitudeQuestion } = require('../utils/codingExamScoring');
 const {
   normalizeDepartment,
   isSuperDept,
@@ -755,7 +756,7 @@ async function autoRescoreResponses(responses) {
 
     const placeholders = qIds.map(() => '?').join(',');
     const [qRows] = await db.query(
-      `SELECT id, correct_option, question_type, correct_answer_index, accepted_answers,
+      `SELECT id, question, correct_option, question_type, correct_answer_index, accepted_answers,
               options, option_a, option_b, option_c, option_d
        FROM questions WHERE id IN (${placeholders})`,
       qIds
@@ -763,7 +764,8 @@ async function autoRescoreResponses(responses) {
 
     if (!qRows || qRows.length === 0) continue;
 
-    const recalculatedScore = scoreQuestionSet(qRows, parsedAnswers);
+    const normalizedQuestions = qRows.map((q) => normalizeEffectiveAptitudeQuestion(q));
+    const recalculatedScore = scoreQuestionSet(normalizedQuestions, parsedAnswers);
     const newTotal = qRows.length;
 
     if (r.score !== recalculatedScore || r.total_marks !== newTotal) {

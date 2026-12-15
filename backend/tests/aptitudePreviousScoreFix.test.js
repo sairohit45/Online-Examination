@@ -14,6 +14,7 @@ const {
   normalizeEffectiveAptitudeQuestion,
   gradeAptitudeResponse,
   reconcileAptitudeSubmission,
+  rescoreStoredAptitudeSubmissions,
   buildAptitudeReviewItem,
 } = require('../utils/codingExamScoring');
 
@@ -522,4 +523,88 @@ test('frontend sources wire bulk aptitude saving, limit=200, and Coding/Aptitude
   assert.match(prevScoresSrc, /Correct Answer/);
   assert.match(prevScoresSrc, /Wrong Answer/);
   assert.match(prevScoresSrc, /Your Answer/);
+
+  assert.match(subsDashSrc, /handleRescoreAptitude/);
+  assert.match(resultsSrc, /codingAPI\.rescoreAptitude/);
+});
+
+test('rescoreStoredAptitudeSubmissions backfills old aptitude rows in DB safely', async () => {
+  const updates = [];
+  const dbRows = [
+    {
+      id: 801,
+      student_id: 42,
+      question_id: 2,
+      exam_id: '2026-12-15_CSE_A_3_2',
+      code: 'B. 5',
+      language: 'aptitude',
+      score: 0,
+      status: 'Wrong Answer',
+      passed_test_cases: 0,
+      total_test_cases: 1,
+      question_department: 'CSE',
+      question: JSON.stringify({
+        usageType: 'exam',
+        kind: 'aptitude',
+        questionType: 'mcq',
+        options: ['4', '5', '6', '7'],
+        correctIndex: 1,
+      }),
+      question_type: 'mcq',
+      options: '[]',
+      option_a: null,
+      option_b: null,
+      option_c: null,
+      option_d: null,
+      correct_answer_index: null,
+      correct_option: null,
+      accepted_answers: '[]',
+    },
+    {
+      id: 802,
+      student_id: 42,
+      question_id: 3,
+      exam_id: '2026-12-15_CSE_A_3_2',
+      code: '(Unanswered)',
+      language: 'aptitude',
+      score: 0,
+      status: 'Unanswered',
+      passed_test_cases: 0,
+      total_test_cases: 1,
+      question_department: 'CSE',
+      question: JSON.stringify({
+        usageType: 'exam',
+        kind: 'aptitude',
+        questionType: 'mcq',
+        options: ['1', '2'],
+        correctIndex: 0,
+      }),
+      question_type: 'mcq',
+      options: '[]',
+      option_a: null,
+      option_b: null,
+      option_c: null,
+      option_d: null,
+      correct_answer_index: null,
+      correct_option: null,
+      accepted_answers: '[]',
+    },
+  ];
+
+  const mockDb = {
+    query: async (sql, params) => {
+      const s = String(sql);
+      if (s.includes('FROM code_submissions cs')) return [dbRows];
+      if (s.includes('UPDATE code_submissions')) {
+        updates.push(params);
+        return [{ affectedRows: 1 }];
+      }
+      return [[]];
+    },
+  };
+
+  const summary = await rescoreStoredAptitudeSubmissions(mockDb);
+  assert.equal(summary.totalScanned, 2);
+  assert.equal(summary.updatedCount, 1);
+  assert.deepEqual(updates, [[100, 'Accepted', 1, 1, 801]]);
 });

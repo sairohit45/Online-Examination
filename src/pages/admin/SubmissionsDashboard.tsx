@@ -27,7 +27,8 @@ import {
   Search as SearchIcon,
   Close as CloseIcon,
   ContentCopy as CopyIcon,
-  Check as CheckIcon
+  Check as CheckIcon,
+  Assessment as AssessmentIcon
 } from '@mui/icons-material';
 import Editor from '@monaco-editor/react';
 
@@ -68,6 +69,7 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
   
   const [editingScore, setEditingScore] = useState<string>('');
   const [isUpdatingScore, setIsUpdatingScore] = useState(false);
+  const [isRescoringAptitude, setIsRescoringAptitude] = useState(false);
 
   const [statusFilter, setStatusFilter] = useState(() => {
     return localStorage.getItem('sub_statusFilter') || 'ALL';
@@ -417,6 +419,26 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
     }
   };
 
+  const handleRescoreAptitude = async () => {
+    setIsRescoringAptitude(true);
+    try {
+      const res = await codingAPI.rescoreAptitude();
+      toast({
+        title: 'Aptitude Rescore Complete',
+        description: `Updated ${res?.updatedCount || 0} of ${res?.totalScanned || 0} aptitude submission(s).`,
+      });
+      await fetchSubmissions();
+    } catch (err: any) {
+      toast({
+        title: 'Rescore Failed',
+        description: err?.message || 'Failed to rescore aptitude submissions.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsRescoringAptitude(false);
+    }
+  };
+
   const handleExport = () => {
     const data = isExamResponsesMode
       ? filteredSubmissions.map((s) => {
@@ -478,6 +500,17 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
             </p>
           </div>
           <div className="flex flex-wrap gap-3">
+            {isExamResponsesMode && (
+              <button
+                onClick={handleRescoreAptitude}
+                disabled={isRescoringAptitude || loading}
+                className="px-4 py-2 border border-[var(--primary)] text-[var(--primary)] rounded-lg font-semibold hover:bg-[rgba(99,102,241,0.08)] disabled:opacity-40 transition-colors flex items-center gap-2"
+                title="Re-grade all submitted aptitude responses"
+              >
+                <AssessmentIcon style={{ fontSize: 18 }} />
+                {isRescoringAptitude ? 'Rescoring...' : 'Rescore Aptitude'}
+              </button>
+            )}
             <button
               onClick={handleBulkDelete}
               disabled={selectedRowKeys.size === 0 || isBulkDeleting}

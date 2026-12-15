@@ -12,6 +12,10 @@ const {
   normalizeSection,
   normalizeYear,
   normalizeSemester,
+  isSuperDept,
+  submissionBelongsToDepartment,
+  buildStudentLookup,
+  resolveSubmissionStudent,
 } = require('./studentContextFilters');
 const {
   getOptions,
@@ -287,6 +291,85 @@ function reconcileAptitudeSubmission(sub, questionRow) {
   };
 }
 
+/**
+ * Re-grades stored aptitude rows in `code_submissions` against normalized
+ * question definitions (safe to run on boot and from admin Rescore actions).
+ */
+async function rescoreStoredAptitudeSubmissions(db, { examId, studentId, adminDept } = {}) {
+  let sql = `SELECT cs.id, cs.student_id, cs.question_id, cs.exam_id, cs.code, cs.language,
+                    cs.score, cs.status, cs.passed_test_cases, cs.total_test_cases,
+                    q.department AS question_department,
+                    q.question, q.question_type, q.options, q.option_a, q.option_b, q.option_c, q.option_d,
+                    q.correct_answer_index, q.correct_option, q.accepted_answers
+             FROM code_submissions cs
+             JOIN questions q ON q.id = cs.question_id
+             WHERE (
+               LOWER(COALESCE(cs.language, '')) IN ('aptitude', 'mcq', '')
+               OR q.question_type = 'fill_blank'
+             )`;
+  const params = [];
+  if (examId) {
+    sql += ' AND cs.exam_id = ?';
+    params.push(examId);
+  }
+  if (studentId !== undefined && studentId !== null && String(studentId).trim() !== '') {
+    sql += ' AND cs.student_id = ?';
+    params.push(studentId);
+  }
+
+  const scopedDept = adminDept && !isSuperDept(adminDept) ? adminDept : null;
+  const [[rows], studentRows] = await Promise.all([
+    db.query(sql, params),
+    scopedDept ? db.query('SELECT id, roll_number, department FROM students') : Promise.resolve([[]]),
+  ]);
+
+  const studentLookup = scopedDept ? buildStudentLookup(studentRows) : null;
+  let scannedCount = 0;
+  let updatedCount = 0;
+
+  for (const row of rows || []) {
+    if (!isAptitudeSubmission({ ...row, question_json: row.question })) continue;
+    if (scopedDept) {
+      const stu = resolveSubmissionStudent(studentLookup, row.student_id);
+      const authRow = {
+        ...row,
+        department: stu?.department || null,
+        question_department: row.question_department || null,
+      };
+      if (!submissionBelongsToDepartment(authRow, scopedDept)) continue;
+    }
+
+    scannedCount += 1;
+    const rawCode = String(row.code || '').trim();
+    if (!rawCode || rawCode === '(Unanswered)') continue;
+
+    const graded = gradeAptitudeResponse(row, rawCode);
+    const effQ = graded.effectiveQuestion;
+    const hasValidKey =
+      effQ.question_type === 'fill_blank'
+        ? getAcceptedAnswers(effQ).length > 0
+        : resolveCorrectIndex(effQ, effQ.options) != null;
+    if (!hasValidKey) continue;
+
+    if (
+      Number(row.score) !== graded.score ||
+      String(row.status || '') !== graded.status ||
+      Number(row.passed_test_cases) !== graded.passedTestCases ||
+      Number(row.total_test_cases) !== graded.totalTestCases
+    ) {
+      await db.query(
+        `UPDATE code_submissions
+         SET score = ?, status = ?, passed_test_cases = ?, total_test_cases = ?
+         WHERE id = ?`,
+        [graded.score, graded.status, graded.passedTestCases, graded.totalTestCases, row.id]
+      );
+      updatedCount += 1;
+    }
+  }
+
+  return { totalScanned: scannedCount, updatedCount };
+}
+
 function isContextMissing(value) {
   const clean = String(value || '').trim().toUpperCase();
   return !clean || clean === 'ALL' || clean === 'UNDEFINED' || clean === 'NULL';
@@ -543,4 +626,5 @@ module.exports = {
   normalizeEffectiveAptitudeQuestion,
   gradeAptitudeResponse,
   reconcileAptitudeSubmission,
+  rescoreStoredAptitudeSubmissions,
 };

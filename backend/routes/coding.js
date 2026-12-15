@@ -17,6 +17,7 @@ const {
   normalizeEffectiveAptitudeQuestion,
   gradeAptitudeResponse,
   reconcileAptitudeSubmission,
+  rescoreStoredAptitudeSubmissions,
 } = require('../utils/codingExamScoring');
 const {
   normalizeLines,
@@ -585,46 +586,9 @@ router.post('/aptitude-submissions/bulk', async (req, res) => {
 router.post('/admin/rescore-aptitude', authMiddleware, async (req, res) => {
   try {
     const { examId, studentId } = req.body || {};
-    let sql = `SELECT cs.id, cs.code, cs.language, cs.score, cs.status, cs.passed_test_cases, cs.total_test_cases,
-                      q.question, q.question_type, q.options, q.option_a, q.option_b, q.option_c, q.option_d,
-                      q.correct_answer_index, q.correct_option, q.accepted_answers
-               FROM code_submissions cs
-               JOIN questions q ON q.id = cs.question_id
-               WHERE LOWER(cs.language) = 'aptitude'`;
-    const params = [];
-    if (examId) {
-      sql += ' AND cs.exam_id = ?';
-      params.push(examId);
-    }
-    if (studentId !== undefined && studentId !== null && String(studentId).trim() !== '') {
-      sql += ' AND cs.student_id = ?';
-      params.push(studentId);
-    }
-
-    const [rows] = await db.query(sql, params);
-    let updatedCount = 0;
-
-    for (const row of rows || []) {
-      const rawCode = String(row.code || '').trim();
-      if (!rawCode || rawCode === '(Unanswered)') continue;
-      const graded = gradeAptitudeResponse(row, rawCode);
-      if (
-        Number(row.score) !== graded.score ||
-        String(row.status || '') !== graded.status ||
-        Number(row.passed_test_cases) !== graded.passedTestCases ||
-        Number(row.total_test_cases) !== graded.totalTestCases
-      ) {
-        await db.query(
-          `UPDATE code_submissions
-           SET score = ?, status = ?, passed_test_cases = ?, total_test_cases = ?
-           WHERE id = ?`,
-          [graded.score, graded.status, graded.passedTestCases, graded.totalTestCases, row.id]
-        );
-        updatedCount += 1;
-      }
-    }
-
-    res.json({ success: true, totalScanned: (rows || []).length, updatedCount });
+    const adminDept = req.admin && req.admin.department ? req.admin.department : null;
+    const summary = await rescoreStoredAptitudeSubmissions(db, { examId, studentId, adminDept });
+    res.json({ success: true, ...summary });
   } catch (err) {
     console.error('[coding/admin/rescore-aptitude]', err);
     res.status(500).json({ error: err.message });

@@ -447,12 +447,24 @@ export default function ResultsScores() {
   const handleRescoreAll = async () => {
     setIsRescoring(true);
     try {
-      const res = await adminAPI.rescoreResponses();
-      if (res && !res.error) {
-        toast({ title: 'Success', description: res.message || 'Responses rescored successfully.' });
+      const [quizRes, aptRes] = await Promise.allSettled([
+        adminAPI.rescoreResponses(),
+        codingAPI.rescoreAptitude(),
+      ]);
+      const quizOk = quizRes.status === 'fulfilled' && quizRes.value && !quizRes.value.error;
+      const aptOk = aptRes.status === 'fulfilled' && aptRes.value?.success;
+      if (quizOk || aptOk) {
+        const parts: string[] = [];
+        if (quizOk && quizRes.value?.message) parts.push(quizRes.value.message);
+        if (aptOk) parts.push(`Aptitude rescored: ${aptRes.value.updatedCount || 0} updated (${aptRes.value.totalScanned || 0} scanned).`);
+        toast({ title: 'Success', description: parts.join(' ') || 'Responses rescored successfully.' });
         handleApply();
       } else {
-        toast({ title: 'Error', description: res?.message || 'Failed to rescore responses.', variant: 'destructive' });
+        const errMsg =
+          (quizRes.status === 'fulfilled' ? quizRes.value?.message : '') ||
+          (aptRes.status === 'rejected' ? aptRes.reason?.message : '') ||
+          'Failed to rescore responses.';
+        toast({ title: 'Error', description: errMsg, variant: 'destructive' });
       }
     } catch {
       toast({ title: 'Error', description: 'Failed to rescore responses.', variant: 'destructive' });
