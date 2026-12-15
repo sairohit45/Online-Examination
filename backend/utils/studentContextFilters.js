@@ -1,7 +1,47 @@
 'use strict';
 
+const SUPER_DEPTS = ['CSMCSD', 'ALL', 'ADMIN', 'SUPERADMIN', 'MASTER'];
+
 function normalizeDepartment(value) {
   return String(value || '').toLowerCase().replace(/[\s()&_-]/g, '');
+}
+
+function isSuperDept(value) {
+  const norm = normalizeDepartment(value).toUpperCase();
+  return !!norm && SUPER_DEPTS.includes(norm);
+}
+
+function sqlNormalizedDepartment(columnExpr) {
+  return `LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE(${columnExpr}, ''), ' ', ''), '(', ''), ')', ''), '&', ''), '-', ''), '_', ''))`;
+}
+
+function extractExamIdDepartment(examId) {
+  const raw = String(examId || '').trim();
+  const parts = raw.split('_');
+  return parts.length >= 2 ? parts[1].trim() : '';
+}
+
+function sqlExtractExamIdDepartment(examIdExpr = 'cs.exam_id') {
+  return `CASE WHEN ${examIdExpr} LIKE '%\\_%' THEN TRIM(SUBSTRING_INDEX(SUBSTRING_INDEX(${examIdExpr}, '_', 2), '_', -1)) ELSE '' END`;
+}
+
+function submissionBelongsToDepartment(row, targetDepartment) {
+  const targetNorm = normalizeDepartment(targetDepartment);
+  if (!targetNorm || targetNorm === 'all') return true;
+  if (!row) return false;
+
+  const studentDeptRaw = String(row.student_department ?? row.department ?? '').trim();
+  if (studentDeptRaw && studentDeptRaw.toUpperCase() !== 'ALL') {
+    return normalizeDepartment(studentDeptRaw) === targetNorm;
+  }
+
+  const questionDept = String(row.question_department ?? '').trim();
+  if (questionDept && questionDept.toUpperCase() !== 'ALL') {
+    return normalizeDepartment(questionDept) === targetNorm;
+  }
+
+  const examDept = extractExamIdDepartment(row.exam_id ?? row.examId);
+  return examDept ? normalizeDepartment(examDept) === targetNorm : false;
 }
 
 function normalizeYear(value) {
@@ -59,8 +99,14 @@ function matchesStudentContext(student, context = {}) {
 }
 
 module.exports = {
+  SUPER_DEPTS,
   matchesStudentContext,
   normalizeDepartment,
+  isSuperDept,
+  sqlNormalizedDepartment,
+  extractExamIdDepartment,
+  sqlExtractExamIdDepartment,
+  submissionBelongsToDepartment,
   normalizeYear,
   normalizeSemester,
   normalizeSection,

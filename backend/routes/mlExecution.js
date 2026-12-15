@@ -24,10 +24,11 @@ const fs      = require('fs');
 const db      = require('../config/db');
 const log     = require('../services/logger');
 const authMiddleware = require('../middleware/auth');
-
-const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
-const isSuperDept = (d) =>
-  !!d && SUPER_DEPTS.includes(String(d).replace(/[\s()._-]/g, '').toUpperCase());
+const {
+  normalizeDepartment,
+  isSuperDept,
+  sqlNormalizedDepartment,
+} = require('../utils/studentContextFilters');
 
 const { executeCode, tokenSimilarity, GRAPH_DIR, IMAGE_DIR } = require('../services/executionEngine');
 const { scanCode }          = require('../services/securityScanner');
@@ -502,8 +503,8 @@ router.get('/admin/analytics', authMiddleware, async (req, res) => {
     if (domain)  { where += ' AND er.domain=?';             p.push(domain); }
     if (date)    { where += ' AND DATE(er.created_at)=?';   p.push(date); }
     if (department) {
-      where += ` AND LOWER(REPLACE(REPLACE(REPLACE(s.department, ' ', ''), '(', ''), ')', '')) = ?`;
-      p.push(department.replace(/[\s()]/g, '').toLowerCase());
+      where += ` AND ${sqlNormalizedDepartment('s.department')} = ?`;
+      p.push(normalizeDepartment(department));
     }
 
     // Summary
@@ -561,8 +562,8 @@ router.get('/admin/analytics', authMiddleware, async (req, res) => {
       plagiarismParams.push(examId);
     }
     if (department) {
-      plagiarismSql += ` AND LOWER(REPLACE(REPLACE(REPLACE(s.department, ' ', ''), '(', ''), ')', '')) = ?`;
-      plagiarismParams.push(department.replace(/[\s()]/g, '').toLowerCase());
+      plagiarismSql += ` AND ${sqlNormalizedDepartment('s.department')} = ?`;
+      plagiarismParams.push(normalizeDepartment(department));
     }
     const [plagiarism] = await db.query(plagiarismSql, plagiarismParams);
 

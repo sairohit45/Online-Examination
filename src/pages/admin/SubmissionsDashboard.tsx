@@ -35,7 +35,7 @@ import { codingAPI, mlExecAPI } from '@/lib/api';
 import { summarizeCodingExamSubmissions, toMonacoLanguage } from '@/lib/coding-exam-summary';
 import { useAdmin } from '@/context/AdminContext';
 import { useToast } from '@/hooks/use-toast';
-import { useLookupData, useLookupSubjectsForFilter } from '@/hooks/use-lookup-data';
+import { useLookupData, useLookupSubjectsForFilter, isSuperDeptName, normalizeDeptKey } from '@/hooks/use-lookup-data';
 import { ALL_LANG_OPTIONS } from '@/components/admin/QuestionForm';
 import AdminLayout from '@/components/layouts/AdminLayout';
 import * as XLSX from 'xlsx';
@@ -74,11 +74,14 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
   });
   const [examIdFilter, setExamIdFilter] = useState(type);
 
+  const isDeptLocked = Boolean(department && !isSuperDeptName(department));
+
   const [filterDate, setFilterDate] = useState(() => {
     return localStorage.getItem('sub_filterDate') || '';
   });
   const [filterDept, setFilterDept] = useState(() => {
-    return localStorage.getItem('sub_filterDept') || department || 'ALL';
+    if (department && !isSuperDeptName(department)) return department;
+    return localStorage.getItem('sub_filterDept') || 'ALL';
   });
   const [filterYear, setFilterYear] = useState(() => {
     return localStorage.getItem('sub_filterYear') || 'ALL';
@@ -102,8 +105,14 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
   }, [filterDate]);
 
   useEffect(() => {
-    localStorage.setItem('sub_filterDept', filterDept);
-  }, [filterDept]);
+    if (isDeptLocked && department && normalizeDeptKey(filterDept) !== normalizeDeptKey(department)) {
+      setFilterDept(department);
+    }
+  }, [isDeptLocked, department, filterDept]);
+
+  useEffect(() => {
+    localStorage.setItem('sub_filterDept', isDeptLocked && department ? department : filterDept);
+  }, [filterDept, isDeptLocked, department]);
 
   useEffect(() => {
     localStorage.setItem('sub_filterYear', filterYear);
@@ -129,6 +138,8 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
 
   const isExamResponsesMode = examIdFilter === 'Exams' || (examIdFilter !== 'ALL' && examIdFilter !== 'Practice');
 
+  const effectiveFilterDept = isDeptLocked && department ? department : filterDept;
+
   const fetchSubmissions = async () => {
     setLoading(true);
     setSelectedRowKeys(new Set());
@@ -138,7 +149,7 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
         status: statusFilter !== 'ALL' ? statusFilter : undefined,
         examId: examIdFilter !== 'ALL' ? examIdFilter : undefined,
         date: filterDate || undefined,
-        department: filterDept !== 'ALL' ? filterDept : undefined,
+        department: effectiveFilterDept !== 'ALL' ? effectiveFilterDept : undefined,
         year: filterYear !== 'ALL' ? filterYear : undefined,
         semester: filterSemester !== 'ALL' ? filterSemester : undefined,
         section: filterSection !== 'ALL' ? filterSection : undefined,
@@ -154,12 +165,22 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
   };
 
   const filteredSubmissions = useMemo(() => {
-    const filtered = submissions.filter(sub =>
-      sub.student_name?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      sub.roll_number?.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      sub.question_id?.toString().includes(searchTerm) ||
-      sub.language?.toLowerCase().includes(searchTerm.toLowerCase())
-    );
+    const activeDeptKey = effectiveFilterDept && effectiveFilterDept !== 'ALL'
+      ? normalizeDeptKey(effectiveFilterDept)
+      : '';
+    const filtered = submissions.filter(sub => {
+      if (activeDeptKey && sub.department && String(sub.department).trim().toUpperCase() !== 'ALL') {
+        if (normalizeDeptKey(sub.department) !== activeDeptKey) return false;
+      }
+      if (!searchTerm) return true;
+      const term = searchTerm.toLowerCase();
+      return (
+        sub.student_name?.toLowerCase().includes(term) ||
+        sub.roll_number?.toLowerCase().includes(term) ||
+        sub.question_id?.toString().includes(searchTerm) ||
+        sub.language?.toLowerCase().includes(term)
+      );
+    });
 
     // If viewing Exams Only or a specific Exam, aggregate by Student + Exam
     if (isExamResponsesMode) {
@@ -485,13 +506,13 @@ export default function SubmissionsDashboard({ type = 'ALL' }: { type?: string }
               <FormControl fullWidth size="small">
                 <InputLabel sx={{ color: 'var(--text-secondary)' }}>Department</InputLabel>
                 <Select 
-                  value={filterDept} 
+                  value={effectiveFilterDept} 
                   label="Department" 
                   onChange={(e) => setFilterDept(e.target.value)} 
-                  disabled={!!department}
+                  disabled={isDeptLocked}
                   sx={{ color: 'var(--text-primary)' }}
                 >
-                  {!department && <MenuItem value="ALL">All Departments</MenuItem>}
+                  {!isDeptLocked && <MenuItem value="ALL">All Departments</MenuItem>}
                   {DEPARTMENTS.map((d) => <MenuItem key={d.value} value={d.value}>{d.label}</MenuItem>)}
                 </Select>
               </FormControl>

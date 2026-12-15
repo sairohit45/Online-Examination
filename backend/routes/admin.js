@@ -4,12 +4,15 @@ const jwt = require('jsonwebtoken');
 const db = require('../config/db');
 const baseAuthMiddleware = require('../middleware/auth');
 const { scoreQuestionSet } = require('../utils/quizScoring');
-
-// CSMCSD is the super-department: its admin can see ALL departments' data
-// (treated like the master admin). Other dept admins remain scoped to their own.
-const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER']; // normalized (no spaces/parens, uppercase)
-const isSuperDept = (d) =>
-  !!d && SUPER_DEPTS.includes(String(d).replace(/[\s()._-]/g, '').toUpperCase());
+const {
+  normalizeDepartment,
+  isSuperDept,
+  sqlNormalizedDepartment,
+  submissionBelongsToDepartment,
+  normalizeYear,
+  normalizeSemester,
+  normalizeSection,
+} = require('../utils/studentContextFilters');
 
 // Wrap auth middleware to enforce department scope on dept-restricted admins.
 // Forces `department` in req.query and req.body to the admin's own department,
@@ -31,17 +34,144 @@ router.get('/', (req, res) => {
   res.json({ status: 'Admin API is running', timestamp: new Date().toISOString() });
 });
 
-// Get total response count across ALL departments (global count)
+async function countScopedCodingExamResponses(scopedDept) {
+  const [codingSubRows] = await db.query(
+    `SELECT cs.student_id, cs.exam_id,
+            s.roll_number,
+            s.department as student_department,
+            q.department as question_department
+     FROM code_submissions cs
+     LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
+     LEFT JOIN questions q ON q.id = cs.question_id
+     WHERE cs.exam_id IS NOT NULL`
+  );
+  const codingAttemptKeys = new Set();
+  const codingParticipantRolls = new Set();
+  for (const row of codingSubRows) {
+    if (scopedDept && !submissionBelongsToDepartment(row, scopedDept)) continue;
+    const roll = String(row.roll_number || row.student_id || '').trim().toUpperCase();
+    const examKey = String(row.exam_id || '').trim();
+    if (!roll || !examKey) continue;
+    codingAttemptKeys.add(`${roll}__${examKey}`);
+    codingParticipantRolls.add(roll);
+  }
+  return {
+    codingResponsesCount: codingAttemptKeys.size,
+    codingParticipantRolls,
+  };
+}
+
+// Get aggregated metrics for the Admin Dashboard (quiz + coding + student registry)
+router.get('/dashboard-stats', baseAuthMiddleware, async (req, res) => {
+  try {
+    const scopedDept = enforceDeptScope(req);
+    const normScopedDept = scopedDept ? normalizeDepartment(scopedDept) : null;
+    const deptWhere = normScopedDept ? ` WHERE ${sqlNormalizedDepartment('department')} = ?` : '';
+    const deptParams = normScopedDept ? [normScopedDept] : [];
+
+    const [
+      [studentCountRows],
+      [responseRows],
+      codingStats,
+      [examConfigRows],
+      [questionRows],
+    ] = await Promise.all([
+      db.query(`SELECT COUNT(*) as count FROM students${deptWhere}`, deptParams),
+      db.query(`SELECT roll_number FROM responses${deptWhere}`, deptParams),
+      countScopedCodingExamResponses(scopedDept),
+      db.query(
+        `SELECT department, section, year, semester, subject, exam_date, is_active FROM exam_configs${deptWhere}`,
+        deptParams
+      ),
+      db.query(
+        `SELECT department, section, year, semester, subject, exam_date, question FROM questions${deptWhere}`,
+        deptParams
+      ),
+    ]);
+
+    const quizRespondentRolls = new Set(
+      (responseRows || [])
+        .map((r) => String(r.roll_number || '').trim().toUpperCase())
+        .filter(Boolean)
+    );
+    const registeredStudents = Number(studentCountRows?.[0]?.count || 0);
+    const fallbackParticipantRolls = new Set([
+      ...quizRespondentRolls,
+      ...codingStats.codingParticipantRolls,
+    ]);
+    const totalStudents = registeredStudents > 0 ? registeredStudents : fallbackParticipantRolls.size;
+
+    const quizResponses = (responseRows || []).length;
+    const codingResponses = codingStats.codingResponsesCount;
+    const totalResponses = quizResponses + codingResponses;
+
+    const quizExamKeys = new Set();
+    const codingExamKeys = new Set();
+    let activeQuizExams = 0;
+
+    for (const cfg of examConfigRows || []) {
+      const subj = String(cfg.subject || '').trim().toLowerCase();
+      const dateStr = formatExamDateOnly(cfg.exam_date) || 'no-date';
+      const baseKey = `${dateStr}__${normalizeDepartment(cfg.department)}__${normalizeSection(cfg.section)}__${normalizeYear(cfg.year)}__${normalizeSemester(cfg.semester)}`;
+      if (subj.includes('coding')) {
+        codingExamKeys.add(baseKey);
+      } else {
+        quizExamKeys.add(`${baseKey}__${subj}`);
+        if (cfg.is_active) activeQuizExams += 1;
+      }
+    }
+
+    for (const q of questionRows || []) {
+      let parsed = null;
+      if (typeof q.question === 'string' && q.question.trim().startsWith('{')) {
+        try { parsed = JSON.parse(q.question); } catch {}
+      }
+      const dateStr = formatExamDateOnly(q.exam_date) || 'no-date';
+      const baseKey = `${dateStr}__${normalizeDepartment(q.department)}__${normalizeSection(q.section)}__${normalizeYear(q.year)}__${normalizeSemester(q.semester)}`;
+      if (parsed && parsed.usageType === 'exam') {
+        codingExamKeys.add(baseKey);
+      } else if (!(parsed && parsed.usageType === 'practice')) {
+        const subj = String(q.subject || '').trim().toLowerCase();
+        quizExamKeys.add(`${baseKey}__${subj}`);
+      }
+    }
+
+    const quizExams = quizExamKeys.size;
+    const codingExams = codingExamKeys.size;
+    const totalExams = quizExams + codingExams;
+
+    res.json({
+      totalStudents,
+      totalResponses,
+      quizResponses,
+      codingResponses,
+      totalExams,
+      quizExams,
+      codingExams,
+      activeQuizExams,
+      globalResponses: totalResponses,
+    });
+  } catch (error) {
+    console.error('Error fetching admin dashboard stats:', error);
+    res.status(500).json({ message: 'Failed to fetch dashboard stats' });
+  }
+});
+
+// Get total response count across quiz + coding exams (scoped for dept admins)
 router.get('/global-responses-count', baseAuthMiddleware, async (req, res) => {
   try {
+    const scopedDept = enforceDeptScope(req);
     let query = 'SELECT COUNT(*) as count FROM responses';
     const params = [];
-    if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      query += ` WHERE REPLACE(REPLACE(REPLACE(department,' ',''),'(',''),')','') = ?`;
-      params.push(req.admin.department.replace(/[\s()]/g, ''));
+    if (scopedDept) {
+      query += ` WHERE ${sqlNormalizedDepartment('department')} = ?`;
+      params.push(normalizeDepartment(scopedDept));
     }
-    const [rows] = await db.query(query, params);
-    const totalCount = rows[0]?.count || 0;
+    const [[respCountRows], codingStats] = await Promise.all([
+      db.query(query, params),
+      countScopedCodingExamResponses(scopedDept),
+    ]);
+    const totalCount = Number(respCountRows?.[0]?.count || 0) + codingStats.codingResponsesCount;
     res.json({ count: totalCount });
   } catch (error) {
     console.error('Error fetching global responses count:', error);
@@ -197,9 +327,8 @@ router.get('/questions', authMiddleware, async (req, res) => {
     const params = [];
 
     if (department) {
-      const normalizedDept = department.replace(/\s+/g, '').replace('(', '').replace(')', '');
-      query += ` AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?`;
-      params.push(normalizedDept);
+      query += ` AND ${sqlNormalizedDepartment('department')} = ?`;
+      params.push(normalizeDepartment(department));
     }
     if (section)  { query += ' AND section = ?';  params.push(section); }
     if (year)     { query += ' AND year = ?';     params.push(year); }
@@ -250,11 +379,10 @@ router.put('/questions/:id', authMiddleware, async (req, res) => {
     ];
 
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      const dept = req.admin.department.replace(/[\s()]/g, '');
       await db.query(
         `UPDATE questions ${setClause}
-         WHERE id = ? AND REPLACE(REPLACE(REPLACE(department,' ',''),'(',''),')','') = ?`,
-        [...baseParams, id, dept]
+         WHERE id = ? AND ${sqlNormalizedDepartment('department')} = ?`,
+        [...baseParams, id, normalizeDepartment(req.admin.department)]
       );
     } else {
       await db.query(`UPDATE questions ${setClause} WHERE id = ?`, [...baseParams, id]);
@@ -314,10 +442,9 @@ router.delete('/questions/:id', authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      const dept = req.admin.department.replace(/[\s()]/g, '');
       await db.query(
-        `DELETE FROM questions WHERE id = ? AND REPLACE(REPLACE(REPLACE(department,' ',''),'(',''),')','') = ?`,
-        [id, dept]
+        `DELETE FROM questions WHERE id = ? AND ${sqlNormalizedDepartment('department')} = ?`,
+        [id, normalizeDepartment(req.admin.department)]
       );
     } else {
       await db.query('DELETE FROM questions WHERE id = ?', [id]);
@@ -339,9 +466,8 @@ router.get('/exam-configs', authMiddleware, async (req, res) => {
     const params = [];
 
     if (department) {
-      const normalizedDept = department.replace(/\s+/g, '').replace('(', '').replace(')', '');
-      query += ` AND REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?`;
-      params.push(normalizedDept);
+      query += ` AND ${sqlNormalizedDepartment('department')} = ?`;
+      params.push(normalizeDepartment(department));
     }
     if (section) {
       query += ' AND section = ?';
@@ -667,9 +793,8 @@ router.get('/responses', authMiddleware, async (req, res) => {
       params.push(date);
     }
     if (department) {
-      const normalizedDept = stripAll(department);
-      query += ` AND (r.department = ? OR LOWER(REPLACE(r.department, ' ', '')) = ?)`;
-      params.push(department, normalizedDept);
+      query += ` AND ${sqlNormalizedDepartment('r.department')} = ?`;
+      params.push(normalizeDepartment(department));
     }
     if (section) {
       const normalizedSection = stripWord(section, ['section']);
@@ -741,10 +866,9 @@ router.delete('/responses/:id', authMiddleware, async (req, res) => {
   try {
     const { id } = req.params;
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      const dept = req.admin.department.replace(/[\s()]/g, '');
       await db.query(
-        `DELETE FROM responses WHERE id = ? AND REPLACE(REPLACE(REPLACE(department,' ',''),'(',''),')','') = ?`,
-        [id, dept]
+        `DELETE FROM responses WHERE id = ? AND ${sqlNormalizedDepartment('department')} = ?`,
+        [id, normalizeDepartment(req.admin.department)]
       );
     } else {
       await db.query('DELETE FROM responses WHERE id = ?', [id]);
@@ -762,10 +886,9 @@ router.delete('/responses/by-date/:date', authMiddleware, async (req, res) => {
     const { date } = req.params;
     let result;
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      const dept = req.admin.department.replace(/[\s()]/g, '');
       [result] = await db.query(
-        `DELETE FROM responses WHERE DATE(submitted_at) = ? AND REPLACE(REPLACE(REPLACE(department,' ',''),'(',''),')','') = ?`,
-        [date, dept]
+        `DELETE FROM responses WHERE DATE(submitted_at) = ? AND ${sqlNormalizedDepartment('department')} = ?`,
+        [date, normalizeDepartment(req.admin.department)]
       );
     } else {
       [result] = await db.query('DELETE FROM responses WHERE DATE(submitted_at) = ?', [date]);
@@ -784,9 +907,9 @@ router.get('/response-details/:id', authMiddleware, async (req, res) => {
     if (responses.length === 0) return res.status(404).json({ message: 'Response not found' });
     // Block dept-scoped admins from reading other depts' responses
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      const a = req.admin.department.replace(/[\s()]/g, '').toUpperCase();
-      const b = (responses[0].department || '').replace(/[\s()]/g, '').toUpperCase();
-      if (a !== b) return res.status(403).json({ message: 'Forbidden' });
+      if (normalizeDepartment(req.admin.department) !== normalizeDepartment(responses[0].department)) {
+        return res.status(403).json({ message: 'Forbidden' });
+      }
     }
 
     const response = responses[0];
@@ -920,7 +1043,7 @@ router.get('/filter-options', authMiddleware, async (req, res) => {
 
     const scope = [];
     const scopeParams = [];
-    if (department) { scope.push('department = ?'); scopeParams.push(department); }
+    if (department) { scope.push(`${sqlNormalizedDepartment('department')} = ?`); scopeParams.push(normalizeDepartment(department)); }
 
     const distinct = async (col, extraWhere = [], extraParams = []) => {
       const whereParts = [...scope, ...extraWhere, `${col} IS NOT NULL`, `${col} <> ''`];

@@ -44,17 +44,26 @@ function decodeDept(token: string | null): string | null {
   }
 }
 
-const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
-const isSuperDept = (d: string | null) =>
-  !!d && SUPER_DEPTS.includes(d.replace(/[\s()._-]/g, '').toUpperCase());
+const SUPER_DEPTS = ['CSMCSD', 'ALL', 'ADMIN', 'SUPERADMIN', 'MASTER'];
+
+export function normalizeDeptKey(d: string | null | undefined): string {
+  return String(d || '').replace(/[\s().&_-]/g, '').toUpperCase();
+}
+
+export function isSuperDeptName(d: string | null | undefined): boolean {
+  const norm = normalizeDeptKey(d);
+  return !!norm && SUPER_DEPTS.includes(norm);
+}
 
 export function useLookupData(ignoreAdminFilter: boolean = false) {
   const adminToken = ignoreAdminFilter ? null : localStorage.getItem('adminToken');
   const loggedInDept = decodeDept(adminToken);
   
   let initialDepts = FALLBACK_DEPARTMENTS;
-  if (loggedInDept && !isSuperDept(loggedInDept)) {
-    initialDepts = FALLBACK_DEPARTMENTS.filter(d => d.value === loggedInDept);
+  if (loggedInDept && !isSuperDeptName(loggedInDept)) {
+    const targetNorm = normalizeDeptKey(loggedInDept);
+    const matched = FALLBACK_DEPARTMENTS.filter(d => normalizeDeptKey(d.value) === targetNorm);
+    initialDepts = matched.length > 0 ? matched : [{ label: loggedInDept, value: loggedInDept }];
   }
 
   const [departments, setDepartments] = useState<LookupOption[]>(initialDepts);
@@ -74,8 +83,9 @@ export function useLookupData(ignoreAdminFilter: boolean = false) {
         ]);
         
         let filteredDepts = depts;
-        if (loggedInDept && !isSuperDept(loggedInDept) && Array.isArray(depts)) {
-          filteredDepts = depts.filter((d: any) => d.value === loggedInDept);
+        if (loggedInDept && !isSuperDeptName(loggedInDept) && Array.isArray(depts)) {
+          const targetNorm = normalizeDeptKey(loggedInDept);
+          filteredDepts = depts.filter((d: any) => normalizeDeptKey(d.value) === targetNorm);
         }
         
         if (Array.isArray(filteredDepts) && filteredDepts.length > 0) setDepartments(filteredDepts);

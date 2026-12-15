@@ -19,6 +19,16 @@ function decodeDept(token: string | null): string | null {
   }
 }
 
+function clearScopedAdminCaches() {
+  localStorage.removeItem('sub_filterDept');
+  localStorage.removeItem('results_filterDept');
+  try {
+    sessionStorage.removeItem('results_responses_cache');
+  } catch {
+    // ignore sessionStorage access errors
+  }
+}
+
 export function AdminProvider({ children }: { children: ReactNode }) {
   const [isAuthenticated, setIsAuthenticated] = useState(() => !!localStorage.getItem('adminToken'));
   const [department, setDepartment] = useState<string | null>(() => decodeDept(localStorage.getItem('adminToken')));
@@ -26,6 +36,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     const handler = () => {
       localStorage.removeItem('adminToken');
+      clearScopedAdminCaches();
       setIsAuthenticated(false);
       setDepartment(null);
     };
@@ -35,12 +46,14 @@ export function AdminProvider({ children }: { children: ReactNode }) {
 
   const login = (token: string) => {
     localStorage.setItem('adminToken', token);
+    clearScopedAdminCaches();
     setIsAuthenticated(true);
     setDepartment(decodeDept(token));
   };
 
   const logout = () => {
     localStorage.removeItem('adminToken');
+    clearScopedAdminCaches();
     setIsAuthenticated(false);
     setDepartment(null);
   };

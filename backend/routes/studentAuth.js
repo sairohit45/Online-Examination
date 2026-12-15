@@ -15,6 +15,8 @@ const {
 const {
   matchesStudentContext,
   normalizeDepartment,
+  isSuperDept,
+  sqlNormalizedDepartment,
   normalizeYear,
   normalizeSemester,
   normalizeSection,
@@ -30,9 +32,6 @@ const { reconcileSubmissionCounts } = require('../utils/codingTestCases');
 const { getOptions, resolveCorrectIndex, getAcceptedAnswers } = require('../utils/quizScoring');
 
 const otpStore = {}; // Temporary memory store for OTPs
-const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
-const isSuperDept = (d) =>
-  !!d && SUPER_DEPTS.includes(String(d).replace(/[\s()._-]/g, '').toUpperCase());
 
 // Middleware: verify either IT Admin or Department Admin token
 const requireAdminOrITAdmin = (req, res, next) => {
@@ -927,7 +926,7 @@ router.get('/all', requireAdminOrITAdmin, async (req, res) => {
     let query = `SELECT ${columns} FROM students WHERE 1=1`;
     const params = [];
     if (department) {
-      query += ` AND LOWER(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', ''), '&', ''), '-', ''), '_', '')) = ?`;
+      query += ` AND ${sqlNormalizedDepartment('department')} = ?`;
       params.push(normalizeDepartment(department));
     }
     query += ' ORDER BY roll_number';
@@ -945,9 +944,7 @@ router.delete('/:id', requireAdminOrITAdmin, async (req, res) => {
     if (!isITAdmin && req.actor.department && !isSuperDept(req.actor.department)) {
       const [rows] = await db.query('SELECT department FROM students WHERE id = ?', [req.params.id]);
       if (rows.length === 0) return res.status(404).json({ message: 'Student not found' });
-      const adminDept = req.actor.department.replace(/[\s()]/g, '').toUpperCase();
-      const stuDept = String(rows[0].department || '').replace(/[\s()]/g, '').toUpperCase();
-      if (adminDept !== stuDept) {
+      if (normalizeDepartment(req.actor.department) !== normalizeDepartment(rows[0].department)) {
         return res.status(403).json({ message: 'Forbidden: Cannot delete students outside your department' });
       }
     }

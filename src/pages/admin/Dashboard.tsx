@@ -61,7 +61,7 @@ function LiveCounter({ value }: { value: number }) {
 
 export default function AdminDashboard() {
   const navigate = useNavigate();
-  const { logout, isAuthenticated } = useAdmin();
+  const { logout, isAuthenticated, department } = useAdmin();
   const [loading, setLoading] = useState(true);
   const [mounted, setMounted] = useState(false);
   const [globalResponses, setGlobalResponses] = useState(0);
@@ -75,8 +75,28 @@ export default function AdminDashboard() {
   }, [isAuthenticated, navigate]);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     setMounted(true);
-    const loadStats = async () => {
+
+    const applyDashboardSnapshot = async () => {
+      try {
+        const dashRes = await adminAPI.getDashboardStats();
+        if (dashRes && typeof dashRes.totalStudents === 'number') {
+          setStats({
+            totalStudents: dashRes.totalStudents || 0,
+            totalExams: dashRes.totalExams || 0,
+            quizExams: dashRes.quizExams || 0,
+            activeQuizExams: dashRes.activeQuizExams || 0,
+            codingExams: dashRes.codingExams || 0,
+            totalResponses: dashRes.totalResponses || 0,
+          });
+          setGlobalResponses(dashRes.globalResponses ?? dashRes.totalResponses ?? 0);
+          return;
+        }
+      } catch {
+        // Fallback to legacy individual requests if dashboard-stats fails
+      }
+
       try {
         const [examConfigsRes, responsesRes, globalResponsesRes] = await Promise.allSettled([
           adminAPI.getExamConfigs(),
@@ -91,42 +111,39 @@ export default function AdminDashboard() {
           ? new Set(responses.map((r: any) => r.roll_number)).size : 0;
         const totalResponsesCount = Array.isArray(responses) ? responses.length : 0;
         const examList = Array.isArray(examConfigs) ? examConfigs : [];
-        const theoryCount = examList.filter(e => !e.subject.toLowerCase().includes('coding')).length;
-        const activeTheoryCount = examList.filter(e => !e.subject.toLowerCase().includes('coding') && e.is_active).length;
-        const codingCount = examList.filter(e => e.subject.toLowerCase().includes('coding')).length;
-        
-        setStats({ totalStudents: uniqueStudents, totalExams: examList.length, quizExams: theoryCount, activeQuizExams: activeTheoryCount, codingExams: codingCount, totalResponses: totalResponsesCount });
+        const theoryCount = examList.filter(e => !String(e.subject || '').toLowerCase().includes('coding')).length;
+        const activeTheoryCount = examList.filter(e => !String(e.subject || '').toLowerCase().includes('coding') && e.is_active).length;
+        const codingCount = examList.filter(e => String(e.subject || '').toLowerCase().includes('coding')).length;
+
+        setStats({
+          totalStudents: uniqueStudents,
+          totalExams: examList.length,
+          quizExams: theoryCount,
+          activeQuizExams: activeTheoryCount,
+          codingExams: codingCount,
+          totalResponses: totalResponsesCount,
+        });
         setGlobalResponses(globalRes?.count || 0);
+      } catch (err) {
+        console.error('Failed to load dashboard stats:', err);
+      }
+    };
+
+    (async () => {
+      try {
+        await applyDashboardSnapshot();
       } finally {
         setLoading(false);
       }
-    };
-    loadStats();
+    })();
 
-    // Live polling every 5 seconds for real-time live count updates
-    const interval = setInterval(async () => {
-      try {
-        const [responses, globalRes] = await Promise.all([
-          adminAPI.getResponses(),
-          adminAPI.getGlobalResponsesCount()
-        ]);
-        if (Array.isArray(responses)) {
-          const uniqueStudents = new Set(responses.map((r: any) => r.roll_number)).size;
-          const totalResponsesCount = responses.length;
-          setStats(prev => ({
-            ...prev,
-            totalStudents: uniqueStudents,
-            totalResponses: totalResponsesCount
-          }));
-          setGlobalResponses(globalRes?.count || 0);
-        }
-      } catch (err) {
-        console.error('Live polling failed:', err);
-      }
+    // Live polling every 5 seconds for real-time count updates across quiz & coding exams
+    const interval = setInterval(() => {
+      applyDashboardSnapshot();
     }, 5000);
 
     return () => clearInterval(interval);
-  }, []);
+  }, [isAuthenticated, department]);
 
   const metrics = [
     { label: 'Students', value: stats.totalStudents, icon: <PeopleIcon style={{ fontSize: 18 }} />, color: '#6366F1' },

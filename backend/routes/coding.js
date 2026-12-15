@@ -24,7 +24,14 @@ const {
   reconcileSubmissionCounts,
 } = require('../utils/codingTestCases');
 const { submitJudge0 } = require('../utils/judge0Client');
-const { normalizeSection } = require('../utils/studentContextFilters');
+const {
+  normalizeDepartment,
+  isSuperDept,
+  sqlNormalizedDepartment,
+  sqlExtractExamIdDepartment,
+  submissionBelongsToDepartment,
+  normalizeSection,
+} = require('../utils/studentContextFilters');
 const { isMasterRoll } = require('../utils/masterStudent');
 const {
   scoreQuestion,
@@ -33,10 +40,6 @@ const {
   getAcceptedAnswers,
   studentAnswerIndexes,
 } = require('../utils/quizScoring');
-
-const SUPER_DEPTS = ['CSMCSD', 'CS', 'ALL', 'ADMIN', 'SUPERADMIN', 'IT', 'MASTER'];
-const isSuperDept = (d) =>
-  !!d && SUPER_DEPTS.includes(String(d).replace(/[\s()._-]/g, '').toUpperCase());
 
 // ─────────────────────────────────────────────────────────────────
 // CONSTANTS  –  Judge0 CE (official community server, no API key!)
@@ -568,7 +571,7 @@ router.get('/leaderboard', async (req, res) => {
         COUNT(cs.id) as problems_solved,
         MAX(cs.created_at) as last_submitted
       FROM code_submissions cs
-      JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+      JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
       WHERE 1=1
     `;
     const params = [];
@@ -581,8 +584,8 @@ router.get('/leaderboard', async (req, res) => {
     }
 
     if (adminDept) {
-      sql += ` AND LOWER(REPLACE(REPLACE(REPLACE(s.department, ' ', ''), '(', ''), ')', '')) = ?`;
-      params.push(adminDept.replace(/[\s()]/g, '').toLowerCase());
+      sql += ` AND ${sqlNormalizedDepartment('s.department')} = ?`;
+      params.push(normalizeDepartment(adminDept));
     }
 
     sql += ' GROUP BY student_id ORDER BY total_score DESC, total_time ASC LIMIT ?';
@@ -628,11 +631,12 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
         s.section as section,
         s.year as year,
         s.semester as semester,
+        q.department as question_department,
         q.subject as question_subject,
         q.question_type,
         q.question as question_json
       FROM code_submissions cs
-      LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+      LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
       LEFT JOIN questions q ON q.id = cs.question_id
       WHERE 1=1
     `;
@@ -671,12 +675,16 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
       params.push(date, `${date}%`);
     }
     if (department && department !== 'ALL') {
-      const normDept = department.replace(/[\s()]/g, '').toLowerCase();
+      const normDept = normalizeDepartment(department);
+      const studentDeptExpr = sqlNormalizedDepartment('s.department');
+      const fallbackDeptExpr = sqlNormalizedDepartment(
+        `COALESCE(NULLIF(TRIM(q.department), ''), NULLIF(${sqlExtractExamIdDepartment('cs.exam_id')}, ''))`
+      );
       sql += ` AND (
-        LOWER(REPLACE(REPLACE(REPLACE(s.department, ' ', ''), '(', ''), ')', '')) = ?
-        OR LOWER(REPLACE(REPLACE(REPLACE(cs.exam_id, ' ', ''), '(', ''), ')', '')) LIKE ?
+        (s.department IS NOT NULL AND TRIM(s.department) <> '' AND UPPER(TRIM(s.department)) <> 'ALL' AND ${studentDeptExpr} = ?)
+        OR ((s.department IS NULL OR TRIM(s.department) = '' OR UPPER(TRIM(s.department)) = 'ALL') AND ${fallbackDeptExpr} = ?)
       )`;
-      params.push(normDept, `%${normDept}%`);
+      params.push(normDept, normDept);
     }
     if (year && year !== 'ALL') {
       const normYr = normalizeYear(year);
@@ -752,11 +760,13 @@ router.get('/admin/submissions', authMiddleware, async (req, res) => {
       console.error('[coding/admin/submissions] Error calculating assigned counts:', err);
     }
 
-    const submissions = rows.map(row => {
-      const reconciled = reconcileSubmissionCounts(row, row.question_json);
-      const { question_json, ...rest } = reconciled;
-      return rest;
-    });
+    const submissions = rows
+      .filter((row) => !department || department === 'ALL' || submissionBelongsToDepartment(row, department))
+      .map(row => {
+        const reconciled = reconcileSubmissionCounts(row, row.question_json);
+        const { question_json, ...rest } = reconciled;
+        return rest;
+      });
 
     res.json({ submissions });
   } catch (err) {
@@ -777,12 +787,13 @@ router.get('/admin/submission/:id', authMiddleware, async (req, res) => {
         COALESCE(s.full_name, 'Master Student') as student_name, 
         COALESCE(s.roll_number, cs.student_id) as roll_number, 
         s.department,
+        q.department as question_department,
         q.subject as question_subject,
         q.question as question_json,
         q.question_type, q.options, q.option_a, q.option_b, q.option_c, q.option_d,
         q.correct_option, q.correct_answer_index, q.accepted_answers, q.image_url
       FROM code_submissions cs
-      LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+      LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
       LEFT JOIN questions q ON q.id = cs.question_id
       WHERE cs.id = ?
     `, [req.params.id]);
@@ -791,9 +802,9 @@ router.get('/admin/submission/:id', authMiddleware, async (req, res) => {
 
     // Block dept-scoped admins from reading other depts' submissions
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      const a = req.admin.department.replace(/[\s()]/g, '').toUpperCase();
-      const b = (rows[0].department || '').replace(/[\s()]/g, '').toUpperCase();
-      if (a !== b) return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
+      if (!submissionBelongsToDepartment(rows[0], req.admin.department)) {
+        return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
+      }
     }
 
     const row = rows[0];
@@ -849,16 +860,17 @@ router.put('/admin/submission/:id/score', authMiddleware, async (req, res) => {
 
     // Fetch student's department first
     const [subRows] = await db.query(`
-      SELECT s.department FROM code_submissions cs
-      LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+      SELECT cs.exam_id, s.department, q.department as question_department FROM code_submissions cs
+      LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
+      LEFT JOIN questions q ON q.id = cs.question_id
       WHERE cs.id = ?
     `, [id]);
     if (!subRows.length) return res.status(404).json({ error: 'Submission not found' });
 
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      const a = req.admin.department.replace(/[\s()]/g, '').toUpperCase();
-      const b = (subRows[0].department || '').replace(/[\s()]/g, '').toUpperCase();
-      if (a !== b) return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
+      if (!submissionBelongsToDepartment(subRows[0], req.admin.department)) {
+        return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
+      }
     }
 
     await db.query('UPDATE code_submissions SET score = ?, status = ? WHERE id = ?', [score, 'Manual Grade', id]);
@@ -926,23 +938,12 @@ router.get('/stats', authMiddleware, async (req, res) => {
     const params = [];
 
     if (adminDept && !isSuperDept(adminDept)) {
-      const normalizedDept = adminDept.replace(/[\s()]/g, '');
-      totalSql = `
-        SELECT COUNT(*) AS total FROM code_submissions cs
-        LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
-        WHERE REPLACE(REPLACE(REPLACE(s.department, ' ', ''), '(', ''), ')', '') = ?
-      `;
-      acceptedSql = `
-        SELECT COUNT(*) AS accepted FROM code_submissions cs
-        LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
-        WHERE cs.status='Accepted' 
-        AND REPLACE(REPLACE(REPLACE(s.department, ' ', ''), '(', ''), ')', '') = ?
-      `;
-      studentsSql = `
-        SELECT COUNT(DISTINCT cs.student_id) AS students FROM code_submissions cs
-        LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
-        WHERE REPLACE(REPLACE(REPLACE(s.department, ' ', ''), '(', ''), ')', '') = ?
-      `;
+      const normalizedDept = normalizeDepartment(adminDept);
+      const deptClause = `${sqlNormalizedDepartment('s.department')} = ?`;
+      const joinSql = `LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))`;
+      totalSql = `SELECT COUNT(*) AS total FROM code_submissions cs ${joinSql} WHERE ${deptClause}`;
+      acceptedSql = `SELECT COUNT(*) AS accepted FROM code_submissions cs ${joinSql} WHERE cs.status='Accepted' AND ${deptClause}`;
+      studentsSql = `SELECT COUNT(DISTINCT cs.student_id) AS students FROM code_submissions cs ${joinSql} WHERE ${deptClause}`;
       params.push(normalizedDept);
     }
 
@@ -1220,8 +1221,8 @@ router.get('/analytics/exam/:examId', authMiddleware, async (req, res) => {
     const params = [examId];
     let deptFilter = '';
     if (adminDept && !isSuperDept(adminDept)) {
-      deptFilter = ` AND LOWER(REPLACE(REPLACE(REPLACE(s.department, ' ', ''), '(', ''), ')', '')) = ?`;
-      params.push(adminDept.replace(/[\s()]/g, '').toLowerCase());
+      deptFilter = ` AND ${sqlNormalizedDepartment('s.department')} = ?`;
+      params.push(normalizeDepartment(adminDept));
     }
     
     // Summary
@@ -1232,7 +1233,7 @@ router.get('/analytics/exam/:examId', authMiddleware, async (req, res) => {
         COUNT(CASE WHEN cs.status = 'Accepted' THEN 1 END) as passed,
         COUNT(*) as total
        FROM code_submissions cs
-       LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+       LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
        WHERE cs.exam_id = ?` + deptFilter,
       params
     );
@@ -1240,7 +1241,7 @@ router.get('/analytics/exam/:examId', authMiddleware, async (req, res) => {
     // Score distribution
     const [scores] = await db.query(
       `SELECT cs.score, COUNT(*) as count FROM code_submissions cs
-       LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+       LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
        WHERE cs.exam_id = ?` + deptFilter + ` GROUP BY cs.score ORDER BY cs.score ASC`,
       params
     );
@@ -1270,16 +1271,17 @@ router.delete('/admin/submission/:id', authMiddleware, async (req, res) => {
 
     // Fetch student's department first
     const [subRows] = await db.query(`
-      SELECT s.department FROM code_submissions cs
-      LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+      SELECT cs.exam_id, s.department, q.department as question_department FROM code_submissions cs
+      LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
+      LEFT JOIN questions q ON q.id = cs.question_id
       WHERE cs.id = ?
     `, [id]);
     if (!subRows.length) return res.status(404).json({ error: 'Submission not found' });
 
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      const a = req.admin.department.replace(/[\s()]/g, '').toUpperCase();
-      const b = (subRows[0].department || '').replace(/[\s()]/g, '').toUpperCase();
-      if (a !== b) return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
+      if (!submissionBelongsToDepartment(subRows[0], req.admin.department)) {
+        return res.status(403).json({ error: 'Forbidden: You do not have access to submissions from other departments' });
+      }
     }
 
     await db.query('DELETE FROM code_submissions WHERE id = ?', [id]);
@@ -1300,15 +1302,15 @@ router.post('/admin/submissions/bulk-delete', authMiddleware, async (req, res) =
     }
 
     if (req.admin && req.admin.department && !isSuperDept(req.admin.department)) {
-      const adminNorm = req.admin.department.replace(/[\s()]/g, '').toUpperCase();
       const [subRows] = await db.query(
-        `SELECT cs.id, s.department FROM code_submissions cs
-         LEFT JOIN students s ON (s.id = cs.student_id OR s.roll_number = cs.student_id)
+        `SELECT cs.id, cs.exam_id, s.department, q.department as question_department FROM code_submissions cs
+         LEFT JOIN students s ON (CAST(s.id AS CHAR) = TRIM(CAST(cs.student_id AS CHAR)) OR LOWER(TRIM(s.roll_number)) = LOWER(TRIM(CAST(cs.student_id AS CHAR))))
+         LEFT JOIN questions q ON q.id = cs.question_id
          WHERE cs.id IN (?)`,
         [ids]
       );
       const unauthorized = subRows.some(
-        (r) => (r.department || '').replace(/[\s()]/g, '').toUpperCase() !== adminNorm
+        (r) => !submissionBelongsToDepartment(r, req.admin.department)
       );
       if (unauthorized) {
         return res.status(403).json({ error: 'Forbidden: Cannot delete submissions from other departments.' });

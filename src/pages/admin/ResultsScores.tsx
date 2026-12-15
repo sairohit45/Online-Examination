@@ -13,7 +13,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAdmin } from '@/context/AdminContext';
 import { adminAPI, codingAPI, Response } from '@/lib/api';
 import { summarizeCodingExamSubmissions, toMonacoLanguage } from '@/lib/coding-exam-summary';
-import { useLookupData, useLookupSubjectsForFilter } from '@/hooks/use-lookup-data';
+import { useLookupData, useLookupSubjectsForFilter, isSuperDeptName, normalizeDeptKey } from '@/hooks/use-lookup-data';
 import AdminLayout from '@/components/layouts/AdminLayout';
 
 function formatDateTime(date: string) {
@@ -69,12 +69,15 @@ export default function ResultsScores() {
   const [codeLoading, setCodeLoading] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
+  const isDeptLocked = Boolean(department && !isSuperDeptName(department));
+
   // Filters
   const [filterDate, setFilterDate] = useState(() => {
     return localStorage.getItem('results_filterDate') || '';
   });
   const [filterDept, setFilterDept] = useState(() => {
-    return localStorage.getItem('results_filterDept') || department || '';
+    if (department && !isSuperDeptName(department)) return department;
+    return localStorage.getItem('results_filterDept') || '';
   });
   const [filterSection, setFilterSection] = useState(() => {
     return localStorage.getItem('results_filterSection') || '';
@@ -95,8 +98,14 @@ export default function ResultsScores() {
   }, [filterDate]);
 
   useEffect(() => {
-    localStorage.setItem('results_filterDept', filterDept);
-  }, [filterDept]);
+    if (isDeptLocked && department && normalizeDeptKey(filterDept) !== normalizeDeptKey(department)) {
+      setFilterDept(department);
+    }
+  }, [isDeptLocked, department, filterDept]);
+
+  useEffect(() => {
+    localStorage.setItem('results_filterDept', isDeptLocked && department ? department : filterDept);
+  }, [filterDept, isDeptLocked, department]);
 
   useEffect(() => {
     localStorage.setItem('results_filterSection', filterSection);
@@ -121,23 +130,25 @@ export default function ResultsScores() {
     departments: Opt[]; sections: Opt[]; years: Opt[]; semesters: Opt[]; subjects: Opt[];
   }>({ departments: [], sections: [], years: [], semesters: [], subjects: [] });
 
+  const effectiveFilterDept = isDeptLocked && department ? department : filterDept;
+
   useEffect(() => {
     adminAPI.getFilterOptions({
       source: 'responses',
-      department: filterDept || undefined,
+      department: effectiveFilterDept || undefined,
       year: filterYear || undefined,
       semester: filterSemester || undefined,
     }).then((res: any) => {
       if (res && Array.isArray(res.departments)) setDistinct(res);
     }).catch(() => { /* keep fallback */ });
-  }, [filterDept, filterYear, filterSemester]);
+  }, [effectiveFilterDept, filterYear, filterSemester]);
 
   const pickOptions = (live: Opt[], fallback: Opt[]) => (live.length ? live : fallback);
-  const departments = pickOptions(distinct.departments, lookup.departments);
+  const departments = isDeptLocked ? lookup.departments : pickOptions(distinct.departments, lookup.departments);
   const sections = pickOptions(distinct.sections, lookup.sections);
   const years = pickOptions(distinct.years, lookup.years);
   const semesters = pickOptions(distinct.semesters, lookup.semesters);
-  const lookupSubjects = useLookupSubjectsForFilter(filterDept, filterYear, filterSemester);
+  const lookupSubjects = useLookupSubjectsForFilter(effectiveFilterDept, filterYear, filterSemester);
   const subjects = pickOptions(distinct.subjects, lookupSubjects);
 
 
@@ -149,7 +160,7 @@ export default function ResultsScores() {
       const [quizResult, codingResult] = await Promise.all([
         adminAPI.getResponses({
           date: filterDate || undefined,
-          department: filterDept || undefined,
+          department: effectiveFilterDept || undefined,
           section: filterSection || undefined,
           year: filterYear || undefined,
           semester: filterSemester || undefined,
@@ -158,7 +169,7 @@ export default function ResultsScores() {
         codingAPI.getAdminSubmissions({
           examId: 'Exams',
           date: filterDate || undefined,
-          department: filterDept || undefined,
+          department: effectiveFilterDept || undefined,
           section: filterSection || undefined,
           year: filterYear || undefined,
           semester: filterSemester || undefined,
@@ -223,15 +234,17 @@ export default function ResultsScores() {
   }, [isAuthenticated, navigate]);
 
   const handleResetFilters = () => {
-    setFilterDate(''); setFilterDept(''); setFilterSection(''); setFilterYear('');
+    const nextDept = isDeptLocked && department ? department : '';
+    setFilterDate(''); setFilterDept(nextDept); setFilterSection(''); setFilterYear('');
     setFilterSemester(''); setFilterSubject(''); setSearch('');
     localStorage.removeItem('results_filterDate');
-    localStorage.removeItem('results_filterDept');
+    if (isDeptLocked && department) localStorage.setItem('results_filterDept', department);
+    else localStorage.removeItem('results_filterDept');
     localStorage.removeItem('results_filterSection');
     localStorage.removeItem('results_filterYear');
     localStorage.removeItem('results_filterSemester');
     localStorage.removeItem('results_filterSubject');
-    // Automatically re-apply empty filters to show all
+    // Automatically re-apply filters cleanly
     setTimeout(handleApply, 0);
   };
 
@@ -292,17 +305,23 @@ export default function ResultsScores() {
 
   // Split + search + sort + attempt count
   const enriched = useMemo(() => {
+    const activeDeptKey = effectiveFilterDept ? normalizeDeptKey(effectiveFilterDept) : '';
+    const deptScopedResponses = activeDeptKey
+      ? responses.filter(
+          (r) => !r.department || String(r.department).trim().toUpperCase() === 'ALL' || normalizeDeptKey(r.department) === activeDeptKey
+        )
+      : responses;
     // Count attempts per (roll_number, subject)
     const counts = new Map<string, number>();
-    responses.forEach(r => {
+    deptScopedResponses.forEach(r => {
       const key = `${r.roll_number}__${r.subject}`;
       counts.set(key, (counts.get(key) || 0) + 1);
     });
-    return responses.map(r => ({
+    return deptScopedResponses.map(r => ({
       ...r,
       attempts: counts.get(`${r.roll_number}__${r.subject}`) || 1,
     }));
-  }, [responses]);
+  }, [responses, effectiveFilterDept]);
 
   const quizScores = useMemo(() => enriched.filter(r => (r as any).type !== 'coding'), [enriched]);
   const codingScores = useMemo(() => enriched.filter(r => (r as any).type === 'coding'), [enriched]);
@@ -492,12 +511,12 @@ export default function ResultsScores() {
             <div>
               <label className="block text-[11px] font-bold text-[var(--text-secondary)] uppercase tracking-wider mb-1.5">Department</label>
               <select 
-                value={filterDept} 
+                value={effectiveFilterDept} 
                 onChange={e => { setFilterDept(e.target.value); setFilterSubject(''); }}
-                disabled={!!department}
+                disabled={isDeptLocked}
                 className="w-full px-3 py-2 bg-[var(--background)] border border-[var(--border)] rounded-lg text-sm text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--primary)] disabled:opacity-70 disabled:cursor-not-allowed"
               >
-                {!department && <option value="">All</option>}
+                {!isDeptLocked && <option value="">All</option>}
                 {departments.map(d => <option key={d.value} value={d.value}>{d.label}</option>)}
               </select>
             </div>
