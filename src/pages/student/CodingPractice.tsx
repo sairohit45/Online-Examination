@@ -24,6 +24,7 @@ const DEFAULT_CODE: Record<string, string> = {
   java: `import java.util.*;\n\npublic class Main {\n    public static void main(String[] args) {\n        Scanner sc = new Scanner(System.in);\n        // Write your solution here\n        \n    }\n}\n`,
   cpp: `#include <iostream>\nusing namespace std;\n\nint main() {\n    // Write your solution here\n    \n    return 0;\n}\n`,
   c: `#include <stdio.h>\n\nint main() {\n    // Write your solution here\n    \n    return 0;\n}\n`,
+  data_structures_c: `#include <stdio.h>\n#include <stdlib.h>\n\nint main() {\n    // Write your Data Structures solution in C here\n    \n    return 0;\n}\n`,
   js: `"use strict";\n\nconst fs = require("fs");\nconst input = fs.readFileSync(0, "utf8");\n\nfunction solve(input) {\n    // Write your solution here\n    \n}\n\nsolve(input);\n`,
 };
 
@@ -113,7 +114,7 @@ export default function CodingPractice() {
   const [loading, setLoading] = useState(true);
 
   // ── Editor state ───────────────────────────────────
-  const [language, setLanguage] = useState<'python' | 'java' | 'cpp' | 'c' | 'js' | ''>('');
+  const [language, setLanguage] = useState<'python' | 'java' | 'cpp' | 'c' | 'data_structures_c' | 'js' | ''>('');
   const [code, setCode] = useState('// Please select a programming language from the dropdown above to start coding.\n\n');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const loadedFromDbRef = React.useRef(false);
@@ -451,7 +452,7 @@ export default function CodingPractice() {
         const lineMatch = stderr.match(/line (\d+)/);
         if (lineMatch) extractedErrors.push({ line: parseInt(lineMatch[1]), message: lines[lines.length - 2] || "Runtime Error" });
       }
-    } else if (lang === 'cpp' || lang === 'c') {
+    } else if (lang === 'cpp' || lang === 'c' || lang === 'data_structures_c') {
       const matches = [...stderr.matchAll(/solution\.(?:cpp|c):(\d+):(?:\d+:)? error: (.*)/g)];
       matches.forEach(m => extractedErrors.push({ line: parseInt(m[1]), message: m[2].trim() }));
     } else if (lang === 'js') {
@@ -483,7 +484,7 @@ export default function CodingPractice() {
         warns.push({ line: i + 1, message: "Empty block detected." });
       }
       // Basic unused variable detection (very naive regex for common patterns)
-      if (lang === 'java' || lang === 'cpp' || lang === 'c') {
+      if (lang === 'java' || lang === 'cpp' || lang === 'c' || lang === 'data_structures_c') {
         const varMatch = l.match(/(?:int|float|double|char|long)\s+(\w+)\s*;/);
         if (varMatch && !code.includes(varMatch[1], code.indexOf(varMatch[0]) + varMatch[0].length)) {
           warns.push({ line: i + 1, message: `Variable '${varMatch[1]}' declared but not used.` });
@@ -1101,7 +1102,7 @@ export default function CodingPractice() {
               sx={{ borderRadius: '50px', bgcolor: 'rgba(255,255,255,0.02)', color: '#fff', '& .MuiOutlinedInput-notchedOutline': { borderColor: 'rgba(255,255,255,0.1)' }, fontSize: '0.8rem', fontWeight: 900 }}
             >
               <MenuItem value="" disabled sx={{ fontSize: '0.75rem', fontWeight: 700 }}>Select Language</MenuItem>
-              {[['python', 'PYTHON 3'], ['java', 'JAVA 17'], ['cpp', 'C++ 20'], ['c', 'C (GCC)'], ['js', 'JAVASCRIPT']].map(([v, l]) => (
+              {[['python', 'PYTHON 3'], ['java', 'JAVA 17'], ['cpp', 'C++ 20'], ['c', 'C (GCC)'], ['data_structures_c', 'DATA STRUCTURES (C)'], ['js', 'JAVASCRIPT']].map(([v, l]) => (
                 <MenuItem key={v as string} value={v as string} sx={{ fontSize: '0.75rem', fontWeight: 700 }}>{l as string}</MenuItem>
               ))}
             </Select>
@@ -1400,7 +1401,7 @@ export default function CodingPractice() {
                   <Box sx={{ flexGrow: 1 }}>
                     <Editor
                       height="100%"
-                      language={language === 'cpp' ? 'cpp' : language === 'js' ? 'javascript' : language}
+                      language={language === 'cpp' ? 'cpp' : language === 'js' ? 'javascript' : language === 'data_structures_c' ? 'c' : language}
                       theme="vs-dark"
                       value={code}
                       onChange={val => setCode(val || '')}
