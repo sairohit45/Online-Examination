@@ -159,7 +159,7 @@ test('shuffled coding questions align by questionId and auto-create 3rd coding q
   assert.equal(summaries.length, 2);
 
   const columns = extractCodingQuestionColumns(summaries);
-  assert.deepEqual(columns, [
+  assert.deepEqual(JSON.parse(JSON.stringify(columns)), [
     { questionId: 101, title: 'Reverse Array' },
     { questionId: 102, title: 'Binary Search' },
     { questionId: 103, title: 'Balanced Stack' },

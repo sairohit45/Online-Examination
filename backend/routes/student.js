@@ -40,25 +40,27 @@ router.get('/check-attempt', async (req, res) => {
       return res.json({ isDuplicate: false, attemptCount: 0 });
     }
 
-    const examDay = normalizeExamDateOnly(examDate) || normalizeExamDateOnly(new Date());
+    const normDept = normalizeDepartment(department);
+    const examDay = normDate(examDate) || normDate(new Date());
+
     const [rows] = await db.query(
       `SELECT id, department, section, year, semester, subject, exam_date, submitted_at
        FROM responses
-       WHERE roll_number = ?`,
-      [rollNumber]
+       WHERE LOWER(TRIM(roll_number)) = LOWER(TRIM(?))
+       AND ${sqlNormalizedDepartment('department')} = ?`,
+      [rollNumber, normDept]
     );
 
-    const ctx = { department, section, year: year || '1', semester: semester || '1', subject: subject || '' };
-    const matching = (rows || []).filter((r) => {
-      if (!matchesQuizContext(r, ctx, { matchSubject: true, matchDate: false, allowGlobal: true })) {
+    const matched = (rows || []).filter((r) => {
+      if (!matchesQuizContext(r, { department, section, year, semester, subject }, { allowGlobal: true, matchDate: false })) {
         return false;
       }
-      const rExamDay = normalizeExamDateOnly(r.exam_date);
-      const rSubDay = normalizeExamDateOnly(r.submitted_at);
-      return (rExamDay && rExamDay === examDay) || (!rExamDay && rSubDay === examDay) || rSubDay === examDay;
+      const rExamDate = normDate(r.exam_date);
+      const rSubmittedDate = normDate(r.submitted_at);
+      return (rExamDate && rExamDate === examDay) || rSubmittedDate === examDay;
     });
 
-    res.json({ isDuplicate: matching.length > 0, attemptCount: matching.length });
+    res.json({ isDuplicate: matched.length > 0, attemptCount: matched.length });
   } catch (error) {
     console.error('Check attempt error:', error);
     res.json({ isDuplicate: false, attemptCount: 0 });
@@ -70,51 +72,48 @@ router.get('/exam-config', async (req, res) => {
   try {
     const { department, section, year, semester, subject, examDate } = req.query;
     const normDept = normalizeDepartment(department);
-    const normSec = normalizeSection(section);
-    const normYr = normalizeYear(year || '1');
-    const normSem = normalizeSemester(semester || '1');
-    const normSub = normalizeSubject(subject);
-    const normDt = normalizeExamDateOnly(examDate);
+    const normExamDay = normDate(examDate);
 
-    const cacheKey = `exam-config:${normDept}|${normSec}|${normYr}|${normSem}|${normSub}|${normDt}`;
+    const cacheKey = `exam-config:${normDept}|${normalizeSection(section)}|${normalizeYear(year)}|${normalizeSemester(semester)}|${normalizeSubject(subject)}|${normExamDay || ''}`;
     const configPayload = await getOrLoad(cacheKey, async () => {
-      const params = [];
-      let query = 'SELECT * FROM exam_configs WHERE 1=1';
-      if (normDept) {
-        query += ` AND ${sqlNormalizedDepartment('department')} = ?`;
-        params.push(normDept);
-      }
-
-      const [rows] = await db.query(query, params);
-      const ctx = {
-        department: department || '',
-        section: section || '',
-        year: year || '1',
-        semester: semester || '1',
-        subject: subject || '',
-        exam_date: normDt,
-      };
-
-      const baseMatches = (rows || []).filter((cfg) =>
-        matchesQuizContext(cfg, ctx, { matchSubject: Boolean(normSub), matchDate: false, allowGlobal: true })
+      const [rows] = await db.query(
+        `SELECT * FROM exam_configs
+         WHERE ${sqlNormalizedDepartment('department')} = ?
+         ORDER BY is_active DESC, exam_date DESC, id DESC`,
+        [normDept]
       );
-
-      let matched = normDt
-        ? baseMatches.filter((cfg) => normalizeExamDateOnly(cfg.exam_date) === normDt)
-        : baseMatches;
-      if (matched.length === 0 && normDt) {
-        matched = baseMatches.filter((cfg) => !normalizeExamDateOnly(cfg.exam_date));
+      const ctx = { department, section, year, semester, subject, exam_date: normExamDay };
+      let matched = (rows || []).filter((c) =>
+        matchesQuizContext(c, ctx, {
+          allowGlobal: true,
+          matchSubject: true,
+          matchDate: Boolean(normExamDay),
+        })
+      );
+      if (matched.length === 0 && normExamDay) {
+        matched = (rows || []).filter(
+          (c) =>
+            !normDate(c.exam_date) &&
+            matchesQuizContext(c, ctx, {
+              allowGlobal: true,
+              matchSubject: true,
+              matchDate: false,
+            })
+        );
       }
-
-      if (matched.length === 0) {
-        return { is_active: false, time_limit: 15 };
-      }
-
-      const best =
-        matched.find((c) => c.is_active === 1 || c.is_active === true) || matched[0];
+      const targetSec = normalizeSection(section);
+      matched.sort((a, b) => {
+        const activeDiff = Number(b.is_active || 0) - Number(a.is_active || 0);
+        if (activeDiff !== 0) return activeDiff;
+        const aExact = normalizeSection(a.section) === targetSec ? 1 : 0;
+        const bExact = normalizeSection(b.section) === targetSec ? 1 : 0;
+        return bExact - aExact;
+      });
+      if (matched.length === 0) return { is_active: false, time_limit: 15 };
+      const picked = matched[0];
       return {
-        ...best,
-        exam_date: normalizeExamDateOnly(best.exam_date) || best.exam_date,
+        ...picked,
+        exam_date: picked.exam_date ? (normDate(picked.exam_date) || picked.exam_date) : picked.exam_date,
       };
     });
 
@@ -129,88 +128,81 @@ router.get('/exam-config', async (req, res) => {
 router.get('/questions', async (req, res) => {
   const { department, section, year, semester, subject, examDate } = req.query;
   const normDept = normalizeDepartment(department);
-  const normSec = normalizeSection(section);
-  const normYr = normalizeYear(year || '1');
-  const normSem = normalizeSemester(semester || '1');
-  const normSub = normalizeSubject(subject);
-  const normDt = normalizeExamDateOnly(examDate);
+  const normExamDay = normDate(examDate);
 
   try {
-    const cacheKey = `questions:${normDept}|${normSec}|${normYr}|${normSem}|${normSub}|${normDt}`;
+    const cacheKey = `questions:${normDept}|${normalizeSection(section)}|${normalizeYear(year)}|${normalizeSemester(semester)}|${normalizeSubject(subject)}|${normExamDay || ''}`;
     const { shouldShuffle, rows } = await getOrLoad(cacheKey, async () => {
-      const ctx = {
-        department: department || '',
-        section: section || '',
-        year: year || '1',
-        semester: semester || '1',
-        subject: subject || '',
-        exam_date: normDt,
-      };
-
-      let cfgSql = 'SELECT shuffle_questions, department, section, year, semester, subject, exam_date FROM exam_configs WHERE 1=1';
-      const cfgParams = [];
-      if (normDept) {
-        cfgSql += ` AND ${sqlNormalizedDepartment('department')} = ?`;
-        cfgParams.push(normDept);
-      }
-
-      let qSql = `SELECT id, department, section, year, semester, subject, exam_date, question,
-         option_a, option_b, option_c, option_d, correct_option, image_url,
-         question_type, options, correct_answer_index, accepted_answers
-         FROM questions WHERE 1=1`;
-      const qParams = [];
-      if (normDept) {
-        qSql += ` AND ${sqlNormalizedDepartment('department')} = ?`;
-        qParams.push(normDept);
-      }
-
       const [[configRows], [rawRows]] = await Promise.all([
-        db.query(cfgSql, cfgParams),
-        db.query(qSql, qParams),
+        db.query(
+          `SELECT department, section, year, semester, subject, exam_date, shuffle_questions
+           FROM exam_configs
+           WHERE ${sqlNormalizedDepartment('department')} = ?`,
+          [normDept]
+        ),
+        db.query(
+          `SELECT id, department, section, year, semester, subject, exam_date, question,
+                  option_a, option_b, option_c, option_d, correct_option, image_url,
+                  question_type, options, correct_answer_index, accepted_answers
+           FROM questions
+           WHERE ${sqlNormalizedDepartment('department')} = ?
+           ORDER BY id ASC`,
+          [normDept]
+        ),
       ]);
 
-      const matchingCfgs = (configRows || []).filter((cfg) =>
-        matchesQuizContext(cfg, ctx, { matchSubject: Boolean(normSub), matchDate: Boolean(normDt), allowGlobal: true })
+      const ctx = { department, section, year, semester, subject, exam_date: normExamDay };
+      const matchedConfigs = (configRows || []).filter((c) =>
+        matchesQuizContext(c, ctx, {
+          allowGlobal: true,
+          matchSubject: Boolean(subject),
+          matchDate: Boolean(normExamDay),
+        })
       );
-      const shuffleEnabled = matchingCfgs.some((c) => c.shuffle_questions === 1 || c.shuffle_questions === true);
+      const shuffleEnabled = matchedConfigs.some((c) => Number(c.shuffle_questions) === 1);
 
-      const candidateQuizRows = (rawRows || []).filter(
-        (q) =>
-          !isCodingPayloadRow(q) &&
-          matchesQuizContext(q, ctx, { matchSubject: Boolean(normSub), matchDate: false, allowGlobal: true })
+      const quizRows = (rawRows || []).filter((q) => !isCodingPayloadRow(q));
+      let matchedQuestions = quizRows.filter((q) =>
+        matchesQuizContext(q, ctx, {
+          allowGlobal: true,
+          matchSubject: Boolean(subject),
+          matchDate: Boolean(normExamDay),
+        })
       );
-
-      let hydrated = normDt
-        ? candidateQuizRows.filter((q) => normalizeExamDateOnly(q.exam_date) === normDt)
-        : candidateQuizRows;
-      if (hydrated.length === 0 && normDt) {
-        hydrated = candidateQuizRows.filter((q) => !normalizeExamDateOnly(q.exam_date));
+      if (matchedQuestions.length === 0 && normExamDay) {
+        matchedQuestions = quizRows.filter(
+          (q) =>
+            !normDate(q.exam_date) &&
+            matchesQuizContext(q, ctx, {
+              allowGlobal: true,
+              matchSubject: Boolean(subject),
+              matchDate: false,
+            })
+        );
       }
 
-      // Hydrate: parse JSON, fill options[] from legacy option_a..d, drop correct_option for security
-      const sanitized = hydrated.map((q) => {
-        const clone = { ...q, exam_date: normalizeExamDateOnly(q.exam_date) || q.exam_date };
-        if (typeof clone.options === 'string') {
-          try { clone.options = JSON.parse(clone.options); } catch { clone.options = null; }
+      // Hydrate: parse JSON, fill options[] from legacy option_a..d, drop correct answers
+      const hydrated = matchedQuestions.map((row) => {
+        const q = {
+          ...row,
+          exam_date: row.exam_date ? (normDate(row.exam_date) || row.exam_date) : row.exam_date,
+        };
+        if (typeof q.options === 'string') { try { q.options = JSON.parse(q.options); } catch { q.options = null; } }
+        if (typeof q.accepted_answers === 'string') { try { q.accepted_answers = JSON.parse(q.accepted_answers); } catch { q.accepted_answers = null; } }
+        const hasOptionContent = Array.isArray(q.options) && q.options.some((v) => String(v ?? '').trim() !== '');
+        if (!hasOptionContent && (q.option_a || q.option_b || q.option_c || q.option_d)) {
+          q.options = [q.option_a, q.option_b, q.option_c, q.option_d].map((v) => (v == null ? '' : String(v)));
+        } else if (!hasOptionContent) {
+          q.options = null;
         }
-        const cleanOpts = Array.isArray(clone.options)
-          ? clone.options.map((v) => (v == null ? '' : String(v))).filter((v) => v.trim() !== '')
-          : [];
-        if (cleanOpts.length > 0) {
-          clone.options = cleanOpts;
-        } else if (clone.option_a || clone.option_b || clone.option_c || clone.option_d) {
-          clone.options = [clone.option_a, clone.option_b, clone.option_c, clone.option_d]
-            .map((v) => (v == null ? '' : String(v)))
-            .filter((v) => v.trim() !== '');
-        }
-        if (!clone.question_type) clone.question_type = 'mcq';
-        delete clone.correct_option;
-        delete clone.correct_answer_index;
-        delete clone.accepted_answers;
-        return clone;
+        if (!q.question_type) q.question_type = 'mcq';
+        delete q.correct_option;
+        delete q.correct_answer_index;
+        delete q.accepted_answers;
+        return q;
       });
 
-      return { shouldShuffle: shuffleEnabled, rows: sanitized };
+      return { shouldShuffle: shuffleEnabled, rows: hydrated };
     });
 
     // Clone shallow array before shuffling so each student receives an independent order
@@ -513,59 +505,52 @@ router.post('/submit-exam', async (req, res) => {
       return res.status(400).json({ message: 'All fields are required' });
     }
 
-    const submitCtx = {
-      department,
-      section,
-      year: year || '1',
-      semester: semester || '1',
-      subject: subject || '',
-    };
+    const normalizedDept = normalizeDepartment(department);
+    const cleanSection = String(section || '').replace(/^(section|sec)\.?\s*/i, '').trim() || section;
     const examDay = normDate(examDate) || normDate(new Date());
 
     // Block duplicate attempts for THIS EXACT exam only (master student is exempt)
     if (!isMasterRoll(rollNumber)) {
-      const [dupRows] = await db.query(
+      const [respRows] = await db.query(
         `SELECT id, department, section, year, semester, subject, exam_date, submitted_at
          FROM responses
-         WHERE roll_number = ?`,
-        [rollNumber]
+         WHERE LOWER(TRIM(roll_number)) = LOWER(TRIM(?))
+         AND ${sqlNormalizedDepartment('department')} = ?`,
+        [rollNumber, normalizedDept]
       );
-      const hasDup = (dupRows || []).some((r) => {
-        if (!matchesQuizContext(r, submitCtx, { matchSubject: true, matchDate: false, allowGlobal: true })) {
+      const hasDup = (respRows || []).some((r) => {
+        if (!matchesQuizContext(r, { department, section: cleanSection, year, semester, subject }, { allowGlobal: true, matchDate: false })) {
           return false;
         }
-        const rExamDay = normalizeExamDateOnly(r.exam_date);
-        const rSubDay = normalizeExamDateOnly(r.submitted_at);
-        return (rExamDay && rExamDay === examDay) || (!rExamDay && rSubDay === examDay) || rSubDay === examDay;
+        const rDate = normDate(r.exam_date);
+        const sDate = normDate(r.submitted_at);
+        return (rDate && rDate === examDay) || sDate === examDay;
       });
       if (hasDup) {
         return res.status(409).json({ message: 'You have already submitted this exam. Only one attempt per exam is allowed.' });
       }
     }
 
-    // Get correct answers (date-aware + normalized department/section/year/semester match)
-    const normalizedDeptKey = normalizeDepartment(department);
-    const normalizedSection = String(section || '').replace(/^section\s+/i, '').trim() || section;
-
-    const [rawDeptQuestions] = await db.query(
+    // Get correct answers (normalized context + date-aware match with undated fallback)
+    const [rawQuizQuestions] = await db.query(
       `SELECT id, department, section, year, semester, subject, exam_date, question,
               correct_option, question_type, correct_answer_index, accepted_answers,
               options, option_a, option_b, option_c, option_d
        FROM questions
        WHERE ${sqlNormalizedDepartment('department')} = ?`,
-      [normalizedDeptKey]
+      [normalizedDept]
     );
-
-    const matchingSubjectQuiz = (rawDeptQuestions || []).filter(
-      (q) =>
-        !isCodingPayloadRow(q) &&
-        matchesQuizContext(q, submitCtx, { matchSubject: true, matchDate: false, allowGlobal: true })
+    const quizPool = (rawQuizQuestions || []).filter((q) => !isCodingPayloadRow(q));
+    const ctx = { department, section: cleanSection, year, semester, subject, exam_date: examDay };
+    let questions = quizPool.filter((q) =>
+      matchesQuizContext(q, ctx, { allowGlobal: true, matchSubject: true, matchDate: Boolean(examDay) })
     );
-    let questions = examDay
-      ? matchingSubjectQuiz.filter((q) => normalizeExamDateOnly(q.exam_date) === examDay)
-      : matchingSubjectQuiz;
     if (questions.length === 0 && examDay) {
-      questions = matchingSubjectQuiz.filter((q) => !normalizeExamDateOnly(q.exam_date));
+      questions = quizPool.filter(
+        (q) =>
+          !normDate(q.exam_date) &&
+          matchesQuizContext(q, ctx, { allowGlobal: true, matchSubject: true, matchDate: false })
+      );
     }
 
     // Safety fallback: if the client did not pass the exact exam date, score only
@@ -591,34 +576,35 @@ router.post('/submit-exam', async (req, res) => {
 
     // Ensure totalMarks matches the full exam question count for THIS SPECIFIC EXAM
     try {
-      const [maxRows] = await db.query(
-        `SELECT department, section, year, semester, subject, exam_date, submitted_at, total_marks
+      const [maxCandidates] = await db.query(
+        `SELECT total_marks, department, section, year, semester, subject, exam_date, submitted_at
          FROM responses
          WHERE ${sqlNormalizedDepartment('department')} = ?`,
-        [normalizedDeptKey]
+        [normalizedDept]
       );
-      for (const mr of maxRows || []) {
-        if (!matchesQuizContext(mr, submitCtx, { matchSubject: true, matchDate: false, allowGlobal: true })) continue;
-        const mrDate = normalizeExamDateOnly(mr.exam_date) || normalizeExamDateOnly(mr.submitted_at);
-        if (examDay && mrDate !== examDay) continue;
-        if (Number(mr.total_marks) > totalMarks) totalMarks = Number(mr.total_marks);
+      const todayStr = normDate(new Date());
+      for (const mr of maxCandidates || []) {
+        if (!matchesQuizContext(mr, ctx, { allowGlobal: true, matchSubject: true, matchDate: false })) continue;
+        const mrDate = normDate(mr.exam_date) || normDate(mr.submitted_at);
+        if (examDay ? mrDate === examDay : mrDate === todayStr) {
+          if (Number(mr.total_marks) > totalMarks) totalMarks = Number(mr.total_marks);
+        }
       }
     } catch (e) {}
-
 
     // Insert response (allow all attempts) - store answers as JSON
     try {
       await db.query(
         `INSERT INTO responses (roll_number, name, department, section, year, semester, subject, score, total_marks, tab_switched, answers, exam_date) 
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [rollNumber, name, department, normalizedSection, year || '1', semester || '1', subject || '', score, totalMarks, tabSwitched ? 1 : 0, JSON.stringify(parsedAnswers), examDay || null]
+        [rollNumber, name, department, cleanSection, year || '1', semester || '1', subject || '', score, totalMarks, tabSwitched ? 1 : 0, JSON.stringify(parsedAnswers), examDay || null]
       );
     } catch (insertErr) {
       // Legacy databases without responses.exam_date
       await db.query(
         `INSERT INTO responses (roll_number, name, department, section, year, semester, subject, score, total_marks, tab_switched, answers) 
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [rollNumber, name, department, normalizedSection, year || '1', semester || '1', subject || '', score, totalMarks, tabSwitched ? 1 : 0, JSON.stringify(parsedAnswers)]
+        [rollNumber, name, department, cleanSection, year || '1', semester || '1', subject || '', score, totalMarks, tabSwitched ? 1 : 0, JSON.stringify(parsedAnswers)]
       );
     }
 

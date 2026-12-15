@@ -38,6 +38,7 @@ function extractLocalDateStr(dateVal: any): string {
   if (!dateVal) return '';
   const str = String(dateVal).trim();
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str;
+  if (/^\d{4}-\d{2}-\d{2}T00:00:00(?:\.0+)?Z?$/i.test(str)) return str.slice(0, 10);
   const parsed = new Date(str);
   if (!isNaN(parsed.getTime())) {
     const y = parsed.getFullYear();

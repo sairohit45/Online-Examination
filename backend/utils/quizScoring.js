@@ -35,14 +35,22 @@ function stripChoicePrefix(value) {
     .trim();
 }
 
-function getOptions(question) {
-  let options = safeJson(question.options, null);
-  if (!Array.isArray(options) || options.length === 0) {
-    options = [question.option_a, question.option_b, question.option_c, question.option_d];
-  }
-  return options
+function cleanOptionList(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  return rawList
     .map((option) => String(option == null ? '' : option).trim())
     .filter((option) => option !== '');
+}
+
+function getOptions(question) {
+  const parsedOptions = cleanOptionList(safeJson(question.options, null));
+  if (parsedOptions.length > 0) return parsedOptions;
+  return cleanOptionList([
+    question.option_a,
+    question.option_b,
+    question.option_c,
+    question.option_d,
+  ]);
 }
 
 function getAcceptedAnswers(question) {

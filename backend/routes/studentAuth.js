@@ -22,6 +22,7 @@ const {
   normalizeSection,
   isGlobalSection,
   normalizeExamDateOnly,
+  normalizeSubject,
   isCodingPayloadRow,
   matchesQuizContext,
 } = require('../utils/studentContextFilters');
@@ -276,38 +277,78 @@ router.get('/available-exams', studentAuth, async (req, res) => {
       studentCtx = student[0];
     }
 
-    const [[activeConfigs], [allQuestions]] = await Promise.all([
-      db.query('SELECT * FROM exam_configs WHERE is_active = 1 ORDER BY exam_date DESC'),
-      db.query('SELECT id, department, section, year, semester, subject, exam_date, question FROM questions'),
+    let cfgSql = 'SELECT * FROM exam_configs WHERE is_active = 1';
+    const cfgParams = [];
+    if (studentCtx && studentCtx.department) {
+      cfgSql += ` AND ${sqlNormalizedDepartment('department')} = ?`;
+      cfgParams.push(normalizeDepartment(studentCtx.department));
+    }
+    cfgSql += ' ORDER BY exam_date DESC, id DESC';
+
+    let qSql = `SELECT id, department, section, year, semester, subject, exam_date, question
+                FROM questions`;
+    const qParams = [];
+    if (studentCtx && studentCtx.department) {
+      qSql += ` WHERE ${sqlNormalizedDepartment('department')} = ?`;
+      qParams.push(normalizeDepartment(studentCtx.department));
+    }
+
+    const [[rawConfigs], [rawQuestions]] = await Promise.all([
+      db.query(cfgSql, cfgParams),
+      db.query(qSql, qParams),
     ]);
 
-    const quizQuestions = (allQuestions || []).filter((q) => !isCodingPayloadRow(q));
+    const quizQuestions = (rawQuestions || []).filter((q) => !isCodingPayloadRow(q));
 
-    const matchedExams = (activeConfigs || [])
-      .filter((cfg) => req.student.isMaster || matchesQuizContext(cfg, studentCtx, { allowGlobal: true }))
-      .map((cfg) => {
-        const cfgDate = normalizeExamDateOnly(cfg.exam_date);
-        let matchingQs = quizQuestions.filter((q) =>
-          matchesQuizContext(q, { ...cfg, exam_date: cfgDate }, {
-            matchSubject: true,
-            matchDate: Boolean(cfgDate),
+    const matchedConfigs = req.student.isMaster
+      ? rawConfigs || []
+      : (rawConfigs || []).filter((ec) =>
+          matchesQuizContext(ec, studentCtx, {
             allowGlobal: true,
+            matchSubject: false,
+            matchDate: false,
           })
         );
-        if (matchingQs.length === 0 && cfgDate) {
-          matchingQs = quizQuestions.filter((q) =>
-            !normalizeExamDateOnly(q.exam_date) &&
-            matchesQuizContext(q, cfg, { matchSubject: true, matchDate: false, allowGlobal: true })
-          );
-        }
-        return {
-          ...cfg,
-          exam_date: cfgDate || cfg.exam_date,
-          question_count: matchingQs.length,
-        };
-      });
 
-    res.json(matchedExams);
+    const exams = matchedConfigs.map((ec) => {
+      const ecDate = normalizeExamDateOnly(ec.exam_date);
+      const effectiveSection = req.student.isMaster
+        ? ec.section
+        : studentCtx.section;
+      const questionCtx = {
+        department: ec.department,
+        year: ec.year,
+        semester: ec.semester,
+        section: effectiveSection,
+        subject: ec.subject,
+        exam_date: ecDate,
+      };
+      let matchingQs = quizQuestions.filter((q) =>
+        matchesQuizContext(q, questionCtx, {
+          allowGlobal: true,
+          matchSubject: true,
+          matchDate: Boolean(ecDate),
+        })
+      );
+      if (matchingQs.length === 0 && ecDate) {
+        matchingQs = quizQuestions.filter(
+          (q) =>
+            !normalizeExamDateOnly(q.exam_date) &&
+            matchesQuizContext(q, questionCtx, {
+              allowGlobal: true,
+              matchSubject: true,
+              matchDate: false,
+            })
+        );
+      }
+      return {
+        ...ec,
+        exam_date: ecDate || null,
+        question_count: matchingQs.length,
+      };
+    });
+
+    res.json(exams);
   } catch (error) {
     console.error('Quiz Exams error:', error);
     res.status(500).json({ message: 'Failed to fetch Quiz Exams' });
@@ -616,16 +657,6 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
     );
 
     // ---- Respect the admin "Show Previous Score" toggle ----
-    const normKey = (v) => (v == null ? '' : v.toString().replace(/\s+/g, '').replace('(', '').replace(')', '').toLowerCase());
-    const normDate = (d) => {
-      if (!d) return null;
-      const s = d.toString().trim();
-      const m = s.match(/^(\d{4}-\d{2}-\d{2})/);
-      if (m) return m[1];
-      const dt = new Date(s);
-      return isNaN(dt.getTime()) ? null : dt.toISOString().slice(0, 10);
-    };
-
     const [configs] = await db.query(
       `SELECT department, section, year, semester, subject, show_previous_scores, exam_date FROM exam_configs`
     );
@@ -656,17 +687,17 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
         return ids.some(id => codingShowPrev.get(id) !== false);
       }
       // Quiz (mcq) rows: match exam_configs on dept/section/year/semester/subject
-      const candidates = configs.filter(c =>
-        normKey(c.department) === normKey(row.department) &&
-        normKey(c.section) === normKey(row.section) &&
-        normKey(c.year) === normKey(row.year) &&
-        normKey(c.semester) === normKey(row.semester) &&
-        normKey(c.subject) === normKey(row.subject)
+      const candidates = configs.filter((c) =>
+        matchesQuizContext(c, row, {
+          allowGlobal: true,
+          matchSubject: true,
+          matchDate: false,
+        })
       );
-      if (candidates.length === 0) return true; // no config for this exam → legacy, keep showing
-      const rowDate = normDate(row.exam_date);
+      if (candidates.length === 0) return true; // no config for this exam -> legacy, keep showing
+      const rowDate = normalizeExamDateOnly(row.exam_date);
       const dateMatched = rowDate
-        ? candidates.filter(c => normDate(c.exam_date) === rowDate)
+        ? candidates.filter((c) => normalizeExamDateOnly(c.exam_date) === rowDate)
         : [];
       const pool = dateMatched.length > 0 ? dateMatched : candidates;
       // Hide the score only when the matching config(s) turned the toggle OFF
@@ -702,7 +733,6 @@ router.get('/score-details/:responseId', studentAuth, async (req, res) => {
     if (responses.length === 0) return res.status(404).json({ message: 'Response not found' });
 
     const response = responses[0];
-    const normalizedDept = response.department.replace(/\s+/g, '').replace('(', '').replace(')', '');
 
     // Parse stored answers FIRST - the keys are the exact question IDs this student attempted
     let studentAnswers = {};
@@ -712,11 +742,20 @@ router.get('/score-details/:responseId', studentAuth, async (req, res) => {
 
     const answeredIds = Object.keys(studentAnswers).map(k => parseInt(k, 10)).filter(n => !isNaN(n));
 
-    const qSelect = `SELECT id, question, option_a, option_b, option_c, option_d, correct_option, image_url
+    const [deptQuizRows] = await db.query(
+      `SELECT id, department, section, year, semester, subject, exam_date, question,
+              option_a, option_b, option_c, option_d, correct_option,
+              question_type, options, correct_answer_index, accepted_answers, image_url
        FROM questions
-       WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-       AND (section = ? OR section = 'ALL') AND year = ? AND semester = ? AND subject = ?`;
-    const qParams = [normalizedDept, response.section, response.year, response.semester, response.subject];
+       WHERE ${sqlNormalizedDepartment('department')} = ?
+       ORDER BY id ASC`,
+      [normalizeDepartment(response.department)]
+    );
+    const contextQuizPool = (deptQuizRows || []).filter(
+      (q) =>
+        !isCodingPayloadRow(q) &&
+        matchesQuizContext(q, response, { allowGlobal: true, matchSubject: true, matchDate: false })
+    );
 
     let finalQuestions = [];
 
@@ -730,48 +769,37 @@ router.get('/score-details/:responseId', studentAuth, async (req, res) => {
 
       const examDates = [...new Set(
         attemptedQuestions
-          .map(q => normalizeExamDateOnly(q.exam_date) || null)
+          .map(q => normalizeExamDateOnly(q.exam_date))
           .filter(Boolean)
       )];
 
       if (examDates.length === 1) {
-        const [fullQuiz] = await db.query(
-          qSelect + ` AND DATE(exam_date) = ? ORDER BY id ASC`,
-          [...qParams, examDates[0]]
-        );
-        finalQuestions = fullQuiz;
+        finalQuestions = contextQuizPool.filter((q) => normalizeExamDateOnly(q.exam_date) === examDates[0]);
       } else if (attemptedQuestions.length > 0) {
-        const [legacyQuiz] = await db.query(qSelect + ` AND exam_date IS NULL ORDER BY id ASC`, qParams);
+        const legacyQuiz = contextQuizPool.filter((q) => !normalizeExamDateOnly(q.exam_date));
         finalQuestions = legacyQuiz.length >= response.total_marks ? legacyQuiz : [];
       }
     }
 
-    // 1) Fallback: exact exam_date match
-    if (finalQuestions.length === 0) {
-      const [byExactDate] = await db.query(
-        qSelect + ` AND DATE(exam_date) = DATE(?) ORDER BY id ASC`,
-        [...qParams, response.submitted_at]
-      );
-      finalQuestions = byExactDate;
+    // 1) Fallback: response exam_date or submitted_at date match
+    const targetDate = normalizeExamDateOnly(response.exam_date || response.submitted_at);
+    if (finalQuestions.length === 0 && targetDate) {
+      finalQuestions = contextQuizPool.filter((q) => normalizeExamDateOnly(q.exam_date) === targetDate);
     }
 
     // 2) Fallback: closest exam_date on or before submission
-    if (finalQuestions.length === 0) {
-      const [dateRows] = await db.query(
-        `SELECT DATE(exam_date) AS d FROM questions
-         WHERE REPLACE(REPLACE(REPLACE(department, ' ', ''), '(', ''), ')', '') = ?
-           AND section = ? AND year = ? AND semester = ? AND subject = ?
-           AND exam_date IS NOT NULL AND DATE(exam_date) <= DATE(?)
-         ORDER BY exam_date DESC LIMIT 1`,
-        [...qParams, response.submitted_at]
-      );
-      if (dateRows.length > 0) {
-        const [byDate] = await db.query(qSelect + ` AND DATE(exam_date) = ? ORDER BY id ASC`, [...qParams, dateRows[0].d]);
-        finalQuestions = byDate;
+    if (finalQuestions.length === 0 && targetDate) {
+      const priorDates = contextQuizPool
+        .map((q) => normalizeExamDateOnly(q.exam_date))
+        .filter((d) => d && d <= targetDate)
+        .sort()
+        .reverse();
+      if (priorDates.length > 0) {
+        finalQuestions = contextQuizPool.filter((q) => normalizeExamDateOnly(q.exam_date) === priorDates[0]);
       }
     }
 
-    // 3) Last resort: legacy questions with no exam_date
+    // 3) Last resort: legacy questions with no exam_date or answered IDs
     if (finalQuestions.length === 0 && answeredIds.length > 0) {
       const placeholders = answeredIds.map(() => '?').join(',');
       const [byIds] = await db.query(
@@ -783,8 +811,7 @@ router.get('/score-details/:responseId', studentAuth, async (req, res) => {
     }
 
     if (finalQuestions.length === 0) {
-      const [legacy] = await db.query(qSelect + ` AND exam_date IS NULL ORDER BY id ASC`, qParams);
-      finalQuestions = legacy;
+      finalQuestions = contextQuizPool.filter((q) => !normalizeExamDateOnly(q.exam_date));
     }
 
     const { scoreQuestion, resolveCorrectIndex, getOptions } = require('../utils/quizScoring');

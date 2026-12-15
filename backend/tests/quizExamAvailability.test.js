@@ -95,8 +95,12 @@ test('studentContextFilters date, coding payload exclusion, and multi-dept quiz 
     false
   );
   assert.equal(
-    matchesQuizContext({ ...quizRow, department: 'AI & DS' }, { ...studentCtx, department: 'AIDS' }, { allowGlobal: true }),
+    matchesQuizContext({ ...quizRow, department: 'AI & DS' }, { ...studentCtx, department: 'ECE' }, { allowGlobal: true }),
     false
+  );
+  assert.equal(
+    matchesQuizContext({ ...quizRow, department: 'AI & DS' }, { ...studentCtx, department: 'AIDS' }, { allowGlobal: true }),
+    true
   );
   assert.equal(
     matchesQuizContext(
@@ -471,7 +475,7 @@ test('Quiz exam availability, question lookup, attempt check, and submit across 
     );
     assert.equal(submitRes.statusCode, 200);
     assert.equal(submitRes.body.score, 2);
-    assert.equal(submitRes.body.total ?? submitRes.body.totalQuestions, 2);
+    assert.equal(submitRes.body.totalMarks, 2);
     assert.equal(state.responses.length, 1);
     assert.equal(normalizeExamDateOnly(state.responses[0].exam_date), '2026-12-15');
 
