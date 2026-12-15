@@ -361,7 +361,9 @@ async function codingFetch(path: string, opts: RequestInit = {}) {
       handleUnauthorized(actor, payload);
     }
     const errMsg = payload.message || (typeof payload.error === 'string' ? payload.error : '');
-    throw new Error(errMsg || 'Request failed');
+    const err = new Error(errMsg || `Request failed (${r.status})`);
+    (err as any).status = r.status;
+    throw err;
   }
 
   return r.json();
@@ -408,9 +410,22 @@ export const codingAPI = {
     tabSwitched?: boolean;
   }) => codingFetch('/aptitude-submission', { method: 'POST', body: JSON.stringify(data) }),
 
+  /** Batch-grade & save multiple Aptitude submissions inside a Coding Exam */
+  saveAptitudeSubmissionsBulk: (data: {
+    studentId: string;
+    examId?: string | null;
+    items: { questionId: string; answer: string }[];
+    tabSwitched?: boolean;
+  }) => codingFetch('/aptitude-submissions/bulk', { method: 'POST', body: JSON.stringify(data) }),
+
   /** Get submission history */
-  getSubmissions: (studentId: number | string, questionId?: number | string, examId?: number | string) => {
-    const q = new URLSearchParams({ studentId: String(studentId) });
+  getSubmissions: (
+    studentId: number | string,
+    questionId?: number | string,
+    examId?: number | string,
+    limit = 200
+  ) => {
+    const q = new URLSearchParams({ studentId: String(studentId), limit: String(limit) });
     if (questionId) q.set('questionId', String(questionId));
     if (examId) q.set('examId', String(examId));
     return codingFetch(`/submissions?${q}`);

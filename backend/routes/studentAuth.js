@@ -29,6 +29,7 @@ const {
   getAssignedQuestionsForExam,
   computeCodingExamScore,
   buildAptitudeReviewItem,
+  reconcileAptitudeSubmission,
 } = require('../utils/codingExamScoring');
 const { reconcileSubmissionCounts } = require('../utils/codingTestCases');
 const { getOptions, resolveCorrectIndex, getAcceptedAnswers } = require('../utils/quizScoring');
@@ -497,7 +498,8 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
       ),
       studentIdKeys.length > 0
         ? db.query(
-            `SELECT id, student_id, question_id, exam_id, language, score, status,
+            `SELECT id, student_id, question_id, exam_id, code, language,
+                    passed_test_cases, total_test_cases, score, status,
                     tab_switched, created_at
              FROM code_submissions
              WHERE student_id IN (?) AND exam_id IS NOT NULL
@@ -508,15 +510,24 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
     ]);
 
     const questionRows = rawCodingSubs.length > 0
-      ? (await db.query('SELECT id, department, section, year, semester, subject, exam_date, question_type, question FROM questions'))[0]
+      ? (await db.query(
+          `SELECT id, department, section, year, semester, subject, exam_date, question_type, question,
+                  options, option_a, option_b, option_c, option_d,
+                  correct_option, correct_answer_index, accepted_answers
+           FROM questions`
+        ))[0]
       : [];
     const questionsById = new Map();
     for (const q of questionRows || []) questionsById.set(Number(q.id), q);
 
     const codingSubs = rawCodingSubs.map((cs) => {
       const q = questionsById.get(Number(cs.question_id));
+      let normalizedCs = q?.question ? reconcileSubmissionCounts(cs, q.question) : cs;
+      if (q) {
+        normalizedCs = reconcileAptitudeSubmission(normalizedCs, q);
+      }
       return {
-        ...cs,
+        ...normalizedCs,
         question_type: q?.question_type || null,
         question_json: q?.question || null,
         subject: q?.subject || 'Coding Assessment',
@@ -529,9 +540,7 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
 
     const codingGroups = new Map();
     for (const sub of codingSubs) {
-      const bucket = isMaster
-        ? Math.floor(new Date(sub.created_at).getTime() / (1800 * 1000))
-        : 'attempt';
+      const bucket = 'attempt';
       const groupKey = `${sub.exam_id}::${sub.student_id}::${bucket}`;
       if (!codingGroups.has(groupKey)) {
         codingGroups.set(groupKey, {
@@ -839,10 +848,8 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
     const year = stu?.year || null;
     const semester = stu?.semester || null;
 
-    const timeBucketClause = isMaster
-      ? ' AND FLOOR(UNIX_TIMESTAMP(cs.created_at) / 1800) = FLOOR(UNIX_TIMESTAMP(?) / 1800)'
-      : '';
-    const queryParams = isMaster ? [exam_id, student_id, created_at] : [exam_id, student_id];
+    const timeBucketClause = '';
+    const queryParams = [exam_id, student_id];
 
     const [rows] = await db.query(
       `SELECT cs.*, q.subject, q.question as question_raw,
@@ -860,12 +867,13 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
       try { parsed = JSON.parse(r.question_raw); } catch {}
       const isAptitude = Boolean(reconciled.is_aptitude || String(r.language || '').toLowerCase() === 'aptitude' || parsed.kind === 'aptitude');
       if (isAptitude) {
-        const aptItem = buildAptitudeReviewItem({ ...r, id: r.question_id }, reconciled);
-        const { question_raw, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, ...rest } = reconciled;
+        const healed = reconcileAptitudeSubmission(reconciled, { ...r, question: r.question_raw });
+        const aptItem = buildAptitudeReviewItem({ ...r, id: r.question_id }, healed);
+        const { question_raw, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, ...rest } = healed;
         return {
           ...rest,
           ...aptItem,
-          id: reconciled.id,
+          id: healed.id,
         };
       }
       const { question_raw, option_a, option_b, option_c, option_d, correct_option, correct_answer_index, accepted_answers, ...rest } = reconciled;

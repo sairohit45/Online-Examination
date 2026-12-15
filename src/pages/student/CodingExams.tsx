@@ -1224,6 +1224,9 @@ export default function CodingExams() {
     const nextSolvedStatus: Record<number, 'solved' | 'failed'> = { ...solvedStatus };
 
     try {
+      const aptitudeItemsToSave: { qIndex: number; questionId: string; answer: string }[] = [];
+      const codingIndicesToEvaluate: number[] = [];
+
       for (let i = 0; i < questions.length; i++) {
         const curQ = questions[i];
         const qIsApt = isAptitudeRow(curQ);
@@ -1237,19 +1240,11 @@ export default function CodingExams() {
           if (!isQuestionAttempted(i, effectiveCodes, nextSolvedStatus)) {
             continue;
           }
-          try {
-            const aptRes = await codingAPI.saveAptitudeSubmission({
-              studentId: String(student.id),
-              questionId: String(curQ.id),
-              examId: selectedExam?.id ? String(selectedExam.id) : undefined,
-              answer: aptAns,
-              tabSwitched: forceNavigate,
-            });
-            nextSolvedStatus[i] = aptRes?.passed ? 'solved' : 'failed';
-          } catch (err) {
-            console.error(`[Submit Exam] Failed to grade aptitude question ${i + 1}:`, err);
-            nextSolvedStatus[i] = nextSolvedStatus[i] || 'failed';
-          }
+          aptitudeItemsToSave.push({
+            qIndex: i,
+            questionId: String(curQ.id),
+            answer: aptAns,
+          });
           continue;
         }
 
@@ -1266,6 +1261,71 @@ export default function CodingExams() {
           continue;
         }
 
+        codingIndicesToEvaluate.push(i);
+      }
+
+      // Persist all aptitude answers first in one batched atomic request (with retry + 404 fallback)
+      if (aptitudeItemsToSave.length > 0) {
+        const saveAllAptitude = async () => {
+          try {
+            return await codingAPI.saveAptitudeSubmissionsBulk({
+              studentId: String(student.id),
+              examId: selectedExam?.id ? String(selectedExam.id) : undefined,
+              items: aptitudeItemsToSave.map(({ questionId, answer }) => ({ questionId, answer })),
+              tabSwitched: forceNavigate,
+            });
+          } catch (bulkErr: any) {
+            // Backward-compatible fallback if an older backend doesn't have /bulk yet
+            if (bulkErr?.status === 404) {
+              const results = await Promise.all(
+                aptitudeItemsToSave.map(async (item) => {
+                  const res = await codingAPI.saveAptitudeSubmission({
+                    studentId: String(student.id),
+                    questionId: item.questionId,
+                    examId: selectedExam?.id ? String(selectedExam.id) : undefined,
+                    answer: item.answer,
+                    tabSwitched: forceNavigate,
+                  });
+                  return { questionId: Number(item.questionId), passed: Boolean(res?.passed) };
+                })
+              );
+              return { success: true, results };
+            }
+            throw bulkErr;
+          }
+        };
+
+        let bulkRes: any = null;
+        try {
+          bulkRes = await saveAllAptitude();
+        } catch (firstErr) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          try {
+            bulkRes = await saveAllAptitude();
+          } catch (retryErr) {
+            if (!forceNavigate) {
+              throw retryErr;
+            }
+            console.error('[Submit Exam] Forced submit aptitude save failed:', retryErr);
+          }
+        }
+
+        if (bulkRes?.results && Array.isArray(bulkRes.results)) {
+          const resultByQId = new Map<string, boolean>();
+          for (const r of bulkRes.results) {
+            resultByQId.set(String(r.questionId), Boolean(r.passed));
+          }
+          const savedAptFlags: Record<number, boolean> = {};
+          for (const item of aptitudeItemsToSave) {
+            const passed = resultByQId.get(item.questionId) ?? false;
+            nextSolvedStatus[item.qIndex] = passed ? 'solved' : 'failed';
+            savedAptFlags[item.qIndex] = true;
+          }
+          setDbSubmittedQuestions((prev) => ({ ...prev, ...savedAptFlags }));
+        }
+      }
+
+      for (const i of codingIndicesToEvaluate) {
         const qLang = effectiveLangs[i] || language;
         const qCode = effectiveCodes[i] ?? DEFAULT_CODE[qLang] ?? '';
 
@@ -1534,6 +1594,40 @@ export default function CodingExams() {
           <Typography variant="body2" sx={{ color: 'rgba(255,255,255,0.65)', mt: 0.75, fontWeight: 600 }}>
             {examResultSummary?.solvedCount} out of {examResultSummary?.totalCount} question(s) passed
           </Typography>
+          {(() => {
+            const statuses = examResultSummary?.questionStatuses || [];
+            const aptItems = statuses.filter((q) => q.isAptitude);
+            if (aptItems.length === 0) return null;
+            const codingItems = statuses.filter((q) => !q.isAptitude);
+            const codingPassed = codingItems.filter((q) => q.status === 'solved').length;
+            const aptPassed = aptItems.filter((q) => q.status === 'solved').length;
+            return (
+              <Stack direction="row" spacing={1.5} justifyContent="center" flexWrap="wrap" sx={{ mt: 2 }}>
+                {codingItems.length > 0 && (
+                  <Chip
+                    label={`CODING SCORE: ${codingPassed}/${codingItems.length}`}
+                    sx={{
+                      bgcolor: 'rgba(99, 102, 241, 0.16)',
+                      border: '1px solid rgba(99, 102, 241, 0.35)',
+                      color: '#a5b4fc',
+                      fontWeight: 900,
+                      fontFamily: 'monospace',
+                    }}
+                  />
+                )}
+                <Chip
+                  label={`APTITUDE SCORE: ${aptPassed}/${aptItems.length}`}
+                  sx={{
+                    bgcolor: 'rgba(34, 197, 94, 0.16)',
+                    border: '1px solid rgba(34, 197, 94, 0.35)',
+                    color: '#86efac',
+                    fontWeight: 900,
+                    fontFamily: 'monospace',
+                  }}
+                />
+              </Stack>
+            );
+          })()}
         </Box>
 
         <Stack spacing={1.25}>

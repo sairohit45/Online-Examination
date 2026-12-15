@@ -14,6 +14,8 @@ const authMiddleware = require('../middleware/auth');
 const {
   buildExamQuestionsFromRows,
   getAssignedQuestionsForExam,
+  normalizeEffectiveAptitudeQuestion,
+  gradeAptitudeResponse,
 } = require('../utils/codingExamScoring');
 const {
   normalizeLines,
@@ -435,6 +437,197 @@ router.post('/submissions', async (req, res) => {
   }
 });
 
+// Batch-grade and record multiple Aptitude (MCQ or Fill-in-the-Blank) answers inside a Coding Exam
+router.post('/aptitude-submissions/bulk', async (req, res) => {
+  try {
+    const { studentId, examId, items, tabSwitched } = req.body || {};
+
+    if (studentId === undefined || studentId === null || String(studentId).trim() === '') {
+      return res.status(400).json({ error: 'studentId is required' });
+    }
+    if (!Array.isArray(items)) {
+      return res.status(400).json({ error: 'items array is required' });
+    }
+    if (items.length === 0) {
+      return res.json({ success: true, results: [] });
+    }
+
+    // Deduplicate by questionId while keeping the last submitted answer for each question
+    const dedupedByQuestion = new Map();
+    for (const entry of items) {
+      const qId = Number(entry?.questionId);
+      if (Number.isFinite(qId) && qId > 0) {
+        dedupedByQuestion.set(qId, entry?.answer ?? '');
+      }
+    }
+
+    const questionIds = Array.from(dedupedByQuestion.keys());
+    if (questionIds.length === 0) {
+      return res.json({ success: true, results: [] });
+    }
+
+    const [qRows] = await db.query(
+      `SELECT id, question, question_type, options, correct_answer_index, correct_option, accepted_answers
+       FROM questions
+       WHERE id IN (?)`,
+      [questionIds]
+    );
+    const questionMap = new Map((qRows || []).map((row) => [Number(row.id), row]));
+
+    const isMaster = parseInt(studentId, 10) === 0;
+    const normalizedExamId = examId || null;
+    const [existingRows] = !isMaster
+      ? await db.query(
+          `SELECT id, question_id
+           FROM code_submissions
+           WHERE student_id = ? AND question_id IN (?) AND (exam_id = ? OR (exam_id IS NULL AND ? IS NULL))
+           ORDER BY id DESC`,
+          [studentId, questionIds, normalizedExamId, normalizedExamId]
+        )
+      : [[]];
+
+    const existingIdByQuestion = new Map();
+    for (const row of existingRows || []) {
+      const qId = Number(row.question_id);
+      if (!existingIdByQuestion.has(qId)) {
+        existingIdByQuestion.set(qId, row.id);
+      }
+    }
+
+    const results = [];
+    const inserts = [];
+    const updates = [];
+    const safeTabSwitched = tabSwitched ? 1 : 0;
+
+    for (const [qId, answer] of dedupedByQuestion.entries()) {
+      const qRow = questionMap.get(qId);
+      if (!qRow) {
+        results.push({ questionId: qId, passed: false, score: 0, status: 'Question not found', missing: true });
+        continue;
+      }
+
+      const graded = gradeAptitudeResponse(qRow, answer);
+      results.push({
+        questionId: qId,
+        passed: graded.passed,
+        score: graded.score,
+        status: graded.status,
+      });
+
+      const existingId = !isMaster ? existingIdByQuestion.get(qId) : null;
+      if (existingId) {
+        updates.push(
+          db.query(
+            `UPDATE code_submissions
+             SET code = ?, language = 'aptitude', status = ?,
+                 passed_test_cases = ?, total_test_cases = ?,
+                 score = ?, execution_time = 0, memory = 0,
+                 tab_switched = ?, stdout = NULL, stderr = NULL,
+                 created_at = CURRENT_TIMESTAMP
+             WHERE id = ?`,
+            [
+              graded.formattedCode,
+              graded.status,
+              graded.passedTestCases,
+              graded.totalTestCases,
+              graded.score,
+              safeTabSwitched,
+              existingId,
+            ]
+          )
+        );
+      } else {
+        inserts.push([
+          studentId,
+          qId,
+          normalizedExamId,
+          graded.formattedCode,
+          'aptitude',
+          graded.status,
+          graded.passedTestCases,
+          graded.totalTestCases,
+          graded.score,
+          0,
+          0,
+          safeTabSwitched,
+          null,
+          null,
+        ]);
+      }
+    }
+
+    if (inserts.length > 0) {
+      const placeholders = inserts.map(() => '(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').join(', ');
+      await db.query(
+        `INSERT INTO code_submissions
+          (student_id, question_id, exam_id, code, language, status,
+           passed_test_cases, total_test_cases, score, execution_time, memory,
+           tab_switched, stdout, stderr)
+         VALUES ${placeholders}`,
+        inserts.flat()
+      );
+    }
+
+    if (updates.length > 0) {
+      await Promise.all(updates);
+    }
+
+    res.json({ success: true, savedCount: inserts.length + updates.length, results });
+  } catch (err) {
+    console.error('[coding/aptitude-submissions/bulk]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Admin utility: re-grade stored aptitude submissions against normalized question data
+router.post('/admin/rescore-aptitude', authMiddleware, async (req, res) => {
+  try {
+    const { examId, studentId } = req.body || {};
+    let sql = `SELECT cs.id, cs.code, cs.score, cs.status, cs.passed_test_cases, cs.total_test_cases,
+                      q.question, q.question_type, q.options, q.correct_answer_index, q.correct_option, q.accepted_answers
+               FROM code_submissions cs
+               JOIN questions q ON q.id = cs.question_id
+               WHERE LOWER(cs.language) = 'aptitude'`;
+    const params = [];
+    if (examId) {
+      sql += ' AND cs.exam_id = ?';
+      params.push(examId);
+    }
+    if (studentId !== undefined && studentId !== null && String(studentId).trim() !== '') {
+      sql += ' AND cs.student_id = ?';
+      params.push(studentId);
+    }
+
+    const [rows] = await db.query(sql, params);
+    let updatedCount = 0;
+
+    for (const row of rows || []) {
+      const rawCode = String(row.code || '').trim();
+      if (!rawCode || rawCode === '(Unanswered)') continue;
+      const graded = gradeAptitudeResponse(row, rawCode);
+      if (
+        Number(row.score) !== graded.score ||
+        String(row.status || '') !== graded.status ||
+        Number(row.passed_test_cases) !== graded.passedTestCases ||
+        Number(row.total_test_cases) !== graded.totalTestCases
+      ) {
+        await db.query(
+          `UPDATE code_submissions
+           SET score = ?, status = ?, passed_test_cases = ?, total_test_cases = ?
+           WHERE id = ?`,
+          [graded.score, graded.status, graded.passedTestCases, graded.totalTestCases, row.id]
+        );
+        updatedCount += 1;
+      }
+    }
+
+    res.json({ success: true, totalScanned: (rows || []).length, updatedCount });
+  } catch (err) {
+    console.error('[coding/admin/rescore-aptitude]', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
 // Grade and record an Aptitude (MCQ or Fill-in-the-Blank) answer inside a Coding Exam
 router.post('/aptitude-submission', async (req, res) => {
   try {
@@ -460,13 +653,7 @@ router.post('/aptitude-submission', async (req, res) => {
       parsedJson = typeof row.question === 'string' ? JSON.parse(row.question) : (row.question || {});
     } catch {}
 
-    const effectiveQuestion = {
-      ...row,
-      question_type: row.question_type || parsedJson.questionType || 'mcq',
-      options: row.options || parsedJson.options || null,
-      correct_answer_index: row.correct_answer_index ?? parsedJson.correctIndex ?? null,
-      accepted_answers: row.accepted_answers || parsedJson.acceptedAnswers || null,
-    };
+    const effectiveQuestion = normalizeEffectiveAptitudeQuestion(row, parsedJson);
 
     const options = getOptions(effectiveQuestion);
     const passed = Boolean(scoreQuestion(effectiveQuestion, answer));
@@ -534,7 +721,8 @@ router.post('/aptitude-submission', async (req, res) => {
 // ─────────────────────────────────────────────────────────────────
 router.get('/submissions', async (req, res) => {
   try {
-    const { studentId, questionId, examId, limit = 20 } = req.query;
+    const { studentId, questionId, examId, limit: rawLimit } = req.query;
+    const limit = Math.min(Math.max(parseInt(String(rawLimit ?? '200'), 10) || 200, 1), 500);
     if (!studentId) return res.status(400).json({ error: 'studentId required' });
 
     let sql = `SELECT cs.id, cs.question_id, cs.exam_id, cs.language, cs.status, cs.score, 
