@@ -64,7 +64,7 @@ export default function AvailableExams() {
     try {
       const [quizList, codingList, previousScores] = await Promise.all([
         studentAuthAPI.getAvailableExams().catch(() => []),
-        studentAuthAPI.getAvailableCodingExams().catch(() => []),
+        student?.isMaster ? studentAuthAPI.getAvailableCodingExams().catch(() => []) : Promise.resolve([]),
         studentAuthAPI.getPreviousScores().catch(() => []),
       ]);
       setQuizExams(Array.isArray(quizList) ? quizList.map(e => ({ ...e, type: 'quiz' })) : []);

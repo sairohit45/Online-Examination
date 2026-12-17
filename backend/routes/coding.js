@@ -27,6 +27,7 @@ const {
   reconcileSubmissionCounts,
 } = require('../utils/codingTestCases');
 const { submitJudge0 } = require('../utils/judge0Client');
+const { getOrLoad } = require('../utils/examReadCache');
 const {
   normalizeDepartment,
   isSuperDept,
@@ -60,6 +61,10 @@ const LANG_MAP = {
 const MAX_CODE_BYTES = 64 * 1024;  // 64 KB code size guard
 const CPU_TIME_LIMIT  = 5;         // seconds
 const WALL_TIME_LIMIT = 10;        // seconds
+const TESTCASE_CONCURRENCY = Math.max(
+  1,
+  parseInt(process.env.EXEC_TESTCASE_CONCURRENCY || '4', 10) || 4
+);
 
 // ─────────────────────────────────────────────────────────────────
 // HELPERS
@@ -149,6 +154,78 @@ function normalizeRunPayload(body = {}) {
   return normalized;
 }
 
+async function evaluateSingleTestCase(code, langId, tc, index) {
+  const weight = tc.weight || 1;
+  let data;
+  try {
+    data = await runJudge0(code, langId, tc.input || '');
+  } catch (fetchErr) {
+    return {
+      halted: true,
+      passed: false,
+      weight,
+      detail: {
+        testCase      : index + 1,
+        status        : 'API Error',
+        passed        : false,
+        error         : fetchErr.message,
+        input         : tc.isHidden ? '(hidden)' : (tc.input  || ''),
+        expectedOutput: tc.isHidden ? '(hidden)' : (tc.output || ''),
+        actualOutput  : '',
+        isHidden      : !!tc.isHidden,
+      },
+    };
+  }
+
+  const compilerError = data.compileError || '';
+  const runtimeError  = data.stderr       || '';
+  const stdout        = data.stdout        || '';
+  const statusId      = data.statusId      || 0;
+
+  let displayStatus = 'Accepted';
+  let currentPass   = false;
+  let halted        = false;
+
+  if (statusId === 5) {
+    displayStatus = 'Time Limit Exceeded';
+    halted        = true;
+  } else if (compilerError) {
+    displayStatus = 'Compilation Error';
+    halted        = true;
+  } else if (runtimeError || (statusId > 3 && statusId !== 4)) {
+    displayStatus = 'Runtime Error';
+    halted        = true;
+  } else {
+    const hasExpected = (tc.output || '').trim().length > 0;
+    if (!hasExpected || outputsMatch(stdout, tc.output)) {
+      currentPass   = true;
+      displayStatus = 'Accepted';
+    } else {
+      displayStatus = 'Wrong Answer';
+    }
+  }
+
+  return {
+    halted,
+    passed: currentPass,
+    weight,
+    detail: {
+      testCase      : index + 1,
+      status        : displayStatus,
+      passed        : currentPass,
+      input         : tc.isHidden ? '(hidden)' : (tc.input  || ''),
+      expectedOutput: tc.isHidden ? '(hidden)' : (tc.output || ''),
+      actualOutput  : tc.isHidden ? (currentPass ? 'Passed (hidden)' : '(hidden)') : stdout,
+      compileError  : compilerError,
+      runtimeError  : runtimeError,
+      time          : '0',
+      memory        : 0,
+      weight,
+      isHidden      : !!tc.isHidden,
+    },
+  };
+}
+
 async function runCodeHandler(req, res) {
   try {
     const payload = normalizeRunPayload(req.body);
@@ -187,16 +264,19 @@ async function runCodeHandler(req, res) {
     }
 
     // ── Normal test-case mode (requires questionId)
-    const [rows] = await db.query(
-      'SELECT question FROM questions WHERE id = ?',
-      [questionId]
-    );
-    if (!rows.length) {
+    const questionRaw = await getOrLoad(`coding:question:${questionId}`, async () => {
+      const [rows] = await db.query(
+        'SELECT question FROM questions WHERE id = ?',
+        [questionId]
+      );
+      return rows.length ? rows[0].question : null;
+    });
+    if (questionRaw === null) {
       return res.status(404).json({ error: 'Question not found' });
     }
 
     let questionData = {};
-    try { questionData = JSON.parse(rows[0].question); } catch { /**/ }
+    try { questionData = JSON.parse(questionRaw); } catch { /**/ }
 
     const testCases = resolveTestCases(questionData, isSubmit, includeHidden);
     const total     = testCases.length;
@@ -209,76 +289,40 @@ async function runCodeHandler(req, res) {
     let totalTime         = 0;
     let maxMemory         = 0;
 
-    for (let i = 0; i < testCases.length; i++) {
-      if (isExecutionHalted) break;
-
-      const tc     = testCases[i];
-      const weight = tc.weight || 1;
-      totalScore  += weight;
-
-      let data;
-      try {
-        data = await runJudge0(code, langId, tc.input || '');
-      } catch (fetchErr) {
-        detailedResults.push({
-          testCase      : i + 1,
-          status        : 'API Error',
-          passed        : false,
-          error         : fetchErr.message,
-          input         : tc.input  || '',
-          expectedOutput: tc.output || '',
-          actualOutput  : '',
-          isHidden      : !!tc.isHidden,
-        });
+    if (testCases.length > 0) {
+      // Run first test case alone to fail fast on compilation/runtime errors
+      const firstOutcome = await evaluateSingleTestCase(code, langId, testCases[0], 0);
+      totalScore += firstOutcome.weight;
+      if (firstOutcome.passed) {
+        passed++;
+        score += firstOutcome.weight;
+      }
+      detailedResults.push(firstOutcome.detail);
+      if (firstOutcome.halted) {
         isExecutionHalted = true;
-        break;
       }
 
-      const compilerError = data.compileError || '';
-      const runtimeError  = data.stderr       || '';
-      const stdout        = data.stdout        || '';
-      const statusId      = data.statusId      || 0;
-
-      // ── Error classification (Judge0 status IDs) ──
-      let displayStatus = 'Accepted';
-      let currentPass   = false;
-
-      if (statusId === 5) {
-        displayStatus     = 'Time Limit Exceeded';
-        isExecutionHalted = true;
-      } else if (compilerError) {
-        displayStatus     = 'Compilation Error';
-        isExecutionHalted = true;
-      } else if (runtimeError || (statusId > 3 && statusId !== 4)) {
-        displayStatus     = 'Runtime Error';
-        isExecutionHalted = true;
-      } else {
-        // ── Strict multi-line normalised comparison ──
-        const hasExpected = (tc.output || '').trim().length > 0;
-        if (!hasExpected || outputsMatch(stdout, tc.output)) {
-          currentPass   = true;
-          displayStatus = 'Accepted';
-          passed++;
-          score += weight;
-        } else {
-          displayStatus = 'Wrong Answer';
+      // Run remaining test cases in bounded parallel batches
+      for (let start = 1; start < testCases.length && !isExecutionHalted; start += TESTCASE_CONCURRENCY) {
+        const end = Math.min(testCases.length, start + TESTCASE_CONCURRENCY);
+        const batch = [];
+        for (let i = start; i < end; i++) {
+          batch.push(evaluateSingleTestCase(code, langId, testCases[i], i));
+        }
+        const outcomes = await Promise.all(batch);
+        for (const outcome of outcomes) {
+          totalScore += outcome.weight;
+          if (outcome.passed) {
+            passed++;
+            score += outcome.weight;
+          }
+          detailedResults.push(outcome.detail);
+          if (outcome.halted) {
+            isExecutionHalted = true;
+            break;
+          }
         }
       }
-
-      detailedResults.push({
-        testCase      : i + 1,
-        status        : displayStatus,
-        passed        : currentPass,
-        input         : tc.isHidden ? '(hidden)' : (tc.input  || ''),
-        expectedOutput: tc.isHidden ? '(hidden)' : (tc.output || ''),
-        actualOutput  : tc.isHidden ? (currentPass ? 'Passed (hidden)' : '(hidden)') : stdout,
-        compileError  : compilerError,
-        runtimeError  : runtimeError,
-        time          : '0',
-        memory        : 0,
-        weight,
-        isHidden      : !!tc.isHidden,
-      });
     }
 
     const finalResult = (passed === total && !isExecutionHalted)

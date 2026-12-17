@@ -37,6 +37,8 @@ const {
 } = require('../utils/codingExamScoring');
 const { reconcileSubmissionCounts } = require('../utils/codingTestCases');
 const { getOptions, resolveCorrectIndex, getAcceptedAnswers } = require('../utils/quizScoring');
+const { getOrLoad } = require('../utils/examReadCache');
+const { verifyPassword } = require('../utils/passwordVerify');
 
 const otpStore = {}; // Temporary memory store for OTPs
 
@@ -140,7 +142,7 @@ router.post('/login', async (req, res) => {
     }
 
     const student = rows[0];
-    const isMatch = await bcrypt.compare(password, student.password);
+    const isMatch = await verifyPassword(password, student.password);
     if (!isMatch) {
       return res.status(401).json({ message: 'Invalid roll number or password' });
     }
@@ -277,28 +279,37 @@ router.get('/available-exams', studentAuth, async (req, res) => {
       studentCtx = student[0];
     }
 
-    let cfgSql = 'SELECT * FROM exam_configs WHERE is_active = 1';
-    const cfgParams = [];
-    if (studentCtx && studentCtx.department) {
-      cfgSql += ` AND ${sqlNormalizedDepartment('department')} = ?`;
-      cfgParams.push(normalizeDepartment(studentCtx.department));
-    }
-    cfgSql += ' ORDER BY exam_date DESC, id DESC';
+    const normDept = studentCtx && studentCtx.department
+      ? normalizeDepartment(studentCtx.department)
+      : '';
+    const cacheKey = `student-auth:available-exams:${normDept || 'ALL'}`;
+    const { rawConfigs, quizQuestions } = await getOrLoad(cacheKey, async () => {
+      let cfgSql = 'SELECT * FROM exam_configs WHERE is_active = 1';
+      const cfgParams = [];
+      if (normDept) {
+        cfgSql += ` AND ${sqlNormalizedDepartment('department')} = ?`;
+        cfgParams.push(normDept);
+      }
+      cfgSql += ' ORDER BY exam_date DESC, id DESC';
 
-    let qSql = `SELECT id, department, section, year, semester, subject, exam_date, question
-                FROM questions`;
-    const qParams = [];
-    if (studentCtx && studentCtx.department) {
-      qSql += ` WHERE ${sqlNormalizedDepartment('department')} = ?`;
-      qParams.push(normalizeDepartment(studentCtx.department));
-    }
+      let qSql = `SELECT id, department, section, year, semester, subject, exam_date, question
+                  FROM questions`;
+      const qParams = [];
+      if (normDept) {
+        qSql += ` WHERE ${sqlNormalizedDepartment('department')} = ?`;
+        qParams.push(normDept);
+      }
 
-    const [[rawConfigs], [rawQuestions]] = await Promise.all([
-      db.query(cfgSql, cfgParams),
-      db.query(qSql, qParams),
-    ]);
+      const [[configs], [questions]] = await Promise.all([
+        db.query(cfgSql, cfgParams),
+        db.query(qSql, qParams),
+      ]);
 
-    const quizQuestions = (rawQuestions || []).filter((q) => !isCodingPayloadRow(q));
+      return {
+        rawConfigs: configs || [],
+        quizQuestions: (questions || []).filter((q) => !isCodingPayloadRow(q)),
+      };
+    });
 
     const matchedConfigs = req.student.isMaster
       ? rawConfigs || []
@@ -355,6 +366,59 @@ router.get('/available-exams', studentAuth, async (req, res) => {
   }
 });
 
+// Pre-parsed coding exam catalog shared across concurrent students via examReadCache
+async function loadCodingExamCatalog() {
+  return getOrLoad('student-auth:coding-exam-catalog', async () => {
+    const [questions] = await db.query(
+      'SELECT id, department, section, year, semester, subject, exam_date, question FROM questions'
+    );
+    const items = [];
+    for (const q of questions || []) {
+      const rawQ = typeof q.question === 'string' ? q.question.trimStart() : '';
+      if (!rawQ.startsWith('{')) continue;
+      let payload;
+      try {
+        payload = JSON.parse(rawQ);
+      } catch {
+        continue;
+      }
+      if (!payload || (payload.usageType && payload.usageType !== 'exam')) continue;
+      if (payload.isActive !== true && payload.isLive !== true) continue;
+
+      const dateOnly = normalizeCodingExamDate(q.exam_date) || 'no-date';
+      const qIsGlobal = isGlobalSection(q.section);
+      if (qIsGlobal && dateOnly === 'no-date') continue;
+
+      const assignedArr = Array.isArray(payload.assignedStudents)
+        ? payload.assignedStudents.map((r) => String(r || '').trim().toUpperCase()).filter(Boolean)
+        : [];
+      const normDept = normalizeDepartment(q.department);
+      const normYear = normalizeYear(q.year);
+      const normSem = normalizeSemester(q.semester);
+      const normSec = normalizeSection(q.section);
+
+      items.push({
+        department: q.department,
+        section: q.section,
+        year: q.year,
+        semester: q.semester,
+        exam_date: q.exam_date,
+        dateOnly,
+        qIsGlobal,
+        normDept,
+        normYear,
+        normSem,
+        normSec,
+        dateContextKey: `${dateOnly}__${normDept}__${normYear}__${normSem}`,
+        isAptitude: payload.kind === 'aptitude' || payload.questionCategory === 'aptitude',
+        timer: payload.timer || 60,
+        assignedSet: assignedArr.length > 0 ? new Set(assignedArr) : null,
+      });
+    }
+    return items;
+  });
+}
+
 // Get Coding Exams (grouping active questions by exam_date and context, merging Global 'ALL' section questions)
 router.get('/available-coding-exams', studentAuth, async (req, res) => {
   try {
@@ -364,130 +428,88 @@ router.get('/available-coding-exams', studentAuth, async (req, res) => {
       s = { department: 'ALL', section: 'ALL', year: 'ALL', semester: 'ALL' };
     } else {
       const [student] = await db.query(
-        'SELECT department, section, year, semester FROM students WHERE roll_number = ?',
+        'SELECT department, section, year, semester FROM students WHERE roll_number = ? LIMIT 1',
         [req.student.rollNumber]
       );
       if (student.length === 0) return res.status(404).json({ message: 'Student not found' });
       s = student[0];
     }
     const normalizedStudentDept = normalizeDepartment(s.department);
+    const normalizedStudentYear = normalizeYear(s.year);
+    const normalizedStudentSem = normalizeSemester(s.semester);
+    const normalizedStudentSec = normalizeSection(s.section);
+    const studentRoll = String(req.student.rollNumber || '').trim().toUpperCase();
 
-    console.log(`\n--- DEBUG CODING EXAMS FETCH FOR STUDENT: ${req.student.rollNumber} ---`);
-    console.log(`Student Context: Dept=${s.department} (${normalizedStudentDept}), Year=${s.year}, Sem=${s.semester}, Sec=${s.section}`);
-
-    const [questions] = await db.query(`SELECT id, department, section, year, semester, subject, exam_date, question FROM questions`);
+    const catalog = await loadCodingExamCatalog();
 
     const examsMap = new Map();
     const globalCountByDateContext = new Map();
-    let debugStats = { totalQs: questions.length, parseErrors: 0, notExamType: 0, notLive: 0, contextMismatch: 0, validAdded: 0 };
 
-    questions.forEach(q => {
-      try {
-        const payload = JSON.parse(q.question);
-        if (payload.usageType && payload.usageType !== 'exam') {
-          debugStats.notExamType++;
-          return;
-        }
+    for (const item of catalog) {
+      const hasAssignedList = item.assignedSet !== null;
+      const isExplicitlyAssigned = hasAssignedList && item.assignedSet.has(studentRoll);
 
-        // 1. Check Targeted Assignment (PRIORITY)
-        const studentRoll = String(req.student.rollNumber || '').trim().toUpperCase();
-        const assignedList = Array.isArray(payload.assignedStudents)
-          ? payload.assignedStudents.map(r => String(r || '').trim().toUpperCase()).filter(Boolean)
-          : [];
-        const hasAssignedList = assignedList.length > 0;
-        const isExplicitlyAssigned = hasAssignedList && assignedList.includes(studentRoll);
-
-        if (hasAssignedList && !isExplicitlyAssigned && !req.student.isMaster) {
-          debugStats.contextMismatch++;
-          return;
-        }
-
-        // 2. If not explicitly assigned via list, check general context (including Global 'ALL' section)
-        const qIsGlobal = isGlobalSection(q.section);
-        if (!isExplicitlyAssigned && !req.student.isMaster) {
-          const isDeptMatch = normalizeDepartment(q.department) === normalizedStudentDept;
-          const isSecMatch = qIsGlobal || normalizeSection(q.section) === normalizeSection(s.section);
-          const isYearMatch = normalizeYear(q.year) === normalizeYear(s.year);
-          const isSemMatch = normalizeSemester(q.semester) === normalizeSemester(s.semester);
-
-          if (!isDeptMatch || !isYearMatch || !isSemMatch || !isSecMatch) {
-            debugStats.contextMismatch++;
-            return;
-          }
-        }
-
-        // 3. Check if live
-        const isLive = payload.isActive === true || payload.isLive === true;
-        if (!isLive) {
-          debugStats.notLive++;
-          return;
-        }
-
-        const dateOnly = normalizeCodingExamDate(q.exam_date) || 'no-date';
-        // Global section coding questions only apply to their scheduled exam date.
-        if (qIsGlobal && dateOnly === 'no-date') {
-          debugStats.contextMismatch++;
-          return;
-        }
-
-        // GROUP EXAMS by Date (Normalized) and Context
-        debugStats.validAdded++;
-        const dateContextKey = `${dateOnly}__${normalizeDepartment(q.department)}__${normalizeYear(q.year)}__${normalizeSemester(q.semester)}`;
-        if (qIsGlobal) {
-          const prev = globalCountByDateContext.get(dateContextKey) || { total: 0, coding: 0, aptitude: 0 };
-          prev.total += 1;
-          if (payload.kind === 'aptitude' || payload.questionCategory === 'aptitude') {
-            prev.aptitude += 1;
-          } else {
-            prev.coding += 1;
-          }
-          globalCountByDateContext.set(dateContextKey, prev);
-        }
-
-        const effectiveSec = req.student.isMaster
-          ? q.section
-          : (qIsGlobal ? (s.section || 'ALL') : q.section);
-        const groupKey = req.student.isMaster
-          ? `${dateContextKey}__${normalizeSection(q.section)}`
-          : dateContextKey;
-        const examId = `${dateOnly}_${q.department}_${effectiveSec}_${q.year}_${q.semester}`;
-        const normalizedExamDate = dateOnly !== 'no-date' ? dateOnly : q.exam_date;
-
-        if (!examsMap.has(groupKey)) {
-          examsMap.set(groupKey, {
-            id: examId,
-            department: q.department,
-            section: effectiveSec,
-            year: q.year,
-            semester: q.semester,
-            subject: 'Coding Assessment',
-            exam_date: normalizedExamDate,
-            time_limit: payload.timer || 60,
-            is_active: true,
-            question_count: 0,
-            coding_count: 0,
-            aptitude_count: 0,
-            _dateContextKey: dateContextKey,
-          });
-        } else if (!req.student.isMaster && !qIsGlobal && isGlobalSection(examsMap.get(groupKey).section)) {
-          // Prefer section-specific identifier & timer when both section and Global questions exist on the same date.
-          const existing = examsMap.get(groupKey);
-          existing.id = examId;
-          existing.section = q.section;
-          if (payload.timer) existing.time_limit = payload.timer;
-        }
-
-        const exam = examsMap.get(groupKey);
-        exam.question_count += 1;
-        if (payload.kind === 'aptitude' || payload.questionCategory === 'aptitude') {
-          exam.aptitude_count += 1;
-        } else {
-          exam.coding_count += 1;
-        }
-      } catch (e) {
-        debugStats.parseErrors++;
+      if (hasAssignedList && !isExplicitlyAssigned && !req.student.isMaster) {
+        continue;
       }
-    });
+
+      if (!isExplicitlyAssigned && !req.student.isMaster) {
+        const isDeptMatch = item.normDept === normalizedStudentDept;
+        const isSecMatch = item.qIsGlobal || item.normSec === normalizedStudentSec;
+        const isYearMatch = item.normYear === normalizedStudentYear;
+        const isSemMatch = item.normSem === normalizedStudentSem;
+        if (!isDeptMatch || !isYearMatch || !isSemMatch || !isSecMatch) {
+          continue;
+        }
+      }
+
+      const { dateOnly, qIsGlobal, dateContextKey } = item;
+      if (qIsGlobal) {
+        const prev = globalCountByDateContext.get(dateContextKey) || { total: 0, coding: 0, aptitude: 0 };
+        prev.total += 1;
+        if (item.isAptitude) prev.aptitude += 1;
+        else prev.coding += 1;
+        globalCountByDateContext.set(dateContextKey, prev);
+      }
+
+      const effectiveSec = req.student.isMaster
+        ? item.section
+        : (qIsGlobal ? (s.section || 'ALL') : item.section);
+      const groupKey = req.student.isMaster
+        ? `${dateContextKey}__${item.normSec}`
+        : dateContextKey;
+      const examId = `${dateOnly}_${item.department}_${effectiveSec}_${item.year}_${item.semester}`;
+      const normalizedExamDate = dateOnly !== 'no-date' ? dateOnly : item.exam_date;
+
+      if (!examsMap.has(groupKey)) {
+        examsMap.set(groupKey, {
+          id: examId,
+          department: item.department,
+          section: effectiveSec,
+          year: item.year,
+          semester: item.semester,
+          subject: 'Coding Assessment',
+          exam_date: normalizedExamDate,
+          time_limit: item.timer,
+          is_active: true,
+          question_count: 0,
+          coding_count: 0,
+          aptitude_count: 0,
+          _dateContextKey: dateContextKey,
+        });
+      } else if (!req.student.isMaster && !qIsGlobal && isGlobalSection(examsMap.get(groupKey).section)) {
+        // Prefer section-specific identifier & timer when both section and Global questions exist on the same date.
+        const existing = examsMap.get(groupKey);
+        existing.id = examId;
+        existing.section = item.section;
+        if (item.timer) existing.time_limit = item.timer;
+      }
+
+      const exam = examsMap.get(groupKey);
+      exam.question_count += 1;
+      if (item.isAptitude) exam.aptitude_count += 1;
+      else exam.coding_count += 1;
+    }
 
     const exams = Array.from(examsMap.values())
       .map((exam) => {
@@ -503,10 +525,6 @@ router.get('/available-coding-exams', studentAuth, async (req, res) => {
         return rest;
       })
       .sort((a, b) => new Date(b.exam_date || 0) - new Date(a.exam_date || 0));
-
-    console.log(`Stats for Coding Exams logic:`, debugStats);
-    console.log("Returned Exam Tiles:", exams);
-    console.log(`------------------------------------------------------------------------\n`);
 
     res.json(exams);
   } catch (error) {
@@ -552,16 +570,22 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
         : Promise.resolve([[]]),
     ]);
 
-    const questionRows = rawCodingSubs.length > 0
-      ? (await db.query(
-          `SELECT id, department, section, year, semester, subject, exam_date, question_type, question,
-                  options, option_a, option_b, option_c, option_d,
-                  correct_option, correct_answer_index, accepted_answers
-           FROM questions`
-        ))[0]
-      : [];
-    const questionsById = new Map();
-    for (const q of questionRows || []) questionsById.set(Number(q.id), q);
+    const { questionsById, examQuestions } = rawCodingSubs.length > 0
+      ? await getOrLoad('student-auth:previous-scores-questions', async () => {
+          const [qRows] = await db.query(
+            `SELECT id, department, section, year, semester, subject, exam_date, question_type, question,
+                    options, option_a, option_b, option_c, option_d,
+                    correct_option, correct_answer_index, accepted_answers
+             FROM questions`
+          );
+          const byId = new Map();
+          for (const q of qRows || []) byId.set(Number(q.id), q);
+          return {
+            questionsById: byId,
+            examQuestions: buildExamQuestionsFromRows(qRows),
+          };
+        })
+      : { questionsById: new Map(), examQuestions: [] };
 
     const codingSubs = rawCodingSubs.map((cs) => {
       const q = questionsById.get(Number(cs.question_id));
@@ -610,7 +634,6 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
       }
     }
 
-    const examQuestions = codingGroups.size > 0 ? buildExamQuestionsFromRows(questionRows) : [];
     const codingRows = Array.from(codingGroups.values()).map((g) => {
       const questionIdsList = Array.from(g.questionIds);
       const assignedInfo = getAssignedQuestionsForExam(examQuestions, {
@@ -657,26 +680,30 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
     );
 
     // ---- Respect the admin "Show Previous Score" toggle ----
-    const [configs] = await db.query(
-      `SELECT department, section, year, semester, subject, show_previous_scores, exam_date FROM exam_configs`
-    );
+    const configs = await getOrLoad('student-auth:previous-scores-configs', async () => {
+      const [cfgRows] = await db.query(
+        `SELECT department, section, year, semester, subject, show_previous_scores, exam_date FROM exam_configs`
+      );
+      return cfgRows || [];
+    });
 
-    // Coding exams store the flag inside each question's JSON settings.
-    const codingQIds = [...new Set(
-      rows.filter(r => r.type === 'coding' && r.question_ids)
-        .flatMap(r => r.question_ids.split(',').map(x => parseInt(x, 10)).filter(n => !isNaN(n)))
-    )];
+    // Coding exams store the flag inside each question's JSON settings (reuse cached questionsById).
     const codingShowPrev = new Map();
-    if (codingQIds.length > 0) {
-      const [cq] = await db.query(`SELECT id, question FROM questions WHERE id IN (?)`, [codingQIds]);
-      cq.forEach(q => {
+    for (const r of rows) {
+      if (r.type !== 'coding' || !r.question_ids) continue;
+      for (const rawId of r.question_ids.split(',')) {
+        const qId = parseInt(rawId, 10);
+        if (isNaN(qId) || codingShowPrev.has(qId)) continue;
+        const q = questionsById.get(qId);
         let showPrev = true;
-        try {
-          const parsed = typeof q.question === 'string' ? JSON.parse(q.question) : q.question;
-          if (parsed && parsed.showPrev === false) showPrev = false;
-        } catch (e) { }
-        codingShowPrev.set(q.id, showPrev);
-      });
+        if (q && q.question) {
+          try {
+            const parsed = typeof q.question === 'string' ? JSON.parse(q.question) : q.question;
+            if (parsed && parsed.showPrev === false) showPrev = false;
+          } catch (e) {}
+        }
+        codingShowPrev.set(qId, showPrev);
+      }
     }
 
     const filtered = rows.filter(row => {

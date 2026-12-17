@@ -19,7 +19,7 @@ const log = require('./logger');
 
 // ─── Config ──────────────────────────────────────────────────────────────────
 
-const MAX_CONCURRENT  = parseInt(process.env.EXEC_MAX_CONCURRENT  || '3',  10); // ML: max parallel workers
+const MAX_CONCURRENT  = parseInt(process.env.EXEC_MAX_CONCURRENT  || '6',  10); // ML: max parallel workers
 const MAX_QUEUE_SIZE  = parseInt(process.env.EXEC_MAX_QUEUE_SIZE  || '400', 10); // sized for 300-400 students
 const QUEUE_TIMEOUT_MS = parseInt(process.env.EXEC_QUEUE_TIMEOUT_MS || '120000', 10); // 2min max wait
 

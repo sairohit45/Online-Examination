@@ -31,7 +31,6 @@ services:
 
   judge0-workers:
     image: judge0/judge0:1.13.1
-    container_name: judge0-workers
     command: ["./scripts/workers"]
     volumes:
       - ./judge0.conf:/judge0.conf:ro
@@ -41,6 +40,8 @@ services:
         condition: service_healthy
       judge0-redis:
         condition: service_healthy
+    deploy:
+      replicas: 4
     restart: unless-stopped
     <<: *default-logging
 

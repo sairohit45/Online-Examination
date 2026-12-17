@@ -8,7 +8,7 @@
 
 const DEFAULT_TTL_MS = Math.max(
   0,
-  parseInt(process.env.EXAM_CACHE_TTL_MS || '10000', 10) || 10000
+  parseInt(process.env.EXAM_CACHE_TTL_MS || '30000', 10) || 30000
 );
 const MAX_ENTRIES = 500;
 
