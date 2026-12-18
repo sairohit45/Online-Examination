@@ -706,33 +706,34 @@ router.get('/previous-scores', studentAuth, async (req, res) => {
       }
     }
 
-    const filtered = rows.filter(row => {
+    const mapped = rows.map((row) => {
+      let isVisible = true;
       if (row.type === 'coding') {
-        if (!row.question_ids) return true;
-        const ids = row.question_ids.split(',').map(x => parseInt(x, 10)).filter(n => !isNaN(n));
-        // Hide only when EVERY question of that coding exam has showPrev = false
-        return ids.some(id => codingShowPrev.get(id) !== false);
+        if (row.question_ids) {
+          const ids = row.question_ids.split(',').map(x => parseInt(x, 10)).filter(n => !isNaN(n));
+          // Lock only when EVERY question of that coding exam has showPrev = false
+          isVisible = ids.some(id => codingShowPrev.get(id) !== false);
+        }
+      } else {
+        isVisible = isQuizScoreVisible(configs, row);
       }
-      // Quiz (mcq) rows: match exam_configs on dept/section/year/semester/subject
-      const candidates = configs.filter((c) =>
-        matchesQuizContext(c, row, {
-          allowGlobal: true,
-          matchSubject: true,
-          matchDate: false,
-        })
-      );
-      if (candidates.length === 0) return true; // no config for this exam -> legacy, keep showing
-      const rowDate = normalizeExamDateOnly(row.exam_date);
-      const dateMatched = rowDate
-        ? candidates.filter((c) => normalizeExamDateOnly(c.exam_date) === rowDate)
-        : [];
-      const pool = dateMatched.length > 0 ? dateMatched : candidates;
-      // Hide the score only when the matching config(s) turned the toggle OFF
-      return pool.some(c => Number(c.show_previous_scores) === 1);
+
+      const out = { ...row, is_locked: !isVisible };
+      delete out.question_ids;
+      if (!isVisible) {
+        out.score = null;
+        out.total_marks = null;
+        if (out.type === 'coding') {
+          out.coding_score = null;
+          out.coding_total = null;
+          out.aptitude_score = null;
+          out.aptitude_total = null;
+        }
+      }
+      return out;
     });
 
-    filtered.forEach(r => { delete r.question_ids; });
-    res.json(filtered);
+    res.json(mapped);
   } catch (error) {
     console.error('Previous scores error:', error);
     res.status(500).json({ message: 'Failed to fetch previous scores' });
@@ -749,6 +750,24 @@ router.get('/debug-submissions', requireAdminOrITAdmin, async (req, res) => {
   }
 });
 
+function isQuizScoreVisible(configs, row) {
+  const candidates = (configs || []).filter((c) =>
+    matchesQuizContext(c, row, {
+      allowGlobal: true,
+      matchSubject: true,
+      matchDate: false,
+    })
+  );
+  if (candidates.length === 0) return true; // no config for this exam -> legacy, keep showing
+  const rowDate = normalizeExamDateOnly(row.exam_date);
+  const dateMatched = rowDate
+    ? candidates.filter((c) => normalizeExamDateOnly(c.exam_date) === rowDate)
+    : [];
+  const pool = dateMatched.length > 0 ? dateMatched : candidates;
+  // Lock the score only when the matching config(s) turned the toggle OFF
+  return pool.some((c) => Number(c.show_previous_scores) === 1);
+}
+
 // Get detailed score with questions and answers for a specific response
 router.get('/score-details/:responseId', studentAuth, async (req, res) => {
   try {
@@ -760,6 +779,19 @@ router.get('/score-details/:responseId', studentAuth, async (req, res) => {
     if (responses.length === 0) return res.status(404).json({ message: 'Response not found' });
 
     const response = responses[0];
+
+    const configs = await getOrLoad('student-auth:previous-scores-configs', async () => {
+      const [cfgRows] = await db.query(
+        `SELECT department, section, year, semester, subject, show_previous_scores, exam_date FROM exam_configs`
+      );
+      return cfgRows || [];
+    });
+    if (!isQuizScoreVisible(configs, response)) {
+      return res.status(403).json({
+        locked: true,
+        message: 'Previous score and analysis are locked by the administrator.',
+      });
+    }
 
     // Parse stored answers FIRST - the keys are the exact question IDs this student attempted
     let studentAnswers = {};
@@ -916,6 +948,23 @@ router.get('/coding-score-details/:id', studentAuth, async (req, res) => {
        WHERE cs.exam_id = ? AND cs.student_id IN (?)${timeBucketClause}`,
       queryParams
     );
+
+    if (rows.length > 0) {
+      const anyVisible = rows.some((r) => {
+        try {
+          const parsed = typeof r.question_raw === 'string' ? JSON.parse(r.question_raw) : r.question_raw;
+          return !(parsed && parsed.showPrev === false);
+        } catch {
+          return true;
+        }
+      });
+      if (!anyVisible) {
+        return res.status(403).json({
+          locked: true,
+          message: 'Previous score and analysis are locked by the administrator.',
+        });
+      }
+    }
 
     const submissions = rows.map(r => {
       const reconciled = reconcileSubmissionCounts(r, r.question_raw);

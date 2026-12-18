@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { format } from 'date-fns';
-import { Visibility as VisibilityIcon, Done as DoneIcon, Warning as WarningIcon, Close as CloseIcon } from '@mui/icons-material';
+import { Visibility as VisibilityIcon, Done as DoneIcon, Warning as WarningIcon, Close as CloseIcon, Lock as LockIcon } from '@mui/icons-material';
 import { useStudentAuth } from '@/context/StudentAuthContext';
 import { studentAuthAPI, PreviousScore, ScoreDetail } from '@/lib/student-auth-api';
 import StudentLayout from '@/components/layouts/StudentLayout';
@@ -16,6 +16,7 @@ export default function PreviousScores() {
 
   const [scoreDetail, setScoreDetail] = useState<ScoreDetail | null>(null);
   const [codingDetail, setCodingDetail] = useState<any>(null);
+  const [detailLockedMessage, setDetailLockedMessage] = useState<string | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [detailOpen, setDetailOpen] = useState(false);
   const [detailType, setDetailType] = useState<'mcq' | 'coding'>('mcq');
@@ -41,16 +42,32 @@ export default function PreviousScores() {
   };
 
   const handleViewDetails = async (row: any) => {
+    if (row.is_locked) return;
+    setDetailLockedMessage(null);
+    setScoreDetail(null);
+    setCodingDetail(null);
     setLoadingDetail(true);
     setDetailOpen(true);
     setDetailType(row.type === 'coding' ? 'coding' : 'mcq');
     try {
       if (row.type === 'coding') {
-        const data = await studentAuthAPI.getCodingScoreDetails(row.id);
-        setCodingDetail(data);
+        const data: any = await studentAuthAPI.getCodingScoreDetails(row.id);
+        if (data?.locked) {
+          setDetailLockedMessage(data.message || 'Score and analysis are currently locked by the administrator.');
+        } else if (data?.error) {
+          setDetailOpen(false);
+        } else {
+          setCodingDetail(data);
+        }
       } else {
-        const data = await studentAuthAPI.getScoreDetails(row.id);
-        setScoreDetail(data);
+        const data: any = await studentAuthAPI.getScoreDetails(row.id);
+        if (data?.locked) {
+          setDetailLockedMessage(data.message || 'Score and analysis are currently locked by the administrator.');
+        } else if (data?.error) {
+          setDetailOpen(false);
+        } else {
+          setScoreDetail(data);
+        }
       }
     } catch {
       setDetailOpen(false);
@@ -218,6 +235,13 @@ export default function PreviousScores() {
     return score >= total / 2 ? 'bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200' : 'bg-red-100 text-red-800 dark:bg-red-900 dark:text-red-200';
   };
 
+  const renderLockedBadge = () => (
+    <span className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+      <LockIcon style={{ fontSize: 13 }} />
+      Locked
+    </span>
+  );
+
   return (
     <StudentLayout user={student} onLogout={logout}>
       <div className="space-y-6">
@@ -293,14 +317,20 @@ export default function PreviousScores() {
                       <tr key={`${score.type || 'row'}-${score.id}`} className="hover:bg-[rgba(99,102,241,0.02)] transition-colors">
                         <td className="px-6 py-4 text-sm text-[var(--text-primary)] font-medium">{score.subject}</td>
                         <td className="px-6 py-4">
-                          <span className={`px-2 py-1 text-xs font-medium rounded-full ${getScoreColor(score.score, score.total_marks)}`}>
-                            {score.score}/{score.total_marks}
-                          </span>
+                          {score.is_locked ? (
+                            renderLockedBadge()
+                          ) : (
+                            <span className={`px-2 py-1 text-xs font-medium rounded-full ${getScoreColor(score.score ?? 0, score.total_marks ?? 0)}`}>
+                              {score.score ?? 0}/{score.total_marks ?? 0}
+                            </span>
+                          )}
                         </td>
                         {tabValue === 1 && (
                           <>
                             <td className="px-6 py-4">
-                              {(score.coding_total ?? 0) > 0 ? (
+                              {score.is_locked ? (
+                                renderLockedBadge()
+                              ) : (score.coding_total ?? 0) > 0 ? (
                                 <span className={`px-2 py-1 text-xs font-medium rounded-full ${getScoreColor(score.coding_score ?? 0, score.coding_total!)}`}>
                                   {score.coding_score ?? 0}/{score.coding_total}
                                 </span>
@@ -309,7 +339,9 @@ export default function PreviousScores() {
                               )}
                             </td>
                             <td className="px-6 py-4">
-                              {(score.aptitude_total ?? 0) > 0 ? (
+                              {score.is_locked ? (
+                                renderLockedBadge()
+                              ) : (score.aptitude_total ?? 0) > 0 ? (
                                 <span className={`px-2 py-1 text-xs font-medium rounded-full ${getScoreColor(score.aptitude_score ?? 0, score.aptitude_total!)}`}>
                                   {score.aptitude_score ?? 0}/{score.aptitude_total}
                                 </span>
@@ -333,12 +365,22 @@ export default function PreviousScores() {
                           </span>
                         </td>
                         <td className="px-6 py-4">
-                          <button
-                            onClick={() => handleViewDetails(score)}
-                            className="px-3 py-1 bg-cyan-500 hover:bg-cyan-600 text-white text-xs font-bold rounded-full transition-colors"
-                          >
-                            VIEW
-                          </button>
+                          {score.is_locked ? (
+                            <span
+                              title="Previous score is locked by administrator"
+                              className="inline-flex items-center gap-1 px-3 py-1 bg-slate-200 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold rounded-full cursor-not-allowed select-none"
+                            >
+                              <LockIcon style={{ fontSize: 13 }} />
+                              Locked
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => handleViewDetails(score)}
+                              className="px-3 py-1 bg-cyan-500 hover:bg-cyan-600 text-white text-xs font-bold rounded-full transition-colors"
+                            >
+                              VIEW
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -370,6 +412,14 @@ export default function PreviousScores() {
                 <div className="text-center py-16">
                   <div className="w-8 h-8 border-4 border-cyan-400 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
                   <p className="text-[var(--text-secondary)]">Loading details...</p>
+                </div>
+              ) : detailLockedMessage ? (
+                <div className="text-center py-12 px-4">
+                  <div className="w-12 h-12 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-600 dark:text-amber-300 flex items-center justify-center mx-auto mb-3">
+                    <LockIcon />
+                  </div>
+                  <h3 className="text-lg font-bold text-[var(--text-primary)] mb-1">Score Locked</h3>
+                  <p className="text-sm text-[var(--text-secondary)]">{detailLockedMessage}</p>
                 </div>
               ) : detailType === 'coding' ? (
                 codingDetail && (() => {

@@ -87,12 +87,13 @@ export interface AvailableExam {
 export interface PreviousScore {
   id: number;
   subject: string;
-  score: number;
-  total_marks: number;
-  coding_score?: number;
-  coding_total?: number;
-  aptitude_score?: number;
-  aptitude_total?: number;
+  score: number | null;
+  total_marks: number | null;
+  coding_score?: number | null;
+  coding_total?: number | null;
+  aptitude_score?: number | null;
+  aptitude_total?: number | null;
+  is_locked?: boolean;
   type?: 'mcq' | 'coding';
   tab_switched: boolean;
   submitted_at: string;
