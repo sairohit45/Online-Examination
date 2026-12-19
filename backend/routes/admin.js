@@ -53,6 +53,7 @@ async function countScopedCodingExamResponses(scopedDept) {
     qDeptMap.set(Number(q.id), q.department || null);
   }
   const codingAttemptKeys = new Set();
+  const globalCodingAttemptKeys = new Set();
   const codingParticipantRolls = new Set();
   for (const row of codingSubRows || []) {
     const stu = resolveSubmissionStudent(studentLookup, row.student_id);
@@ -62,15 +63,18 @@ async function countScopedCodingExamResponses(scopedDept) {
       student_department: stu?.department || null,
       question_department: qDeptMap.get(Number(row.question_id)) || null,
     };
-    if (scopedDept && !submissionBelongsToDepartment(enrichedRow, scopedDept)) continue;
     const roll = String(enrichedRow.roll_number || row.student_id || '').trim().toUpperCase();
     const examKey = String(row.exam_id || '').trim();
     if (!roll || !examKey) continue;
-    codingAttemptKeys.add(`${roll}__${examKey}`);
+    const attemptKey = `${roll}__${examKey}`;
+    globalCodingAttemptKeys.add(attemptKey);
+    if (scopedDept && !submissionBelongsToDepartment(enrichedRow, scopedDept)) continue;
+    codingAttemptKeys.add(attemptKey);
     codingParticipantRolls.add(roll);
   }
   return {
     codingResponsesCount: codingAttemptKeys.size,
+    globalCodingResponsesCount: globalCodingAttemptKeys.size,
     codingParticipantRolls,
   };
 }
@@ -86,12 +90,16 @@ router.get('/dashboard-stats', baseAuthMiddleware, async (req, res) => {
     const [
       [studentCountRows],
       [responseRows],
+      [globalQuizCountRows],
       codingStats,
       [examConfigRows],
       [questionRows],
     ] = await Promise.all([
       db.query(`SELECT COUNT(*) as count FROM students${deptWhere}`, deptParams),
       db.query(`SELECT roll_number FROM responses${deptWhere}`, deptParams),
+      normScopedDept
+        ? db.query('SELECT COUNT(*) as count FROM responses')
+        : Promise.resolve([[{ count: null }]]),
       countScopedCodingExamResponses(scopedDept),
       db.query(
         `SELECT department, section, year, semester, subject, exam_date, is_active FROM exam_configs${deptWhere}`,
@@ -118,6 +126,10 @@ router.get('/dashboard-stats', baseAuthMiddleware, async (req, res) => {
     const quizResponses = (responseRows || []).length;
     const codingResponses = codingStats.codingResponsesCount;
     const totalResponses = quizResponses + codingResponses;
+    const globalQuizResponses = normScopedDept
+      ? Number(globalQuizCountRows?.[0]?.count || 0)
+      : quizResponses;
+    const globalResponses = globalQuizResponses + codingStats.globalCodingResponsesCount;
 
     const quizExamKeys = new Set();
     const codingExamKeys = new Set();
@@ -163,7 +175,7 @@ router.get('/dashboard-stats', baseAuthMiddleware, async (req, res) => {
       quizExams,
       codingExams,
       activeQuizExams,
-      globalResponses: totalResponses,
+      globalResponses,
     });
   } catch (error) {
     console.error('Error fetching admin dashboard stats:', error);
@@ -171,21 +183,14 @@ router.get('/dashboard-stats', baseAuthMiddleware, async (req, res) => {
   }
 });
 
-// Get total response count across quiz + coding exams (scoped for dept admins)
+// Get total live response count across ALL departments (quiz + coding exams)
 router.get('/global-responses-count', baseAuthMiddleware, async (req, res) => {
   try {
-    const scopedDept = enforceDeptScope(req);
-    let query = 'SELECT COUNT(*) as count FROM responses';
-    const params = [];
-    if (scopedDept) {
-      query += ` WHERE ${sqlNormalizedDepartment('department')} = ?`;
-      params.push(normalizeDepartment(scopedDept));
-    }
     const [[respCountRows], codingStats] = await Promise.all([
-      db.query(query, params),
-      countScopedCodingExamResponses(scopedDept),
+      db.query('SELECT COUNT(*) as count FROM responses'),
+      countScopedCodingExamResponses(null),
     ]);
-    const totalCount = Number(respCountRows?.[0]?.count || 0) + codingStats.codingResponsesCount;
+    const totalCount = Number(respCountRows?.[0]?.count || 0) + codingStats.globalCodingResponsesCount;
     res.json({ count: totalCount });
   } catch (error) {
     console.error('Error fetching global responses count:', error);

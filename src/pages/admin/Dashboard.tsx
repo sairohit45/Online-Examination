@@ -210,6 +210,9 @@ export default function AdminDashboard() {
               </span>
             </div>
             <LiveCounter value={globalResponses} />
+            <span className="text-[10px] font-semibold text-red-400/80 tracking-wide">
+              Across All Departments
+            </span>
           </div>
         </div>
 
